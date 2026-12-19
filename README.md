@@ -1,5 +1,7 @@
 # MCP Helm Charts
 
+[![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/mcp-helm-charts)](https://artifacthub.io/packages/search?repo=mcp-helm-charts)
+
 Production-ready Helm charts for deploying [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) servers on Kubernetes.
 
 ## Available Charts
@@ -17,6 +19,8 @@ See [ROADMAP.md](ROADMAP.md) for upcoming charts.
 helm repo add mcp-helm-charts https://hmetcalfew.github.io/mcp-helm-charts
 helm repo update
 ```
+
+The charts are also listed on [Artifact Hub](https://artifacthub.io/packages/search?repo=mcp-helm-charts).
 
 ### Deploy a stdio MCP server (supergateway mode)
 
