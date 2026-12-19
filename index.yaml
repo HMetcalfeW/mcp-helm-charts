@@ -1,6 +1,85 @@
 apiVersion: v1
 entries:
+  atlassian:
+  - annotations:
+      artifacthub.io/category: ai-machine-learning
+      artifacthub.io/changes: |
+        - kind: added
+          description: Artifact Hub metadata (category, license, links)
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Chart source
+          url: https://github.com/HMetcalfeW/mcp-helm-charts/tree/main/charts/atlassian
+        - name: Model Context Protocol
+          url: https://modelcontextprotocol.io
+    apiVersion: v2
+    appVersion: latest
+    created: "2026-12-19T19:27:51.178682945Z"
+    description: Helm chart for the Atlassian MCP server — Jira and Confluence access
+      via Model Context Protocol
+    digest: cee19f699047a6136728e400599d8c1908dc2d857bf4e5064162ea812e412834
+    home: https://github.com/sooperset/mcp-atlassian
+    keywords:
+    - mcp
+    - atlassian
+    - jira
+    - confluence
+    - model-context-protocol
+    maintainers:
+    - name: Hunter Metcalfe
+      url: https://github.com/HMetcalfeW
+    name: atlassian
+    sources:
+    - https://hub.docker.com/r/mcp/atlassian
+    - https://github.com/sooperset/mcp-atlassian
+    type: application
+    urls:
+    - https://github.com/HMetcalfeW/mcp-helm-charts/releases/download/atlassian-0.1.2/atlassian-0.1.2.tgz
+    version: 0.1.2
   mcp-server:
+  - annotations:
+      artifacthub.io/category: ai-machine-learning
+      artifacthub.io/changes: |
+        - kind: fixed
+          description: Point the home, sources and maintainer links at github.com/HMetcalfeW
+        - kind: added
+          description: Artifact Hub metadata (category, license, links, images)
+      artifacthub.io/images: |
+        - name: supergateway
+          image: supercorp/supergateway:3.4.1-uvx
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Chart source
+          url: https://github.com/HMetcalfeW/mcp-helm-charts/tree/main/charts/mcp-server
+        - name: Model Context Protocol
+          url: https://modelcontextprotocol.io
+    apiVersion: v2
+    appVersion: latest
+    created: "2026-12-19T19:27:51.38047752Z"
+    description: Generic Helm chart for deploying MCP servers on Kubernetes — supergateway
+      (stdio wrapper) or native (server speaks HTTP directly)
+    digest: b44afe794b18f8aeb58b8a4ddf164e893533b0caa4259815f84aeca17c497f54
+    home: https://github.com/HMetcalfeW/mcp-helm-charts
+    keywords:
+    - mcp
+    - model-context-protocol
+    - supergateway
+    - stdio
+    - streamable-http
+    - sse
+    - fastmcp
+    maintainers:
+    - name: Hunter Metcalfe
+      url: https://github.com/HMetcalfeW
+    name: mcp-server
+    sources:
+    - https://github.com/HMetcalfeW/mcp-helm-charts
+    - https://hub.docker.com/r/supercorp/supergateway
+    - https://github.com/supercorp-ai/supergateway
+    type: application
+    urls:
+    - https://github.com/HMetcalfeW/mcp-helm-charts/releases/download/mcp-server-0.3.1/mcp-server-0.3.1.tgz
+    version: 0.3.1
   - apiVersion: v2
     appVersion: latest
     created: "2026-10-01T14:57:01.064834191Z"
@@ -82,4 +161,4 @@ entries:
     urls:
     - https://github.com/HMetcalfeW/mcp-helm-charts/releases/download/mcp-server-0.2.0/mcp-server-0.2.0.tgz
     version: 0.2.0
-generated: "2026-10-01T14:57:01.064850291Z"
+generated: "2026-12-19T19:27:51.380492799Z"
