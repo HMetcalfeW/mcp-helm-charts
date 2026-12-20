@@ -30,9 +30,10 @@ NAME_PATTERN = /\A[a-z0-9]+(-[a-z0-9]+)*\z/.freeze
 UNSAFE_SOURCE = '[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Default_Ignorable_Code_Point}]'
 UNSAFE_CHARACTER = Regexp.new(UNSAFE_SOURCE)
 INVISIBLE_ONLY = Regexp.new("\\A(?:#{UNSAFE_SOURCE}|[\\p{Z}\\s\u2800])*\\z") # U+2800 is a blank Braille cell
-# Plain scalars that YAML 1.2 (core schema) reads as null, bool, int or float. Psych reads a few
-# of them as strings, so they are rejected here to get the same answer from every tool.
-YAML12_NON_STRING = /\A(?:|~|[Nn]ull|NULL|[Tt]rue|TRUE|[Ff]alse|FALSE|[-+]?[0-9]+|0o[0-7]+|0x[0-9a-fA-F]+|[-+]?(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)(?:[eE][-+]?[0-9]+)?|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))\z/.freeze
+# Plain scalars that some YAML version reads as null, bool, int or float (YAML 1.2 core schema,
+# and y/n from YAML 1.1). Psych reads a few of them as strings, so they are rejected here to get
+# the same answer from every tool.
+YAML12_NON_STRING = /\A(?:|[yYnN]|~|[Nn]ull|NULL|[Tt]rue|TRUE|[Ff]alse|FALSE|[-+]?[0-9]+|0o[0-7]+|0x[0-9a-fA-F]+|[-+]?(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)(?:[eE][-+]?[0-9]+)?|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))\z/.freeze
 MAX_SKILL_LINES = 500 # SKILL.md must have fewer lines than this
 LIMITS = { 'name' => 64, 'description' => 1024, 'compatibility' => 500 }.freeze
 
@@ -100,7 +101,7 @@ def check_nodes(violations, node, path)
     violations << 'YAML aliases are not allowed in frontmatter'
   when Psych::Nodes::Scalar
     if node.plain && YAML12_NON_STRING.match?(node.value)
-      violations << "plain scalar #{node.value.inspect} is read by YAML 1.2 as null, a boolean or a number; wrap it in double quotes"
+      violations << "plain scalar #{node.value.inspect} is read as null, a boolean or a number by some YAML versions; wrap it in double quotes"
     end
   when Psych::Nodes::Mapping
     check_mapping(violations, node, path)
@@ -233,7 +234,8 @@ end
 
 # Output is ASCII only, so a hostile file or directory name cannot reach the terminal raw.
 def print_violation(path, message)
-  warn "check-skills: #{path}: #{message}".gsub(/[^\x20-\x7E]/) { |char| format('\\u{%X}', char.ord) }
+  line = "check-skills: ".b + path.b + ": ".b + message.b # bytes: names may not be valid text
+  warn line.gsub(/[^\x20-\x7E]/n) { |byte| format('\\x%02X', byte.ord) }
 end
 
 if ARGV.length < 2
@@ -246,7 +248,10 @@ failed = false
 ARGV.each do |name|
   skill = File.join(root, '.agents', 'skills', name)
   files = Dir.glob(File.join(skill, '**', '*'), File::FNM_DOTMATCH).sort.select { |f| File.file?(f) && !File.symlink?(f) }
-  files = [File.join(skill, 'SKILL.md')] if files.empty? # reports "cannot read"
+  unless files.any? { |f| File.basename(f) == 'SKILL.md' } # exact name, even on a case-insensitive disk
+    print_violation(".agents/skills/#{name}", 'missing SKILL.md')
+    failed = true
+  end
   files.each do |file|
     path = ".agents/skills/#{name}/#{file.sub("#{skill}/", '')}"
     begin

@@ -155,7 +155,8 @@ See [ROADMAP.md](ROADMAP.md) for the charts planned next.
 Skills live in `.agents/skills/<name>/`, where Codex reads them. Claude Code reads them
 through `.claude/skills/<name>`, a relative symlink to `../../.agents/skills/<name>`.
 `make check-skills` checks the structure and links, then validates each `SKILL.md` with Ruby's
-YAML parser (`scripts/check-skills-yaml.rb`). It needs `ruby`, which ships with macOS; on
+YAML parser (`scripts/check-skills-yaml.rb`), which also scans every file in a skill directory,
+not only `SKILL.md`, for invalid UTF-8, CR and hidden characters. It needs `ruby`, which ships with macOS; on
 Debian and Ubuntu run `apt install ruby`.
 
 - `verify-upstream`: before using any fact about an upstream image or server (existence,

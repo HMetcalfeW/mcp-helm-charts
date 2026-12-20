@@ -95,7 +95,15 @@ from the header, and then repeats the registry request with `Authorization: Bear
 The same page says authentication at the token server "may simply be an anonymous client
 if no attempt was made to authenticate", and that some requests, such as pulling from a
 public repository, may not need authentication. So an anonymous token request, sent with
-no credentials, is allowed here, and its token is used only for that one read.
+no credentials, is allowed here, and its token is used only for that one read. Keep the token
+in a shell variable and pass it straight to the next request; never echo it, and do not run
+these commands with `set -x` or `curl -v`:
+
+```bash
+# realm, service and scope come from the WWW-Authenticate header of the 401 response
+TOKEN="$(curl -s "<realm>?service=<service>&scope=<scope>" | ruby -rjson -e 'puts JSON.parse(STDIN.read)["token"]')"
+curl -s -H "Authorization: Bearer ${TOKEN}" "https://<registry>/v2/<name>/tags/list"
+```
 
 Stop when the registry or its token server requires real credentials or a login (a
 username, password, API key or personal token). The fact is then `UNVERIFIED`. Never use

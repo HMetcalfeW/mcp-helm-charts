@@ -113,13 +113,15 @@ BAD_NEEDLES=()
 BAD_FILES=()
 fm_ok() { make_skill "$1" "$2"; OK_IDS+=("$1"); }
 fm_bad() { make_skill "$1" "$3"; BAD_IDS+=("$1"); BAD_NEEDLES+=("$2"); BAD_FILES+=(SKILL.md); }
-# fm_bad_ref ID NEEDLE FORMAT: a valid skill whose references/x.md has the bad content
+# fm_bad_ref ID NEEDLE FORMAT [FILE [SHOWN]]: a valid skill whose references file (default x.md,
+# reported as SHOWN) has the bad content
 fm_bad_ref() {
+  local file="${4:-x.md}"
   make_skill "$1"
   mkdir "${TREE}/.agents/skills/$1/references"
   # shellcheck disable=SC2059 # the format is the fixture content
-  printf -- "$3" >"${TREE}/.agents/skills/$1/references/x.md"
-  BAD_IDS+=("$1"); BAD_NEEDLES+=("$2"); BAD_FILES+=(references/x.md)
+  printf -- "$3" >"${TREE}/.agents/skills/$1/references/${file}"
+  BAD_IDS+=("$1"); BAD_NEEDLES+=("$2"); BAD_FILES+=("references/${5:-$file}")
 }
 
 UNSAFE='contains a line separator, control or invisible character'
@@ -141,6 +143,10 @@ fm_ok ok-body-rule "${T}${D}${E}\nText.\n\n---\n\nname: not-frontmatter\n"
 fm_ok ok-499-lines "${T}${D}${E}"
 pad_lines "$(skill_file ok-499-lines)" 499
 fm_ok ok-1024-description "${T}description: \"$(repeat_char a 1024)\"\n${E}"
+fm_ok ok-quoted-y-n "${T}description: \"y\"\nmetadata:\n  \"n\": \"N\"\n${E}"
+fm_ok ok-reference-without-frontmatter "$VALID_SKILL"
+mkdir "${TREE}/.agents/skills/ok-reference-without-frontmatter/references"
+printf 'Just notes.\n\tIndented with a tab.\n' >"${TREE}/.agents/skills/ok-reference-without-frontmatter/references/notes.md"
 fm_ok ok-tab-comment "${T}${D}# a\tb\n${E}"
 fm_ok ok-500-compatibility "${T}${D}compatibility: \"$(repeat_char a 500)\"\n${E}"
 
@@ -172,6 +178,7 @@ fm_bad bad-body-tag-char "line 6 ${UNSAFE} (U+E0041)" "${T}${D}${E}\nBody \363\2
 fm_bad bad-body-esc "line 6 ${UNSAFE} (U+001B)" "${T}${D}${E}\nBody \033[2J\n"
 fm_bad bad-body-cr "line 6 contains a carriage return (CR)" "${T}${D}${E}\nBody\r\n"
 fm_bad_ref bad-ref-bidi "line 1 ${UNSAFE} (U+202E)" 'a\342\200\256b\n'
+fm_bad_ref bad-ref-nonascii-name "line 1 contains a carriage return (CR)" 'a\r\n' "$(printf 'caf\303\251.md')" 'caf\xC3\xA9.md'
 fm_bad_ref bad-ref-utf8 "file is not valid UTF-8" 'caf\351\n'
 
 # decoded values: escapes the raw-text rules cannot see
@@ -204,7 +211,7 @@ fm_bad bad-anchor "YAML anchors are not allowed" "${T}description: &d \"x\"\n${E
 fm_bad bad-alias "YAML aliases are not allowed" "${T}${D}metadata:\n  a: &v one\n  b: *v\n${E}"
 fm_bad bad-tag "YAML tags are not allowed" "${T}description: !!str 12\n${E}"
 fm_bad bad-complex-key "key that is not a plain scalar" "${T}${D}? [a, b]\n: c\n${E}"
-fm_bad bad-int-key "field 1000 is read by YAML as an integer" "${T}${D}1,000: y\n${E}"
+fm_bad bad-int-key "field 1000 is read by YAML as an integer" "${T}${D}1,000: z\n${E}"
 fm_bad bad-flow-map "frontmatter has 1 top-level line but YAML reads 2 keys" '---\n{name: @ID@, description: x}\n---\n'
 fm_bad bad-unsupported-field "unsupported field \"when_to_use\"" "${T}${D}when_to_use: now\n${E}"
 
@@ -213,7 +220,7 @@ fm_bad bad-name-missing "name is missing" "---\n${D}${E}"
 fm_bad bad-name-invalid "name \"Add-Chart\" is invalid" "---\nname: Add-Chart\n${D}${E}"
 fm_bad bad-name-mismatch "name \"other\" must equal the directory name \"bad-name-mismatch\"" "---\nname: other\n${D}${E}"
 fm_bad bad-name-long "name is 65 characters, the limit is 64" "---\nname: $(repeat_char a 65)\n${D}${E}"
-fm_bad bad-name-number "plain scalar \"12\" is read by YAML 1.2" "---\nname: 12\n${D}${E}"
+fm_bad bad-name-number "plain scalar \"12\" is read as null" "---\nname: 12\n${D}${E}"
 fm_bad bad-description-missing "description is missing" "${T}${E}"
 fm_bad bad-description-empty "description is blank" "${T}description: \"\"\n${E}"
 fm_bad bad-description-blank "description is blank" "${T}description: \" \"\n${E}"
@@ -222,6 +229,8 @@ fm_bad bad-description-long "description is 1025 characters, the limit is 1024" 
 # other fields
 fm_bad bad-compat-long "compatibility is 501 characters, the limit is 500" "${T}${D}compatibility: \"$(repeat_char a 501)\"\n${E}"
 fm_bad bad-license-int "license is read by YAML as an integer" "${T}${D}license: 1,000\n${E}"
+fm_bad bad-license-map "license is read by YAML as a map, not a string" "${T}${D}license:\n  a: b\n${E}"
+fm_bad bad-multiline-quoted "frontmatter has 3 top-level lines but YAML reads 2 keys" "${T}description: \"a\nb\"\n${E}"
 fm_bad bad-tools-list "allowed-tools is read by YAML as a list" "${T}${D}allowed-tools: [Read]\n${E}"
 fm_bad bad-metadata-string "metadata is read by YAML as a string, not a map of strings" "${T}${D}metadata: text\n${E}"
 fm_bad bad-metadata-list "metadata is read by YAML as a list, not a map of strings" "${T}${D}metadata:\n  - a\n${E}"
@@ -236,11 +245,13 @@ fm_bad bad-comma-int "description is read by YAML as an integer" "${T}descriptio
 fm_bad bad-hex-comma "description is read by YAML as an integer" "${T}description: 0x_1,F\n${E}"
 fm_bad bad-float "description is read by YAML as a float" "${T}description: 1,000.5\n${E}"
 fm_bad bad-bool-yes "description is read by YAML as a boolean" "${T}description: yes\n${E}"
-fm_bad bad-plain-true "plain scalar \"true\" is read by YAML 1.2" "${T}description: true\n${E}"
-fm_bad bad-plain-null "plain scalar \"~\" is read by YAML 1.2" "${T}description: ~\n${E}"
-fm_bad bad-plain-1e3 "plain scalar \"1e3\" is read by YAML 1.2" "${T}description: 1e3\n${E}"
-fm_bad bad-plain-0o17 "plain scalar \"0o17\" is read by YAML 1.2" "${T}description: 0o17\n${E}"
-fm_bad bad-plain-inf "plain scalar \".inf\" is read by YAML 1.2" "${T}description: .inf\n${E}"
+fm_bad bad-plain-true "plain scalar \"true\" is read as null" "${T}description: true\n${E}"
+fm_bad bad-plain-null "plain scalar \"~\" is read as null" "${T}description: ~\n${E}"
+fm_bad bad-plain-1e3 "plain scalar \"1e3\" is read as null" "${T}description: 1e3\n${E}"
+fm_bad bad-plain-0o17 "plain scalar \"0o17\" is read as null" "${T}description: 0o17\n${E}"
+fm_bad bad-plain-y "plain scalar \"y\" is read as null" "${T}description: y\n${E}"
+fm_bad bad-plain-N-metadata "plain scalar \"N\" is read as null" "${T}${D}metadata:\n  k: N\n${E}"
+fm_bad bad-plain-inf "plain scalar \".inf\" is read as null" "${T}description: .inf\n${E}"
 
 run_check "$TREE"
 assert_eq 1 "$RC" "the tree fails"
@@ -395,12 +406,31 @@ expect_fail "check-skills: ruby not found" "no ruby"
 assert_contains "$OUT" "apt install ruby" "says how to install it"
 assert_not_contains "$OUT" "skills OK" "no success line"
 
+new_case "a skill whose only file is a lowercase skill.md"
+mkdir "${TREE}/.agents/skills/lower-case"
+printf -- '---\nname: lower-case\ndescription: "x"\n---\n' >"${TREE}/.agents/skills/lower-case/skill.md"
+ln -s "../../.agents/skills/lower-case" "${TREE}/.claude/skills/lower-case"
+run_check "$TREE"
+expect_fail "check-skills: .agents/skills/lower-case: missing SKILL.md" "lowercase skill.md"
+assert_contains "$OUT" "symlink does not reach SKILL.md" "the link does not reach SKILL.md either"
+
+new_case "a validator that fails without printing anything"
+add_valid_tree
+STUB_BIN="${SCRATCH}/stub-bin"
+mkdir -p "$STUB_BIN"
+printf '#!/bin/sh\nexit 1\n' >"${STUB_BIN}/ruby"
+chmod +x "${STUB_BIN}/ruby"
+for tool in dirname find readlink grep; do ln -s "$(command -v "$tool")" "${STUB_BIN}/${tool}"; done
+OUT="$(env "PATH=${STUB_BIN}" "$BASH" "$CHECKER" "$TREE" 2>&1)" && RC=0 || RC=$?
+expect_fail "the validator exited with status 1" "silent ruby failure"
+assert_not_contains "$OUT" "skills OK" "no success line"
+
 new_case "the validator: usage and an unreadable SKILL.md"
 OUT="$(ruby "$VALIDATOR" 2>&1)" && RC=0 || RC=$?
 assert_eq 2 "$RC" "no arguments: exit 2"
 assert_contains "$OUT" "usage: check-skills-yaml.rb" "usage message"
 OUT="$(ruby "$VALIDATOR" "$TREE" no-such-skill 2>&1)" && RC=0 || RC=$?
-expect_fail "check-skills: .agents/skills/no-such-skill/SKILL.md: cannot read" "no such file"
+expect_fail "check-skills: .agents/skills/no-such-skill: missing SKILL.md" "no such skill directory"
 
 # ── Result ─────────────────────────────────────────────────────────────────────
 echo ""

@@ -6,10 +6,11 @@
 # there). Claude Code reads <ROOT>/.claude/skills/<name>, which must be a relative
 # symlink to ../../.agents/skills/<name>.
 #
-# This script checks the directory structure and the symlinks. The content of each
-# SKILL.md (frontmatter, name, description, line limit, unsafe characters) is checked by
+# This script checks the directory structure and the symlinks. The content is checked by
 # scripts/check-skills-yaml.rb with Ruby's YAML parser, which is required: ruby ships with
-# macOS, and on Debian or Ubuntu `apt install ruby` installs it. Links inside a SKILL.md
+# macOS, and on Debian or Ubuntu `apt install ruby` installs it. It validates each SKILL.md
+# (frontmatter, name, description, line limit) and scans every file in a skill directory, not
+# only SKILL.md, for invalid UTF-8, NUL, CR and hidden characters. Links inside a SKILL.md
 # body are not checked.
 #
 # Usage:
@@ -40,6 +41,16 @@ reject_symlink() {
   fi
 }
 
+# has_skill_md DIR: true when DIR holds a file named exactly SKILL.md. A plain `-f DIR/SKILL.md`
+# is also true for skill.md on a case-insensitive filesystem such as the macOS default.
+has_skill_md() {
+  local entry
+  for entry in "$1"/*; do
+    [[ "${entry##*/}" == "SKILL.md" && -f "$entry" ]] && return 0
+  done
+  return 1
+}
+
 # Checks that .claude/skills/<skill> is the exact relative link and reaches SKILL.md.
 check_link() {
   local root="$1" skill="$2"
@@ -52,7 +63,7 @@ check_link() {
   elif [[ "$(readlink "$link")" != "$want" ]]; then
     target="$(readlink "$link")"
     violation "$rel" "symlink target is '${target}', want '${want}'"
-  elif [[ ! -f "${link}/SKILL.md" ]]; then
+  elif ! has_skill_md "$link"; then
     violation "$rel" "symlink does not reach SKILL.md"
   fi
 }
@@ -89,7 +100,7 @@ check_skill_dir() {
   while IFS= read -r found; do
     violation ".agents/skills/${skill}/${found#"${dir}"/}" "symlink not allowed: a skill directory holds real files only"
   done < <(find "$dir" -type l)
-  if [[ -f "${dir}/SKILL.md" ]]; then
+  if has_skill_md "$dir"; then
     SKILLS_TO_VALIDATE+=("$skill")
   else
     violation ".agents/skills/${skill}" "missing SKILL.md"
@@ -112,7 +123,7 @@ main() {
     exit 1
   fi
 
-  local dir count=0 output
+  local dir count=0 output status
   reject_symlink "${root}/.agents" ".agents" "it must be a real directory"
   reject_symlink "${root}/.agents/skills" ".agents/skills" "it must be a real directory"
   reject_symlink "${root}/.claude" ".claude" "it must be a real directory"
@@ -129,9 +140,13 @@ main() {
   check_hidden_entries "$root"
   check_orphans "$root"
 
-  if [[ ${#SKILLS_TO_VALIDATE[@]} -gt 0 ]] && ! output="$(ruby "$YAML_VALIDATOR" "$root" "${SKILLS_TO_VALIDATE[@]}" 2>&1)"; then
-    echo "$output" >&2
-    VIOLATIONS=$((VIOLATIONS + $(printf '%s\n' "$output" | grep -c .)))
+  if [[ ${#SKILLS_TO_VALIDATE[@]} -gt 0 ]]; then
+    output="$(ruby "$YAML_VALIDATOR" "$root" "${SKILLS_TO_VALIDATE[@]}" 2>&1)" && status=0 || status=$?
+    if [[ $status -ne 0 ]]; then
+      [[ -z "$output" ]] || echo "$output" >&2
+      # a failing validator must fail the run even when it printed nothing
+      violation "check-skills-yaml.rb" "the validator exited with status ${status}; its report is above, if any"
+    fi
   fi
 
   if [[ $VIOLATIONS -gt 0 ]]; then
