@@ -112,6 +112,7 @@ expect_fail() {
   assert_contains "$OUT" "$needle" "${what}: message"
 }
 
+# ── Ruby helpers ───────────────────────────────────────────────────────────────
 # Cases that depend on the Psych cross-check need ruby. Without it they are skipped, unless
 # CHECK_SKILLS_REQUIRE_YAML=1, where a missing ruby is a failure.
 HAVE_RUBY=0
@@ -131,8 +132,10 @@ need_ruby() {
 # A directory with the tools the checker needs but no ruby, for the ruby-absent cases.
 NO_RUBY_BIN="${SCRATCH}/no-ruby-bin"
 mkdir -p "$NO_RUBY_BIN"
-for tool in sed tr dirname readlink cat; do
-  ln -s "$(command -v "$tool")" "${NO_RUBY_BIN}/${tool}"
+for tool in sed tr dirname readlink cat iconv; do
+  if command -v "$tool" >/dev/null 2>&1; then
+    ln -s "$(command -v "$tool")" "${NO_RUBY_BIN}/${tool}"
+  fi
 done
 
 # run_check_no_ruby REQUIRE ROOT: runs the checker with a PATH that has no ruby
@@ -140,6 +143,24 @@ run_check_no_ruby() {
   local require="$1"
   shift
   OUT="$(env "CHECK_SKILLS_REQUIRE_YAML=${require}" "PATH=${NO_RUBY_BIN}" "$BASH" "$CHECKER" "$@" 2>&1)" && RC=0 || RC=$?
+}
+
+# helper_case LABEL: starts a case for the Ruby helper; returns 1 when ruby is unavailable
+YAML_HELPER="${TESTS_DIR}/../check-skills-yaml.rb"
+helper_case() {
+  new_case "$@"
+  need_ruby
+}
+
+# run_helper [DIR_NAME]: runs the helper directly on $HFILE (write it first; a pipe into
+# this function would lose RC and OUT in a subshell)
+HFILE="${SCRATCH}/helper-input.md"
+run_helper() {
+  if [[ $# -gt 0 ]]; then
+    OUT="$(ruby "$YAML_HELPER" "$HFILE" "demo/SKILL.md" "$1" 2>&1)" && RC=0 || RC=$?
+  else
+    OUT="$(ruby "$YAML_HELPER" "$HFILE" "demo/SKILL.md" 2>&1)" && RC=0 || RC=$?
+  fi
 }
 
 # ── Positive cases ─────────────────────────────────────────────────────────────
@@ -226,9 +247,9 @@ add_skill add-chart
 run_check "$TREE"
 assert_eq 0 "$RC" "exit 0"
 
-new_case "SKILL.md with CRLF line endings"
+new_case "double-quoted description containing a tab"
 add_skill add-chart
-printf -- '---\r\nname: add-chart\r\ndescription: "Use when adding a chart."\r\n---\r\n' | set_skill_file add-chart
+printf -- '---\nname: add-chart\ndescription: "a\tb"\n---\n' | set_skill_file add-chart
 run_check "$TREE"
 assert_eq 0 "$RC" "exit 0"
 
@@ -892,6 +913,297 @@ add_skill add-chart
 printf -- '---\nname: add-chart\001\ndescription: "Use when adding."\n---\n' | set_skill_file add-chart
 run_check "$TREE"
 expect_fail "name contains a control character" "control character in name"
+
+# ── Raw-text rules: carriage returns, line separators, controls, UTF-8 ─────────
+new_case "SKILL.md with CRLF line endings is rejected"
+add_skill add-chart
+printf -- '---\r\nname: add-chart\r\ndescription: "Use when adding a chart."\r\n---\r\n' | set_skill_file add-chart
+run_check "$TREE"
+expect_fail "contains a carriage return (CR); use LF line endings" "CRLF"
+
+new_case "carriage return inside a comment hides a key"
+add_skill add-chart
+printf -- '---\nname: add-chart\ndescription: "Use when adding."\n# note\rallowed-tools: Bash\n---\n' | set_skill_file add-chart
+run_check "$TREE"
+expect_fail "contains a carriage return (CR)" "CR in comment"
+
+new_case "carriage return inside a comment overrides the name"
+add_skill add-chart
+printf -- '---\nname: add-chart\ndescription: "Use when adding."\n# note\rname: evil\n---\n' | set_skill_file add-chart
+run_check "$TREE"
+expect_fail "contains a carriage return (CR)" "CR name override"
+
+new_case "U+2028 inside a comment"
+add_skill add-chart
+printf -- '---\nname: add-chart\ndescription: "Use when adding."\n# c\xe2\x80\xa8name: evil\n---\n' | set_skill_file add-chart
+run_check "$TREE"
+expect_fail "contains a Unicode line separator" "U+2028 in comment"
+
+new_case "U+2029 inside a comment"
+add_skill add-chart
+printf -- '---\nname: add-chart\ndescription: "Use when adding."\n# c\xe2\x80\xa9name: evil\n---\n' | set_skill_file add-chart
+run_check "$TREE"
+expect_fail "contains a Unicode line separator" "U+2029 in comment"
+
+new_case "NEL inside a comment"
+add_skill add-chart
+printf -- '---\nname: add-chart\ndescription: "Use when adding."\n# c\xc2\x85name: evil\n---\n' | set_skill_file add-chart
+run_check "$TREE"
+expect_fail "contains a Unicode line separator" "NEL in comment"
+
+new_case "U+2028 inside a quoted description"
+add_skill add-chart
+printf -- '---\nname: add-chart\ndescription: "a\xe2\x80\xa8b"\n---\n' | set_skill_file add-chart
+run_check "$TREE"
+expect_fail "contains a Unicode line separator" "U+2028 in quoted value"
+
+new_case "vertical tab inside a comment"
+add_skill add-chart
+printf -- '---\nname: add-chart\ndescription: "Use when adding."\n#\013name: evil\n---\n' | set_skill_file add-chart
+run_check "$TREE"
+expect_fail "comment or blank line contains a control character" "VT in comment"
+
+if command -v iconv >/dev/null 2>&1 || [[ "$HAVE_RUBY" -eq 1 ]]; then
+  new_case "invalid UTF-8 is reported as such, before the line rules"
+  add_skill add-chart
+  printf -- '---\nname: add-chart\ndescription: caf\351 thing\n---\n' | set_skill_file add-chart
+  run_check "$TREE"
+  expect_fail "file is not valid UTF-8" "invalid UTF-8"
+  assert_not_contains "$OUT" "expected a top-level" "no line-rule noise"
+fi
+
+# ── Timestamps (bash fallback, so run without ruby too) ────────────────────────
+for stamp in '2001-12-14 21:59:43.10 -5' '2001-12-14 21:59:43.10 Z' '2001-12-14t21:59:43.10-05:00' '2001-12-14 21:59:43 +5:30'; do
+  new_case "timestamp YAML reads as a time: ${stamp}"
+  add_skill add-chart
+  printf -- '---\nname: add-chart\ndescription: %s\n---\n' "$stamp" | set_skill_file add-chart
+  run_check "$TREE"
+  expect_fail "description is a plain scalar that YAML reads as a boolean, null or number" "with ruby: ${stamp}"
+  run_check_no_ruby "" "$TREE"
+  expect_fail "description is a plain scalar that YAML reads as a boolean, null or number" "without ruby: ${stamp}"
+done
+
+# ── Skills roots that are symlinks ─────────────────────────────────────────────
+new_case ".claude is itself a symlink"
+add_valid_tree
+mkdir "${TREE}/elsewhere"
+mv "${TREE}/.claude" "${TREE}/elsewhere/claude"
+ln -s "elsewhere/claude" "${TREE}/.claude"
+run_check "$TREE"
+expect_fail "check-skills: .claude: symlink not allowed" "symlinked .claude"
+
+new_case ".claude/skills is itself a symlink"
+add_valid_tree
+mkdir "${TREE}/elsewhere"
+mv "${TREE}/.claude/skills" "${TREE}/elsewhere/skills"
+ln -s "../elsewhere/skills" "${TREE}/.claude/skills"
+run_check "$TREE"
+expect_fail "check-skills: .claude/skills: symlink not allowed" "symlinked .claude/skills"
+
+# ── The Ruby helper, called directly (every message it can print) ──────────────
+BASE_OK=$'---\nname: demo\ndescription: "Use when testing."\n---\n'
+
+helper_case "helper: a valid frontmatter" && {
+  printf '%s' "$BASE_OK" >"$HFILE"; run_helper demo
+  assert_eq 0 "$RC" "exit 0"
+}
+
+helper_case "helper: a tab inside double quotes is allowed" && {
+  printf -- '---\nname: demo\ndescription: "a\tb"\n---\n' >"$HFILE"; run_helper demo
+  assert_eq 0 "$RC" "exit 0"
+}
+
+helper_case "helper: all six fields and a metadata map" && {
+  printf -- '---\nname: demo\ndescription: "Use when testing."\nlicense: Apache-2.0\ncompatibility: "Any tool."\nallowed-tools: Read Grep\nmetadata:\n  author: alice\n  version: "1"\n---\n' >"$HFILE"; run_helper demo
+  assert_eq 0 "$RC" "exit 0"
+}
+
+helper_case "helper: usage errors exit 2" && {
+  OUT="$(ruby "$YAML_HELPER" 2>&1)" && RC=0 || RC=$?
+  assert_eq 2 "$RC" "no arguments: exit 2"
+  assert_contains "$OUT" "usage:" "usage message"
+  OUT="$(ruby "$YAML_HELPER" "${SCRATCH}/no-such-file.md" 2>&1)" && RC=0 || RC=$?
+  assert_eq 2 "$RC" "unreadable file: exit 2"
+  assert_contains "$OUT" "cannot read" "cannot read message"
+}
+
+helper_case "helper: invalid UTF-8" && {
+  printf -- '---\nname: demo\ndescription: caf\351\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "file is not valid UTF-8" "invalid UTF-8"
+}
+
+helper_case "helper: NUL byte" && {
+  printf -- '---\nname: demo\ndescription: ok\000x\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "file contains a NUL byte" "NUL"
+}
+
+helper_case "helper: no frontmatter, then an unclosed one" && {
+  printf -- '# demo\n' >"$HFILE"; run_helper demo
+  expect_fail "frontmatter missing or not closed" "no frontmatter"
+  printf -- '---\nname: demo\n' >"$HFILE"; run_helper demo
+  expect_fail "frontmatter missing or not closed" "unclosed frontmatter"
+}
+
+helper_case "helper: carriage return in a comment injects allowed-tools" && {
+  printf -- '---\nname: demo\ndescription: "x"\n# reviewed\rallowed-tools: Bash\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "frontmatter line 4 contains a carriage return (CR); use LF line endings" "CR"
+}
+
+helper_case "helper: carriage return in a comment overrides the name" && {
+  printf -- '---\nname: demo\ndescription: "x"\n# note\rname: evil\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "contains a carriage return (CR)" "CR override"
+}
+
+helper_case "helper: U+2028 in a comment" && {
+  printf -- '---\nname: demo\ndescription: "x"\n# c\342\200\250name: evil\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "contains the Unicode line separator U+2028" "U+2028"
+}
+
+helper_case "helper: U+2029 in a comment" && {
+  printf -- '---\nname: demo\ndescription: "x"\n# c\342\200\251name: evil\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "contains the Unicode line separator U+2029" "U+2029"
+}
+
+helper_case "helper: NEL in a comment" && {
+  printf -- '---\nname: demo\ndescription: "x"\n# c\302\205name: evil\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "contains the Unicode line separator U+0085" "NEL"
+}
+
+helper_case "helper: vertical tab in a comment" && {
+  printf -- '---\nname: demo\ndescription: "x"\n#\013name: evil\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "contains a control character (U+000B)" "VT"
+}
+
+helper_case "helper: C1 control character" && {
+  printf -- '---\nname: demo\ndescription: "x\302\220"\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "contains a control character (U+0090)" "C1"
+}
+
+helper_case "helper: tab outside double quotes" && {
+  printf -- '---\nname: demo\ndescription: a\tb\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "contains a tab outside double quotes" "plain tab"
+  printf -- '---\nname: demo\ndescription: "x" # a\tb\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "contains a tab outside double quotes" "tab in a trailing comment"
+}
+
+helper_case "helper: YAML syntax error" && {
+  printf -- '---\nname: demo\ndescription: [\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "frontmatter is not valid YAML" "syntax error"
+}
+
+helper_case "helper: empty, scalar and list documents" && {
+  printf -- '---\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "frontmatter is read by YAML as null, not a map" "empty"
+  printf -- '---\njust text\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "frontmatter is read by YAML as a scalar, not a map" "scalar"
+  printf -- '---\n- a\n- b\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "frontmatter is read by YAML as a list, not a map" "list"
+}
+
+helper_case "helper: duplicate keys" && {
+  printf -- '---\nname: demo\nname: demo\ndescription: "x"\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "duplicate key 'name' at the top level" "top level"
+  printf -- '---\nname: demo\ndescription: "x"\nmetadata:\n  author: a\n  author: b\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "duplicate key 'author' in metadata" "metadata"
+}
+
+helper_case "helper: anchor" && {
+  printf -- '---\nname: demo\ndescription: &d "x"\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "YAML anchors are not allowed in frontmatter" "anchor"
+}
+
+helper_case "helper: alias" && {
+  printf -- '---\nname: demo\ndescription: "x"\nmetadata:\n  a: &v one\n  b: *v\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "YAML aliases are not allowed in frontmatter" "alias"
+}
+
+helper_case "helper: tag" && {
+  printf -- '---\nname: demo\ndescription: !!str 12\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "YAML tags are not allowed in frontmatter" "tag"
+}
+
+helper_case "helper: key that is not a plain scalar" && {
+  printf -- '---\n? [a, b]\n: c\nname: demo\ndescription: "x"\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "frontmatter has a key that is not a plain scalar" "complex key"
+}
+
+helper_case "helper: non-string top-level key" && {
+  printf -- '---\nname: demo\ndescription: "x"\n1: y\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "field 1 is read by YAML as an integer, not a string" "integer key"
+}
+
+helper_case "helper: top-level key count differs from the lines" && {
+  printf -- '---\n{name: demo, description: x}\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "frontmatter has 1 top-level line but YAML reads 2 keys" "flow map"
+}
+
+helper_case "helper: unsupported field" && {
+  printf -- '---\nname: demo\ndescription: "x"\nwhen_to_use: now\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "unsupported field 'when_to_use'" "field"
+}
+
+helper_case "helper: name rules" && {
+  printf -- '---\ndescription: "x"\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "name is missing" "missing"
+  printf -- '---\nname: Demo\ndescription: "x"\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "name 'Demo' is invalid" "invalid"
+  printf -- '---\nname: other\ndescription: "x"\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "name 'other' must equal the directory name 'demo'" "directory mismatch"
+  printf -- '---\nname: other\ndescription: "x"\n---\n' >"$HFILE"; run_helper
+  assert_eq 0 "$RC" "no directory name given: mismatch not checked"
+  printf -- '---\nname: %s\ndescription: "x"\n---\n' "$(repeat_char a 65)" >"$HFILE"; run_helper
+  expect_fail "name is 65 characters, the limit is 64" "too long"
+  printf -- '---\nname: 12\ndescription: "x"\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "name is read by YAML as an integer" "numeric name"
+}
+
+helper_case "helper: description rules" && {
+  printf -- '---\nname: demo\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "description is missing" "missing"
+  printf -- '---\nname: demo\ndescription: ""\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "description is empty" "empty"
+  printf -- '---\nname: demo\ndescription: " "\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "description is blank" "blank"
+  printf -- '---\nname: demo\ndescription: "%s"\n---\n' "$(repeat_char a 1025)" >"$HFILE"; run_helper demo
+  expect_fail "description is 1025 characters, the limit is 1024" "too long"
+}
+
+helper_case "helper: compatibility, license and allowed-tools" && {
+  printf -- '---\nname: demo\ndescription: "x"\ncompatibility: "%s"\n---\n' "$(repeat_char a 501)" >"$HFILE"; run_helper demo
+  expect_fail "compatibility is 501 characters, the limit is 500" "compatibility"
+  printf -- '---\nname: demo\ndescription: "x"\nlicense: 12\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "license is read by YAML as an integer" "license"
+  printf -- '---\nname: demo\ndescription: "x"\nallowed-tools: [Read]\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "allowed-tools is read by YAML as a list" "allowed-tools"
+}
+
+helper_case "helper: metadata that is not a map of strings" && {
+  printf -- '---\nname: demo\ndescription: "x"\nmetadata: text\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "metadata is read by YAML as a string, not a map of strings" "string"
+  printf -- '---\nname: demo\ndescription: "x"\nmetadata:\n  - a\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "metadata is read by YAML as a list, not a map of strings" "list"
+  printf -- '---\nname: demo\ndescription: "x"\nmetadata:\n  version: 1\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "metadata key 'version' is read by YAML as an integer, not a string" "integer value"
+  printf -- '---\nname: demo\ndescription: "x"\nmetadata:\n  12: x\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "metadata key 12 is read by YAML as an integer, not a string" "integer key"
+}
+
+helper_case "helper: values YAML does not read as strings" && {
+  printf -- '---\nname: demo\ndescription: 2001-12-14 21:59:43.10 -5\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "YAML reads a value as Time, not a string" "time"
+  printf -- '---\nname: demo\ndescription: 2001-12-14\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "YAML reads a value as Date, not a string" "date"
+  printf -- '---\nname: demo\ndescription: :sym\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "YAML reads a value as Symbol, not a string" "symbol"
+  printf -- '---\nname: demo\ndescription: 1,000\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "description is read by YAML as an integer, not a string" "integer"
+  printf -- '---\nname: demo\ndescription: 1.5\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "description is read by YAML as a float, not a string" "float"
+  printf -- '---\nname: demo\ndescription: true\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "description is read by YAML as a boolean, not a string" "boolean"
+  printf -- '---\nname: demo\ndescription: ~\n---\n' >"$HFILE"; run_helper demo
+  expect_fail "description is read by YAML as null, not a string" "null"
+}
 
 # ── Negative cases: reporting and usage ────────────────────────────────────────
 new_case "two violations in one tree are both reported"

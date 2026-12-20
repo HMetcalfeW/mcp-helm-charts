@@ -6,19 +6,20 @@
 # there). Claude Code reads <ROOT>/.claude/skills/<name>, which must be a relative
 # symlink to ../../.agents/skills/<name>.
 #
-# There is no YAML parser here on purpose (bash 3.2, no yq). The checker accepts a
-# restricted frontmatter that Claude Code and Codex parse the same way: top-level
-# `key: value` lines, `name` and `description` on one line, and a `description` that
-# is either double-quoted or a plain scalar that cannot be misread. Valid YAML outside
-# that subset, such as a block-scalar description, is rejected; the message says what
-# to change. Links inside a SKILL.md body are not checked.
+# The bash rules use no YAML parser (bash 3.2, no yq). They accept a restricted frontmatter
+# that Claude Code and Codex parse the same way: top-level `key: value` lines, `name` and
+# `description` on one line, and values that are either double-quoted or plain scalars that
+# cannot be misread. Valid YAML outside that subset, such as a block-scalar description, is
+# rejected, and the message says what to change. These rules give the actionable messages
+# and are a best-effort fallback; they are not a YAML parser. Links inside a SKILL.md body
+# are not checked.
 #
 # Usage:
 #   scripts/check-skills.sh [ROOT]      ROOT defaults to the repository root
 #
-# As a backstop, each SKILL.md that passes those rules is also parsed by
-# scripts/check-skills-yaml.rb (Ruby's Psych), which must read every value as a string.
-# Without `ruby` on PATH the cross-check is skipped with a warning; set
+# When `ruby` is on PATH, scripts/check-skills-yaml.rb (Ruby's Psych) is the authoritative
+# validator of each frontmatter: a SKILL.md passes only if the bash rules and Psych both
+# accept it. Without ruby the cross-check is skipped with a warning; set
 # CHECK_SKILLS_REQUIRE_YAML=1 to make that an error (CI does).
 #
 # Output: one `check-skills: <path>: <message>` line on stderr per violation.
@@ -40,7 +41,7 @@ YAML_NON_STRING_WORD_PATTERN='^(true|false|yes|no|on|off|null|~|y|n)$'
 YAML_NON_STRING_NUMBER_PATTERN='^[-+]?([0-9][0-9_]*(\.[0-9_]*)?|\.[0-9_]+)([eE][-+]?[0-9]+)?$|^0x[0-9a-fA-F_]+$|^0o[0-7_]+$|^[-+]?0b[01_]+$|^[-+]?\.(inf|nan)$'
 # YAML 1.1 sexagesimal numbers (1:20) and timestamps (dates and date-times)
 YAML_NON_STRING_SEXAGESIMAL_PATTERN='^[-+]?[0-9][0-9_]*(:[0-9]+)+(\.[0-9_]*)?$'
-YAML_NON_STRING_TIMESTAMP_PATTERN='^[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}$|^[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}([t]|[[:space:]]+)[0-9]{1,2}:[0-9]{2}:[0-9]{2}(\.[0-9]*)?([[:space:]]*z|[-+][0-9]{1,2}(:[0-9]{2})?)?$'
+YAML_NON_STRING_TIMESTAMP_PATTERN='^[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}$|^[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}([t]|[[:space:]]+)[0-9]{1,2}:[0-9]{2}:[0-9]{2}(\.[0-9]*)?([[:space:]]*(z|[-+][0-9]{1,2}(:[0-9]{2})?))?$'
 # Valid YAML double-quoted escapes; anything else after a backslash is rejected
 YAML_ESCAPE_SED='s/\\(x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|[0abtnvfre "\/\\N_LP]|	)//g'
 
@@ -201,8 +202,13 @@ check_skill_file() {
   local line n=0 i close=-1
   CURRENT_FILE="$relfile"
 
+  if command -v iconv >/dev/null 2>&1 && ! iconv -f UTF-8 -t UTF-8 <"$file" >/dev/null 2>&1; then
+    violation "$relfile" "file is not valid UTF-8"
+    return
+  fi
+
   while IFS= read -r line || [[ -n "$line" ]]; do
-    lines[n]="${line%$'\r'}"
+    lines[n]="$line"
     n=$((n + 1))
   done <"$file"
 
@@ -210,12 +216,12 @@ check_skill_file() {
     violation "$relfile" "too long: ${n} lines, the limit is fewer than ${MAX_SKILL_LINES}; move detail to references/"
   fi
 
-  if [[ $n -eq 0 || "${lines[0]}" != "---" ]]; then
+  if [[ $n -eq 0 || "${lines[0]%$'\r'}" != "---" ]]; then
     violation "$relfile" "frontmatter missing: line 1 must be ---"
     return
   fi
   for ((i = 1; i < n; i++)); do
-    if [[ "${lines[i]}" == "---" ]]; then
+    if [[ "${lines[i]%$'\r'}" == "---" ]]; then
       close=$i
       break
     fi
@@ -225,11 +231,32 @@ check_skill_file() {
     return
   fi
 
+  # Carriage returns and Unicode line separators change where a YAML parser sees a line
+  # end, so they could hide a key inside what looks like a comment. Reject them outright.
+  local separators=0
+  for ((i = 0; i <= close; i++)); do
+    if [[ "${lines[i]}" == *$'\r'* ]]; then
+      violation "$relfile" "frontmatter line $((i + 1)) contains a carriage return (CR); use LF line endings"
+      separators=1
+    fi
+    if [[ "${lines[i]}" == *$'\xe2\x80\xa8'* || "${lines[i]}" == *$'\xe2\x80\xa9'* || "${lines[i]}" == *$'\xc2\x85'* ]]; then
+      violation "$relfile" "frontmatter line $((i + 1)) contains a Unicode line separator (U+0085, U+2028 or U+2029)"
+      separators=1
+    fi
+  done
+  if [[ $separators -eq 1 ]]; then
+    return
+  fi
+
   local key rest rest_raw current="" keys=" " bad_fields=" " metadata_keys=" " metadata_indent=""
   local name_present=0 desc_present=0 metadata_children=0 metadata_present=0
   for ((i = 1; i < close; i++)); do
     line="${lines[i]}"
-    if [[ -z "${line//[[:space:]]/}" || "$line" == '#'* ]]; then
+    trim "$line"
+    if [[ -z "$TRIMMED" || "$TRIMMED" == '#'* ]]; then
+      if [[ "$line" == *[[:cntrl:]]* ]]; then
+        violation "$relfile" "frontmatter line $((i + 1)): comment or blank line contains a control character"
+      fi
       continue
     fi
     if [[ "$line" == [[:space:]]* ]]; then
@@ -337,9 +364,9 @@ check_skill_file() {
 # Parses one SKILL.md with Psych through the Ruby helper. Every line the helper prints
 # is already in `check-skills: <path>: <message>` form.
 check_yaml() {
-  local file="$1" relfile="$2" output status line
+  local file="$1" relfile="$2" skill="$3" output status line
   [[ "$HAVE_RUBY" -eq 1 ]] || return 0
-  output="$(ruby "$YAML_HELPER" "$file" "$relfile" 2>&1)" && status=0 || status=$?
+  output="$(ruby "$YAML_HELPER" "$file" "$relfile" "$skill" 2>&1)" && status=0 || status=$?
   [[ "$status" -ne 0 ]] || return 0
   while IFS= read -r line; do
     [[ -n "$line" ]] || continue
@@ -419,6 +446,12 @@ main() {
   else
     echo "check-skills: ruby not found, YAML cross-check skipped" >&2
   fi
+  if [[ -L "${root}/.claude" ]]; then
+    violation ".claude" "symlink not allowed: it must be a real directory"
+  fi
+  if [[ -L "${root}/.claude/skills" ]]; then
+    violation ".claude/skills" "symlink not allowed: it must be a real directory"
+  fi
   if [[ -L "${root}/.agents" ]]; then
     violation ".agents" "symlink not allowed: it must be a real directory"
   fi
@@ -440,7 +473,7 @@ main() {
       local before="$VIOLATIONS"
       check_skill_file "$skill" "${dir}/SKILL.md" ".agents/skills/${skill}/SKILL.md"
       if [[ "$VIOLATIONS" -eq "$before" ]]; then
-        check_yaml "${dir}/SKILL.md" ".agents/skills/${skill}/SKILL.md"
+        check_yaml "${dir}/SKILL.md" ".agents/skills/${skill}/SKILL.md" "$skill"
       fi
     else
       violation ".agents/skills/${skill}" "missing SKILL.md"

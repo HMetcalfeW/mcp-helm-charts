@@ -1,6 +1,6 @@
 # Sources for verify-upstream
 
-All requests are anonymous GETs. Replace `<name>` with the server name. These endpoints
+All requests are anonymous GETs (an anonymous registry token request, described below, counts). Replace `<name>` with the server name. These endpoints
 were checked on 2026-12-19; if one stops working, report the fact `UNVERIFIED` instead of
 guessing a replacement.
 
@@ -85,9 +85,22 @@ specification defines these endpoints, read on 2026-12-19:
 | Tags | `GET /v2/<name>/tags/list` (paged with `?n=<integer>&last=<tagname>`) |
 | Manifest for a tag or digest | `GET /v2/<name>/manifests/<tag-or-digest>` |
 
-The specification does not say that a registry allows anonymous reads. If the registry
-asks for a token or login, stop: the fact is `UNVERIFIED`. Read the digest from the
-registry's response; never compute it, infer it or copy it from another source.
+Many public registries answer an unauthenticated request with `401` and a
+`WWW-Authenticate: Bearer realm="...",service="...",scope="..."` header. The Docker
+registry token authentication specification
+(https://distribution.github.io/distribution/spec/auth/token/, read 2026-12-19) describes
+this flow: the client requests a token from the `realm`, passing the `service` and `scope`
+from the header, and then repeats the registry request with `Authorization: Bearer <token>`.
+The same page says authentication at the token server "may simply be an anonymous client
+if no attempt was made to authenticate", and that some requests, such as pulling from a
+public repository, may not need authentication. So an anonymous token request, sent with
+no credentials, is allowed here, and its token is used only for that one read.
+
+Stop when the registry or its token server requires real credentials or a login (a
+username, password, API key or personal token). The fact is then `UNVERIFIED`. Never use
+the maintainer's or anyone's credentials, never print a token, and never write one to a
+file. Read the digest from the registry's response; never compute it, infer it or copy it
+from another source.
 
 ## Not sources
 

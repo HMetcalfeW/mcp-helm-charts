@@ -1,0 +1,2 @@
+# Skill files must use LF: scripts/check-skills.sh rejects carriage returns.
+.agents/skills/** text eol=lf
