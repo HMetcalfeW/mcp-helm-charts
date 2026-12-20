@@ -16,6 +16,11 @@
 # Usage:
 #   scripts/check-skills.sh [ROOT]      ROOT defaults to the repository root
 #
+# As a backstop, each SKILL.md that passes those rules is also parsed by
+# scripts/check-skills-yaml.rb (Ruby's Psych), which must read every value as a string.
+# Without `ruby` on PATH the cross-check is skipped with a warning; set
+# CHECK_SKILLS_REQUIRE_YAML=1 to make that an error (CI does).
+#
 # Output: one `check-skills: <path>: <message>` line on stderr per violation.
 # Exit:   0 all skills OK; 1 one or more violations; 2 bad usage.
 #         Zero skills is an error, so a deleted skills directory cannot pass.
@@ -42,6 +47,8 @@ YAML_ESCAPE_SED='s/\\(x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|[0abtnvfre
 BACKSLASH=$'\\'
 VIOLATIONS=0
 CURRENT_FILE=""
+HAVE_RUBY=0
+YAML_HELPER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/check-skills-yaml.rb"
 
 violation() {
   local path="$1" message="$2"
@@ -149,8 +156,8 @@ check_scalar() {
         return 1
         ;;
     esac
-    if [[ "$raw" == *': '* || "$raw" == *$':\t'* || "$raw" == *: || "$raw" == *' #'* || "$raw" == *$'\t#'* ]]; then
-      violation "$CURRENT_FILE" "${label} is a plain scalar containing ': ', a colon and a tab, or ' #'; wrap it in double quotes"
+    if [[ "$raw" == *': '* || "$raw" == *: || "$raw" == *' #'* ]]; then
+      violation "$CURRENT_FILE" "${label} is a plain scalar containing ': ', ' #' or a trailing ':'; wrap it in double quotes"
       return 1
     fi
     if yaml_reads_as_non_string "$raw"; then
@@ -327,6 +334,31 @@ check_skill_file() {
   fi
 }
 
+# Parses one SKILL.md with Psych through the Ruby helper. Every line the helper prints
+# is already in `check-skills: <path>: <message>` form.
+check_yaml() {
+  local file="$1" relfile="$2" output status line
+  [[ "$HAVE_RUBY" -eq 1 ]] || return 0
+  output="$(ruby "$YAML_HELPER" "$file" "$relfile" 2>&1)" && status=0 || status=$?
+  [[ "$status" -ne 0 ]] || return 0
+  while IFS= read -r line; do
+    [[ -n "$line" ]] || continue
+    echo "$line" >&2
+    VIOLATIONS=$((VIOLATIONS + 1))
+  done <<<"$output"
+}
+
+# Dot-entries such as .hidden/ would skip every other check, so they are not allowed.
+check_hidden_entries() {
+  local root="$1" dir entry
+  for dir in ".agents/skills" ".claude/skills"; do
+    for entry in "${root}/${dir}"/.[!.]* "${root}/${dir}"/..?*; do
+      [[ -e "$entry" || -L "$entry" ]] || continue
+      violation "${dir}/${entry##*/}" "hidden entry not allowed: skills directories hold only <name> entries"
+    done
+  done
+}
+
 # Checks that .claude/skills/<skill> is the exact relative link and reaches SKILL.md.
 check_link() {
   local root="$1" skill="$2"
@@ -380,6 +412,13 @@ main() {
   fi
 
   local skills_dir="${root}/.agents/skills" dir skill count=0
+  if command -v ruby >/dev/null 2>&1; then
+    HAVE_RUBY=1
+  elif [[ "${CHECK_SKILLS_REQUIRE_YAML:-}" == "1" ]]; then
+    violation "ruby" "ruby not found, YAML cross-check required (CHECK_SKILLS_REQUIRE_YAML=1)"
+  else
+    echo "check-skills: ruby not found, YAML cross-check skipped" >&2
+  fi
   if [[ -L "${root}/.agents" ]]; then
     violation ".agents" "symlink not allowed: it must be a real directory"
   fi
@@ -398,7 +437,11 @@ main() {
       violation ".agents/skills/${skill}/SKILL.md" "symlink not allowed: SKILL.md must be a real file"
     fi
     if [[ -f "${dir}/SKILL.md" ]]; then
+      local before="$VIOLATIONS"
       check_skill_file "$skill" "${dir}/SKILL.md" ".agents/skills/${skill}/SKILL.md"
+      if [[ "$VIOLATIONS" -eq "$before" ]]; then
+        check_yaml "${dir}/SKILL.md" ".agents/skills/${skill}/SKILL.md"
+      fi
     else
       violation ".agents/skills/${skill}" "missing SKILL.md"
     fi
@@ -407,6 +450,7 @@ main() {
   if [[ $count -eq 0 ]]; then
     violation ".agents/skills" "no skills found"
   fi
+  check_hidden_entries "$root"
   check_orphans "$root"
 
   if [[ $VIOLATIONS -gt 0 ]]; then

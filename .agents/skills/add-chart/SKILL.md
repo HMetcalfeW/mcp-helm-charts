@@ -34,9 +34,11 @@ Check these before any file is written. Each is a stop: report it and ask.
 
 1. **Check the stops above.** Work in a git worktree of its own.
 2. **Run `verify-upstream`** for `mcp/<name>`. Carry its output block into the PR body, under
-   "Upstream verification". These rows of the block feed `Chart.yaml`: `home` is the
-   value of the "Upstream repo" row; `sources` lists the image page from the "CHART.YAML"
-   line and the "Upstream repo" value. If either is `UNVERIFIED`, stop.
+   "Upstream verification". These rows of the block feed `Chart.yaml`: `home` is the tree
+   URL of the "Source directory" row at the "Upstream repo" commit
+   (`<repo>/tree/<commit>/<directory>`), or the repo URL when the source directory is the
+   repository root. `sources` lists the image page from the "CHART.YAML" line, then that
+   `home` URL, then the repo URL if it differs. If any of these is `UNVERIFIED`, stop.
 3. **Scaffold** per `CONTRIBUTING.md` section 1. From `charts/atlassian` you may reuse
    the `_helpers.tpl` patterns, the checksum annotation pattern, the test layout and the
    security contexts. Everything specific to the server (ports, flags, env vars, transport,

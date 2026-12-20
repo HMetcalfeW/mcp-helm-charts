@@ -9,6 +9,8 @@ on:
       - ".claude/skills/**"
       - "AGENTS.md"
       - "CLAUDE.md"
+      - "Makefile"
+      - ".github/workflows/lint-test.yaml"
   pull_request:
     paths:
       - "charts/**"
@@ -17,6 +19,8 @@ on:
       - ".claude/skills/**"
       - "AGENTS.md"
       - "CLAUDE.md"
+      - "Makefile"
+      - ".github/workflows/lint-test.yaml"
 
 jobs:
   lint:
@@ -101,6 +105,9 @@ jobs:
         run: make test-scripts
 
       - name: Check skills
+        if: always()
+        env:
+          CHECK_SKILLS_REQUIRE_YAML: "1"
         run: make check-skills
 
   unit-test:

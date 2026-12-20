@@ -42,8 +42,10 @@ Endpoints and field paths are in [references/sources.md](references/sources.md).
    buildx imagetools inspect` is available, run it on the same reference and compare the
    digest; a mismatch is a stop. If only `latest` is published, record `latest` and say so.
 3. **Upstream repo and commit.** Take the repository and commit from the registry entry
-   (`source.project`, `source.commit`) or the image's source label. At that commit, read
-   the upstream code and docs for:
+   (`source.project`, `source.commit`, and `source.directory` or `source.dockerfile` when
+   set, which name the subdirectory that holds this server) or the image's source label. At
+   that commit, read the upstream code and docs, under that subdirectory when one is named,
+   for:
    - environment variables, each marked config or secret;
    - command-line flags;
    - transports (stdio, SSE, Streamable HTTP) and how one is selected;
@@ -82,6 +84,7 @@ UPSTREAM VERIFICATION: mcp/<name>        retrieved <YYYY-MM-DD>
 | Publisher | <who> | <url> | n/a | <date> |
 | Tag | <tag> | <url> | <index digest> | <date> |
 | Upstream repo | <url> | <registry entry url> | <commit> | <date> |
+| Source directory | <source.directory, the Dockerfile's directory, or "repository root"> | <registry entry url> | <commit> | <date> |
 | Transports | <list, and how selected> | <url> | <commit> | <date> |
 | Port and bind address | <port, address> | <url> | <commit> | <date> |
 | Config env vars | <names> | <url> | <commit> | <date> |

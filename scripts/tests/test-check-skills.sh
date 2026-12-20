@@ -112,6 +112,36 @@ expect_fail() {
   assert_contains "$OUT" "$needle" "${what}: message"
 }
 
+# Cases that depend on the Psych cross-check need ruby. Without it they are skipped, unless
+# CHECK_SKILLS_REQUIRE_YAML=1, where a missing ruby is a failure.
+HAVE_RUBY=0
+if command -v ruby >/dev/null 2>&1; then HAVE_RUBY=1; fi
+
+# need_ruby: returns 1 (and records a skip or failure) when ruby is unavailable
+need_ruby() {
+  [[ "$HAVE_RUBY" -eq 1 ]] && return 0
+  if [[ "${CHECK_SKILLS_REQUIRE_YAML:-}" == "1" ]]; then
+    bad "ruby is required here (CHECK_SKILLS_REQUIRE_YAML=1) but is not on PATH"
+  else
+    echo "  skip needs ruby"
+  fi
+  return 1
+}
+
+# A directory with the tools the checker needs but no ruby, for the ruby-absent cases.
+NO_RUBY_BIN="${SCRATCH}/no-ruby-bin"
+mkdir -p "$NO_RUBY_BIN"
+for tool in sed tr dirname readlink cat; do
+  ln -s "$(command -v "$tool")" "${NO_RUBY_BIN}/${tool}"
+done
+
+# run_check_no_ruby REQUIRE ROOT: runs the checker with a PATH that has no ruby
+run_check_no_ruby() {
+  local require="$1"
+  shift
+  OUT="$(env "CHECK_SKILLS_REQUIRE_YAML=${require}" "PATH=${NO_RUBY_BIN}" "$BASH" "$CHECKER" "$@" 2>&1)" && RC=0 || RC=$?
+}
+
 # ── Positive cases ─────────────────────────────────────────────────────────────
 new_case "valid tree with three skills"
 add_valid_tree
@@ -365,13 +395,13 @@ new_case "unquoted description containing a colon and a space"
 add_skill add-chart
 printf -- '---\nname: add-chart\ndescription: Use when adding: a chart\n---\n' | set_skill_file add-chart
 run_check "$TREE"
-expect_fail "description is a plain scalar" "plain scalar with ': '"
+expect_fail "description is a plain scalar containing ': ', ' #' or a trailing ':'" "plain scalar with ': '"
 
 new_case "unquoted description containing a space and a hash"
 add_skill add-chart
 printf -- '---\nname: add-chart\ndescription: Use when adding # a chart\n---\n' | set_skill_file add-chart
 run_check "$TREE"
-expect_fail "description is a plain scalar" "plain scalar with ' #'"
+expect_fail "description is a plain scalar containing ': ', ' #' or a trailing ':'" "plain scalar with ' #'"
 
 new_case "unquoted description starting with a YAML indicator"
 add_skill add-chart
@@ -413,7 +443,7 @@ new_case "description with a colon and a tab"
 add_skill add-chart
 printf -- '---\nname: add-chart\ndescription: foo:\tbar\n---\n' | set_skill_file add-chart
 run_check "$TREE"
-expect_fail "description is a plain scalar" "colon and tab"
+expect_fail "description is a plain scalar containing a tab" "colon and tab"
 
 for scalar in true False YES no On off null Null '~' 12 1.5 .5 1e3 0x1F 0b101 .inf \
   2024-01-01 2024-1-5 '2024-01-01T10:20:30Z' '2024-01-01 10:20:30' 1:20 12:30:45 -3; do
@@ -530,7 +560,7 @@ new_case "license that is not a valid scalar"
 add_skill add-chart
 printf -- '---\nname: add-chart\ndescription: "Use when adding."\nlicense: Apache: 2\n---\n' | set_skill_file add-chart
 run_check "$TREE"
-expect_fail "license is a plain scalar" "license with colon and space"
+expect_fail "license is a plain scalar containing ': ', ' #' or a trailing ':'" "license with colon and space"
 
 new_case "license empty"
 add_skill add-chart
@@ -588,13 +618,13 @@ new_case "metadata entry that is not key: value"
 add_skill add-chart
 printf -- '---\nname: add-chart\ndescription: "Use when adding."\nmetadata:\n  - item\n---\n' | set_skill_file add-chart
 run_check "$TREE"
-expect_fail "metadata line" "metadata list item"
+expect_fail "must be a space-indented 'key: value' line" "metadata list item"
 
 new_case "metadata entry indented with a tab"
 add_skill add-chart
 printf -- '---\nname: add-chart\ndescription: "Use when adding."\nmetadata:\n\tauthor: x\n---\n' | set_skill_file add-chart
 run_check "$TREE"
-expect_fail "metadata line" "metadata tab indent"
+expect_fail "must be a space-indented 'key: value' line" "metadata tab indent"
 
 new_case "metadata entries with the same indent are accepted"
 add_skill add-chart
@@ -630,7 +660,7 @@ new_case "metadata nested map"
 add_skill add-chart
 printf -- '---\nname: add-chart\ndescription: "Use when adding."\nmetadata:\n  outer:\n    inner: x\n---\n' | set_skill_file add-chart
 run_check "$TREE"
-expect_fail "metadata line" "nested metadata"
+expect_fail "must be a space-indented 'key: value' line" "nested metadata"
 
 new_case "metadata value that is not a valid scalar"
 add_skill add-chart
@@ -742,6 +772,126 @@ add_valid_tree
 mkdir "${TREE}/.claude/skills/claude-only"
 run_check "$TREE"
 expect_fail "orphan" "orphan directory"
+
+# ── Psych cross-check (needs ruby) ─────────────────────────────────────────────
+# YAML 1.1 numbers with commas and underscores pass the bash rules; Psych reads them as
+# integers or floats, and the cross-check must reject them in every string field.
+for value in 1,000 1,000.5 0x_1,F; do
+  for field in description license compatibility; do
+    new_case "Psych: ${field} ${value}"
+    need_ruby || continue
+    add_skill add-chart
+    if [[ "$field" == "description" ]]; then
+      printf -- '---\nname: add-chart\ndescription: %s\n---\n' "$value" | set_skill_file add-chart
+    else
+      printf -- '---\nname: add-chart\ndescription: "Use when adding."\n%s: %s\n---\n' "$field" "$value" | set_skill_file add-chart
+    fi
+    run_check "$TREE"
+    expect_fail "${field} is read by YAML as" "${field} '${value}'"
+  done
+  new_case "Psych: metadata value ${value}"
+  need_ruby || continue
+  add_skill add-chart
+  printf -- '---\nname: add-chart\ndescription: "Use when adding."\nmetadata:\n  version: %s\n---\n' "$value" | set_skill_file add-chart
+  run_check "$TREE"
+  expect_fail "metadata key 'version' is read by YAML as" "metadata value '${value}'"
+done
+
+for key in true null 12; do
+  new_case "Psych: metadata key ${key}"
+  need_ruby || continue
+  add_skill add-chart
+  printf -- '---\nname: add-chart\ndescription: "Use when adding."\nmetadata:\n  %s: x\n---\n' "$key" | set_skill_file add-chart
+  run_check "$TREE"
+  expect_fail "metadata key" "metadata key ${key}"
+  assert_contains "$OUT" "not a string" "metadata key ${key}: says it is not a string"
+done
+
+new_case "Psych: NUL byte in SKILL.md"
+need_ruby || true
+if [[ "$HAVE_RUBY" -eq 1 ]]; then
+  add_skill add-chart
+  printf -- '---\nname: add-chart\ndescription: ok\000x\n---\n' | set_skill_file add-chart
+  run_check "$TREE"
+  expect_fail "file contains a NUL byte" "NUL byte"
+fi
+
+new_case "Psych: blank description"
+need_ruby || true
+if [[ "$HAVE_RUBY" -eq 1 ]]; then
+  add_skill add-chart
+  printf -- '---\nname: add-chart\ndescription: " "\n---\n' | set_skill_file add-chart
+  run_check "$TREE"
+  expect_fail "description is blank" "whitespace-only description"
+fi
+
+new_case "Psych: a valid tree with metadata strings passes"
+need_ruby || true
+if [[ "$HAVE_RUBY" -eq 1 ]]; then
+  add_skill add-chart
+  printf -- '---\nname: add-chart\ndescription: "Use when adding."\nmetadata:\n  version: "1,000"\n  author: alice\n---\n' | set_skill_file add-chart
+  run_check "$TREE"
+  assert_eq 0 "$RC" "exit 0"
+fi
+
+# ── Ruby absent ────────────────────────────────────────────────────────────────
+new_case "ruby absent: the cross-check is skipped with one warning"
+add_valid_tree
+run_check_no_ruby "" "$TREE"
+assert_eq 0 "$RC" "exit 0"
+assert_contains "$OUT" "check-skills: ruby not found, YAML cross-check skipped" "warning"
+assert_eq 1 "$(printf '%s\n' "$OUT" | grep -c 'ruby not found')" "warning printed once"
+assert_contains "$OUT" "3 skills OK" "still reports the skills"
+
+new_case "ruby absent with CHECK_SKILLS_REQUIRE_YAML=1 is an error"
+add_valid_tree
+run_check_no_ruby 1 "$TREE"
+expect_fail "ruby not found, YAML cross-check required" "required but missing"
+assert_not_contains "$OUT" "skills OK" "no success line"
+
+new_case "ruby absent still reports bash-rule violations"
+add_valid_tree
+printf -- '---\nname: add-chart\n---\n' | set_skill_file add-chart
+run_check_no_ruby "" "$TREE"
+expect_fail "description is missing" "bash rules still run"
+
+# ── Hidden entries ─────────────────────────────────────────────────────────────
+new_case "hidden directory under .agents/skills"
+add_valid_tree
+mkdir "${TREE}/.agents/skills/.hidden"
+run_check "$TREE"
+expect_fail "check-skills: .agents/skills/.hidden: hidden entry not allowed" "hidden canonical entry"
+
+new_case "hidden entry under .claude/skills"
+add_valid_tree
+mkdir "${TREE}/.claude/skills/.hidden"
+run_check "$TREE"
+expect_fail "check-skills: .claude/skills/.hidden: hidden entry not allowed" "hidden link entry"
+
+new_case "hidden file with two leading dots"
+add_valid_tree
+: >"${TREE}/.agents/skills/..odd"
+run_check "$TREE"
+expect_fail "hidden entry not allowed" "double-dot entry"
+
+# ── Message coverage ───────────────────────────────────────────────────────────
+new_case "plain description ending in a colon"
+add_skill add-chart
+printf -- '---\nname: add-chart\ndescription: Use when adding:\n---\n' | set_skill_file add-chart
+run_check "$TREE"
+expect_fail "description is a plain scalar containing ': ', ' #' or a trailing ':'" "trailing colon"
+
+new_case "plain description with a tab before a hash"
+add_skill add-chart
+printf -- '---\nname: add-chart\ndescription: Use when adding\t# note\n---\n' | set_skill_file add-chart
+run_check "$TREE"
+expect_fail "description is a plain scalar containing a tab" "tab before hash"
+
+new_case "name with a control character"
+add_skill add-chart
+printf -- '---\nname: add-chart\001\ndescription: "Use when adding."\n---\n' | set_skill_file add-chart
+run_check "$TREE"
+expect_fail "name contains a control character" "control character in name"
 
 # ── Negative cases: reporting and usage ────────────────────────────────────────
 new_case "two violations in one tree are both reported"

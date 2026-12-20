@@ -154,7 +154,9 @@ See [ROADMAP.md](ROADMAP.md) for the charts planned next.
 
 Skills live in `.agents/skills/<name>/`, where Codex reads them. Claude Code reads them
 through `.claude/skills/<name>`, a relative symlink to `../../.agents/skills/<name>`.
-`make check-skills` checks the format and the links.
+`make check-skills` checks the format and the links. It cross-checks each frontmatter with
+Ruby's YAML parser (`scripts/check-skills-yaml.rb`) and warns if `ruby` is missing; CI sets
+`CHECK_SKILLS_REQUIRE_YAML=1`, which makes a missing `ruby` an error.
 
 - `verify-upstream`: before using any fact about an upstream image or server (existence,
   tag, digest, transport, port, env vars). Anything unconfirmed is `UNVERIFIED`.

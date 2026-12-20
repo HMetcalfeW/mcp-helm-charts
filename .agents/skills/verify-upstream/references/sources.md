@@ -41,6 +41,8 @@ Fields to read:
 | `image` | the image reference, such as `mcp/<name>` |
 | `source.project` | upstream repository URL |
 | `source.commit` | the upstream commit the image was built from |
+| `source.directory` | the subdirectory of the repository that holds this server, such as `src/fetch` (set for the `fetch` and `git` entries, which live in a monorepo) |
+| `source.dockerfile` | the path of the Dockerfile, such as `src/github/Dockerfile` (set for the `github` entry instead of `directory`) |
 | `config.secrets[].env` | environment variables that carry secrets |
 | `config.env[].name` | environment variables that are plain configuration |
 
@@ -50,7 +52,11 @@ placeholders and must not be copied.
 
 ## Upstream repository at a commit
 
-Read files at the exact commit from `source.commit`, not at a moving branch:
+Read files at the exact commit from `source.commit`, not at a moving branch. If the
+registry entry has `source.directory`, read the code under that directory; if it has
+`source.dockerfile` instead, read the code under the Dockerfile's directory. The server is
+often a subdirectory of a larger repository, and files elsewhere in that repository
+describe other servers:
 
 | What | URL |
 |---|---|
