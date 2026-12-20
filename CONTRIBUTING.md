@@ -44,6 +44,8 @@ charts/<chart-name>/
 
 Use an existing chart (e.g., `charts/atlassian/`) as a reference.
 
+Also add the new chart to the `chart` dropdown in `.github/ISSUE_TEMPLATE/bug_report.yml`.
+
 ### 2. Chart conventions
 
 - **Security first** — `runAsNonRoot`, drop all capabilities, `readOnlyRootFilesystem` with explicit `emptyDir` mounts where writes are needed.
@@ -51,7 +53,7 @@ Use an existing chart (e.g., `charts/atlassian/`) as a reference.
 - **TCP probes** — most MCP servers don't expose HTTP health endpoints. Use `tcpSocket` probes on a named port.
 - **Configurable transport** — support SSE and Streamable HTTP where the upstream image allows it.
 - **Minimal defaults** — single replica, `ClusterIP` service, no ingress by default.
-- **Official images only** — use the official Docker Hub image (e.g., `mcp/<chart-name>`). Do not fabricate version pins from unrelated sources.
+- **Official images only** — use the upstream project's own image or Docker's `mcp/` namespace (e.g., `mcp/<chart-name>`). Do not fabricate version pins from unrelated sources.
 
 ### 3. Testing requirements
 
@@ -67,6 +69,7 @@ Every chart must have:
 Run locally:
 
 ```bash
+make ci                            # Lint + helm-unittest + script tests (the gate)
 make lint                          # Helm lint + shellcheck
 make test CHART=<chart-name>       # Unit tests
 make kind-test CHART=<chart-name>  # Install into kind
@@ -101,12 +104,32 @@ Do **not** commit credentials. CI smoke tests pull secrets from GitHub Actions s
 
 See the [PR template](.github/PULL_REQUEST_TEMPLATE.md) for the full checklist. At minimum:
 
-- `make lint` passes
-- `make test CHART=<chart>` passes
-- `make template CHART=<chart>` renders without errors
-- Chart version bumped in `Chart.yaml`
+- `make ci` passes
+- Chart version bumped in `Chart.yaml` (if a chart changed)
+- `artifacthub.io/changes` rewritten for the new version (see [Changelog](#changelog))
 - `values.schema.json` covers all values
 - Unit tests cover all templates
+
+## Changelog
+
+There is no `CHANGELOG.md`. Each chart version's `artifacthub.io/changes` annotation in `Chart.yaml` lists the changes of that version only, and Artifact Hub builds the changelog from it. When you bump a chart's `version`, rewrite the annotation for the new version instead of appending to the old one.
+
+Each entry has a `kind` and a `description`. The kinds are `added`, `changed`, `deprecated`, `removed`, `fixed` and `security`.
+
+```yaml
+annotations:
+  artifacthub.io/changes: |
+    - kind: added
+      description: Support for the extraPorts value
+    - kind: fixed
+      description: Probe settings no longer conflict when the parent chart overrides the handler type
+```
+
+Set `artifacthub.io/containsSecurityUpdates: "true"` only on the version that contains a security fix. Remove it on the next version unless that version is also a security fix.
+
+## Working with AI agents
+
+[`AGENTS.md`](AGENTS.md) is the contract for agents and people alike: the commands to run and the chart rules. Its section 9 says which git rules apply to you. AI-assisted pull requests meet the same checklist as any other, and the contributor answers for every line they submit.
 
 ## Development prerequisites
 
@@ -115,3 +138,11 @@ See the [PR template](.github/PULL_REQUEST_TEMPLATE.md) for the full checklist. 
 - [shellcheck](https://www.shellcheck.net/)
 - [kind](https://kind.sigs.k8s.io/) (for install and smoke tests)
 - [chart-testing (ct)](https://github.com/helm/chart-testing) (optional, used in CI)
+
+## Code of Conduct
+
+This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md). By taking part you agree to uphold it.
+
+## Security
+
+Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). Do not open a public issue.
