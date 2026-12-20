@@ -28,11 +28,14 @@ MAX_COMPATIBILITY_LENGTH=500
 MAX_SKILL_LINES=500 # SKILL.md must have fewer lines than this
 NAME_PATTERN='^[a-z0-9]+(-[a-z0-9]+)*$'
 KEY_PATTERN='^([A-Za-z0-9_-]+):($|[[:space:]].*)$'
-METADATA_LINE_PATTERN='^ +([A-Za-z0-9_-]+):[[:space:]]+(.+)$'
+METADATA_LINE_PATTERN='^( +)([A-Za-z0-9_-]+):[[:space:]]+(.+)$'
 BLOCK_SCALAR_PATTERN='^[|>][-+0-9]*$'
 # YAML plain scalars that are not strings: booleans, null, numbers
 YAML_NON_STRING_WORD_PATTERN='^(true|false|yes|no|on|off|null|~|y|n)$'
-YAML_NON_STRING_NUMBER_PATTERN='^[-+]?([0-9][0-9_]*(\.[0-9_]*)?|\.[0-9_]+)([eE][-+]?[0-9]+)?$|^0x[0-9a-fA-F_]+$|^0o[0-7_]+$|^[-+]?\.(inf|nan)$'
+YAML_NON_STRING_NUMBER_PATTERN='^[-+]?([0-9][0-9_]*(\.[0-9_]*)?|\.[0-9_]+)([eE][-+]?[0-9]+)?$|^0x[0-9a-fA-F_]+$|^0o[0-7_]+$|^[-+]?0b[01_]+$|^[-+]?\.(inf|nan)$'
+# YAML 1.1 sexagesimal numbers (1:20) and timestamps (dates and date-times)
+YAML_NON_STRING_SEXAGESIMAL_PATTERN='^[-+]?[0-9][0-9_]*(:[0-9]+)+(\.[0-9_]*)?$'
+YAML_NON_STRING_TIMESTAMP_PATTERN='^[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}$|^[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}([t]|[[:space:]]+)[0-9]{1,2}:[0-9]{2}:[0-9]{2}(\.[0-9]*)?([[:space:]]*z|[-+][0-9]{1,2}(:[0-9]{2})?)?$'
 # Valid YAML double-quoted escapes; anything else after a backslash is rejected
 YAML_ESCAPE_SED='s/\\(x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|[0abtnvfre "\/\\N_LP]|	)//g'
 
@@ -79,7 +82,29 @@ yaml_reads_as_non_string() {
   lower="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
   [[ "$lower" =~ $YAML_NON_STRING_WORD_PATTERN ]] && return 0
   [[ "$lower" =~ $YAML_NON_STRING_NUMBER_PATTERN ]] && return 0
+  [[ "$lower" =~ $YAML_NON_STRING_SEXAGESIMAL_PATTERN ]] && return 0
+  [[ "$lower" =~ $YAML_NON_STRING_TIMESTAMP_PATTERN ]] && return 0
   return 1
+}
+
+# check_chars LABEL RAW: RAW is the value exactly as written after "key:", before any
+# trimming. Control characters are never allowed. A tab is allowed only inside double
+# quotes, because YAML rejects it as indentation and many parsers choke on it in plain
+# scalars. Reports a violation and returns 1 when RAW breaks either rule.
+check_chars() {
+  local label="$1" raw="$2" detabbed first
+  detabbed="${raw//$'\t'/}"
+  if [[ "$detabbed" == *[[:cntrl:]]* ]]; then
+    violation "$CURRENT_FILE" "${label} contains a control character"
+    return 1
+  fi
+  trim "$raw"
+  first="${TRIMMED:0:1}"
+  if [[ "$first" != '"' && "$raw" == *$'\t'* ]]; then
+    violation "$CURRENT_FILE" "${label} is a plain scalar containing a tab; use spaces or double quotes"
+    return 1
+  fi
+  return 0
 }
 
 # check_scalar LABEL RAW MAXLEN: the restricted one-line scalar rule. RAW is the value
@@ -193,7 +218,7 @@ check_skill_file() {
     return
   fi
 
-  local key rest current="" keys=" " bad_fields=" "
+  local key rest rest_raw current="" keys=" " bad_fields=" " metadata_keys=" " metadata_indent=""
   local name_present=0 desc_present=0 metadata_children=0 metadata_present=0
   for ((i = 1; i < close; i++)); do
     line="${lines[i]}"
@@ -205,10 +230,24 @@ check_skill_file() {
         violation "$relfile" "frontmatter line $((i + 1)): indented line with no key above it"
       elif [[ "$current" == "metadata" ]]; then
         if [[ "$line" =~ $METADATA_LINE_PATTERN ]]; then
+          local indent="${BASH_REMATCH[1]}"
+          key="${BASH_REMATCH[2]}"
+          rest_raw="${BASH_REMATCH[3]}"
           metadata_children=$((metadata_children + 1))
-          key="${BASH_REMATCH[1]}"
-          trim "${BASH_REMATCH[2]}"
-          check_scalar "metadata key '${key}'" "$TRIMMED" "" || true
+          if [[ -z "$metadata_indent" ]]; then
+            metadata_indent="$indent"
+          elif [[ "$indent" != "$metadata_indent" ]]; then
+            violation "$relfile" "metadata line $((i + 1)) is indented differently from the first entry; every entry needs the same indent"
+          fi
+          if [[ "$metadata_keys" == *" ${key} "* ]]; then
+            violation "$relfile" "frontmatter line $((i + 1)): duplicate field '${key}' in metadata"
+          else
+            metadata_keys="${metadata_keys}${key} "
+          fi
+          if check_chars "metadata key '${key}'" "$rest_raw"; then
+            trim "$rest_raw"
+            check_scalar "metadata key '${key}'" "$TRIMMED" "" || true
+          fi
         else
           violation "$relfile" "metadata line $((i + 1)) must be a space-indented 'key: value' line"
         fi
@@ -224,10 +263,20 @@ check_skill_file() {
       continue
     fi
     key="${BASH_REMATCH[1]}"
-    rest="${BASH_REMATCH[2]}"
-    trim "$rest"
+    rest_raw="${BASH_REMATCH[2]}"
+    trim "$rest_raw"
     rest="$TRIMMED"
     current="$key"
+    if [[ "$rest_raw" == $'\t'* ]]; then
+      violation "$relfile" "frontmatter line $((i + 1)): use a space, not a tab, after '${key}:'"
+    elif [[ "$key" != "metadata" ]] && ! check_chars "$key" "$rest_raw"; then
+      bad_fields="${bad_fields}${key} "
+      case "$key" in
+        name) name_present=1 ;;
+        description) desc_present=1 ;;
+      esac
+      continue
+    fi
     case "$key" in
       name | description | license | compatibility | metadata | allowed-tools) ;;
       *)
@@ -331,6 +380,12 @@ main() {
   fi
 
   local skills_dir="${root}/.agents/skills" dir skill count=0
+  if [[ -L "${root}/.agents" ]]; then
+    violation ".agents" "symlink not allowed: it must be a real directory"
+  fi
+  if [[ -L "$skills_dir" ]]; then
+    violation ".agents/skills" "symlink not allowed: it must be a real directory"
+  fi
   for dir in "$skills_dir"/*/; do
     dir="${dir%/}"
     [[ -d "$dir" ]] || continue
@@ -338,6 +393,9 @@ main() {
     count=$((count + 1))
     if [[ -L "$dir" ]]; then
       violation ".agents/skills/${skill}" "symlink not allowed: a canonical skill must be a real directory"
+    fi
+    if [[ -L "${dir}/SKILL.md" ]]; then
+      violation ".agents/skills/${skill}/SKILL.md" "symlink not allowed: SKILL.md must be a real file"
     fi
     if [[ -f "${dir}/SKILL.md" ]]; then
       check_skill_file "$skill" "${dir}/SKILL.md" ".agents/skills/${skill}/SKILL.md"

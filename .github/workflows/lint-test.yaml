@@ -5,10 +5,18 @@ on:
     paths:
       - "charts/**"
       - "scripts/**"
+      - ".agents/**"
+      - ".claude/skills/**"
+      - "AGENTS.md"
+      - "CLAUDE.md"
   pull_request:
     paths:
       - "charts/**"
       - "scripts/**"
+      - ".agents/**"
+      - ".claude/skills/**"
+      - "AGENTS.md"
+      - "CLAUDE.md"
 
 jobs:
   lint:
@@ -91,6 +99,9 @@ jobs:
 
       - name: Run script regression tests
         run: make test-scripts
+
+      - name: Check skills
+        run: make check-skills
 
   unit-test:
     runs-on: ubuntu-latest

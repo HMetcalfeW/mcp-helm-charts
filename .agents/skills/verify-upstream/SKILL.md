@@ -33,8 +33,10 @@ Endpoints and field paths are in [references/sources.md](references/sources.md).
 
 1. **Image exists and who publishes it.** Request the Docker Hub repository for
    `mcp/<name>`. A 404 means it does not exist under that name: stop and report "not
-   found". Also read the `docker/mcp-registry` entry `servers/<name>/server.yaml`, or the
-   upstream project's own documented registry if the image is not in the `mcp/` namespace.
+   found". Also read the `docker/mcp-registry` entry `servers/<name>/server.yaml`. An image
+   outside Docker Hub's `mcp/` namespace is `UNVERIFIED` unless the upstream documents an
+   anonymous registry endpoint that you can query; see the registry section of
+   [references/sources.md](references/sources.md).
 2. **Tag and digest.** List tags from the registry. Record the tag and its **index
    digest** (the multi-arch manifest list), not a per-architecture digest. If `docker
    buildx imagetools inspect` is available, run it on the same reference and compare the
@@ -88,6 +90,7 @@ UPSTREAM VERIFICATION: mcp/<name>        retrieved <YYYY-MM-DD>
 | Health endpoint | <path, or "none documented"> | <file:line url> | <commit> | <date> |
 | Container user / writable paths | <values, or UNVERIFIED (non-blocking)> | <url> | <commit> | <date> |
 
+CHART.YAML: image page <url of the image's page on the registry, e.g. https://hub.docker.com/r/mcp/<name>>
 UNVERIFIED: <fact> - <what was tried and why it stayed open>
 BLOCKING: <yes/no - the question for the maintainer if yes>
 ```

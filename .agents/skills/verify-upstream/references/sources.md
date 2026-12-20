@@ -65,6 +65,24 @@ credentials). A health endpoint counts as verified when a file at that commit de
 (record file and line); a README mention alone is secondary. Absence in what you read is
 "none documented", not "none exists".
 
+## Images outside Docker Hub's `mcp/` namespace
+
+The Docker Hub endpoints above cover `mcp/<name>` only. An image in another namespace or
+registry (for example on `ghcr.io`) is `UNVERIFIED` unless the upstream project documents
+a registry endpoint that can be queried anonymously and you query it. Where a registry
+implements the OCI distribution specification
+(https://github.com/opencontainers/distribution-spec/blob/main/spec.md), that
+specification defines these endpoints, read on 2026-12-19:
+
+| What | Request |
+|---|---|
+| Tags | `GET /v2/<name>/tags/list` (paged with `?n=<integer>&last=<tagname>`) |
+| Manifest for a tag or digest | `GET /v2/<name>/manifests/<tag-or-digest>` |
+
+The specification does not say that a registry allows anonymous reads. If the registry
+asks for a token or login, stop: the fact is `UNVERIFIED`. Read the digest from the
+registry's response; never compute it, infer it or copy it from another source.
+
 ## Not sources
 
 Search results, blog posts, other charts, a model's memory, the `latest` tag's apparent

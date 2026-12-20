@@ -223,13 +223,13 @@ new_case "no frontmatter"
 add_skill add-chart
 printf '# add-chart\nJust a body.\n' | set_skill_file add-chart
 run_check "$TREE"
-expect_fail "frontmatter" "no frontmatter"
+expect_fail "frontmatter missing: line 1 must be ---" "no frontmatter"
 
 new_case "unterminated frontmatter"
 add_skill add-chart
 printf -- '---\nname: add-chart\ndescription: "Use when adding."\n' | set_skill_file add-chart
 run_check "$TREE"
-expect_fail "frontmatter" "unterminated frontmatter"
+expect_fail "frontmatter is not closed" "unterminated frontmatter"
 
 new_case "frontmatter line that is not key: value"
 add_skill add-chart
@@ -241,7 +241,7 @@ description: "Use when adding."
 ---
 EOF
 run_check "$TREE"
-expect_fail "frontmatter" "stray line"
+expect_fail "expected a top-level 'key: value' line" "stray line"
 
 new_case "duplicate field"
 add_skill add-chart
@@ -260,6 +260,24 @@ add_skill add-chart
 printf -- '---\ndescription: "Use when adding."\n---\n' | set_skill_file add-chart
 run_check "$TREE"
 expect_fail "name is missing" "name missing"
+
+new_case "name as a block scalar"
+add_skill add-chart
+printf -- '---\nname: >\n  add-chart\ndescription: "Use when adding."\n---\n' | set_skill_file add-chart
+run_check "$TREE"
+expect_fail "name uses a block scalar" "name block scalar"
+
+new_case "name that is a date"
+add_skill add-chart
+printf -- '---\nname: 2024-01-01\ndescription: "Use when adding."\n---\n' | set_skill_file add-chart
+run_check "$TREE"
+expect_fail "name '2024-01-01' is a plain scalar" "date name"
+
+new_case "name with trailing whitespace is fine"
+add_skill add-chart
+printf -- '---\nname: add-chart   \ndescription: "Use when adding."\n---\n' | set_skill_file add-chart
+run_check "$TREE"
+assert_eq 0 "$RC" "exit 0"
 
 new_case "name not equal to the directory name"
 add_skill add-chart
@@ -397,13 +415,62 @@ printf -- '---\nname: add-chart\ndescription: foo:\tbar\n---\n' | set_skill_file
 run_check "$TREE"
 expect_fail "description is a plain scalar" "colon and tab"
 
-for scalar in true False YES no On off null Null '~' 12 1.5 -3 .5 1e3 0x1F .inf; do
+for scalar in true False YES no On off null Null '~' 12 1.5 .5 1e3 0x1F 0b101 .inf \
+  2024-01-01 2024-1-5 '2024-01-01T10:20:30Z' '2024-01-01 10:20:30' 1:20 12:30:45 -3; do
   new_case "description plain scalar YAML reads as non-string: ${scalar}"
   add_skill add-chart
   printf -- '---\nname: add-chart\ndescription: %s\n---\n' "$scalar" | set_skill_file add-chart
   run_check "$TREE"
   assert_eq 1 "$RC" "plain '${scalar}': exit 1"
+  case "$scalar" in
+    -*) assert_contains "$OUT" "description starts with the YAML indicator" "plain '${scalar}': message" ;;
+    *) assert_contains "$OUT" "description is a plain scalar that YAML reads as a boolean, null or number" "plain '${scalar}': message" ;;
+  esac
 done
+
+new_case "description plain scalars that are strings in YAML"
+add_skill add-chart
+for plain in "100% sure" "it's fine" "a:b" "2024-01-01 is a date" "1:20 and more" "v1.2.3" "0b101x"; do
+  printf -- '---\nname: add-chart\ndescription: %s\n---\n' "$plain" | set_skill_file add-chart
+  run_check "$TREE"
+  assert_eq 0 "$RC" "plain '${plain}': exit 0"
+done
+
+new_case "description with a control character"
+add_skill add-chart
+printf -- '---\nname: add-chart\ndescription: a\001b\n---\n' | set_skill_file add-chart
+run_check "$TREE"
+expect_fail "description contains a control character" "control character in plain scalar"
+
+new_case "double-quoted description with a control character"
+add_skill add-chart
+printf -- '---\nname: add-chart\ndescription: "a\001b"\n---\n' | set_skill_file add-chart
+run_check "$TREE"
+expect_fail "description contains a control character" "control character in quoted scalar"
+
+new_case "plain description containing a tab"
+add_skill add-chart
+printf -- '---\nname: add-chart\ndescription: a\tb\n---\n' | set_skill_file add-chart
+run_check "$TREE"
+expect_fail "description is a plain scalar containing a tab" "tab inside plain scalar"
+
+new_case "plain description with only a trailing tab"
+add_skill add-chart
+printf -- '---\nname: add-chart\ndescription: foo\t\n---\n' | set_skill_file add-chart
+run_check "$TREE"
+expect_fail "description is a plain scalar containing a tab" "trailing tab"
+
+new_case "double-quoted description containing a tab"
+add_skill add-chart
+printf -- '---\nname: add-chart\ndescription: "a\tb"\n---\n' | set_skill_file add-chart
+run_check "$TREE"
+assert_eq 0 "$RC" "exit 0"
+
+new_case "tab right after the key colon"
+add_skill add-chart
+printf -- '---\nname:\tadd-chart\ndescription: "Use when adding."\n---\n' | set_skill_file add-chart
+run_check "$TREE"
+expect_fail "use a space, not a tab, after 'name:'" "tab after colon"
 
 new_case "description plain scalars that merely start like numbers"
 add_skill add-chart
@@ -529,6 +596,36 @@ printf -- '---\nname: add-chart\ndescription: "Use when adding."\nmetadata:\n\ta
 run_check "$TREE"
 expect_fail "metadata line" "metadata tab indent"
 
+new_case "metadata entries with the same indent are accepted"
+add_skill add-chart
+printf -- '---\nname: add-chart\ndescription: "Use when adding."\nmetadata:\n    author: alice\n    version: "two"\n---\n' | set_skill_file add-chart
+run_check "$TREE"
+assert_eq 0 "$RC" "exit 0"
+
+new_case "metadata second entry indented deeper than the first"
+add_skill add-chart
+printf -- '---\nname: add-chart\ndescription: "Use when adding."\nmetadata:\n  author: alice\n    version: two\n---\n' | set_skill_file add-chart
+run_check "$TREE"
+expect_fail "indented differently from the first entry" "deeper metadata entry"
+
+new_case "metadata second entry indented shallower than the first"
+add_skill add-chart
+printf -- '---\nname: add-chart\ndescription: "Use when adding."\nmetadata:\n    author: alice\n  version: two\n---\n' | set_skill_file add-chart
+run_check "$TREE"
+expect_fail "indented differently from the first entry" "shallower metadata entry"
+
+new_case "metadata with a duplicate key"
+add_skill add-chart
+printf -- '---\nname: add-chart\ndescription: "Use when adding."\nmetadata:\n  author: alice\n  author: bob\n---\n' | set_skill_file add-chart
+run_check "$TREE"
+expect_fail "duplicate field 'author' in metadata" "duplicate metadata key"
+
+new_case "metadata value with a control character"
+add_skill add-chart
+printf -- '---\nname: add-chart\ndescription: "Use when adding."\nmetadata:\n  author: a\001b\n---\n' | set_skill_file add-chart
+run_check "$TREE"
+expect_fail "metadata key 'author' contains a control character" "metadata control character"
+
 new_case "metadata nested map"
 add_skill add-chart
 printf -- '---\nname: add-chart\ndescription: "Use when adding."\nmetadata:\n  outer:\n    inner: x\n---\n' | set_skill_file add-chart
@@ -599,6 +696,31 @@ rm "$(skill_file add-chart)"
 run_check "$TREE"
 expect_fail "symlink does not reach SKILL.md" "unreachable SKILL.md"
 assert_contains "$OUT" "missing SKILL.md" "the missing file is reported too"
+
+new_case "SKILL.md is itself a symlink"
+add_valid_tree
+mkdir "${TREE}/outside"
+cp "$(skill_file add-chart)" "${TREE}/outside/real.md"
+rm "$(skill_file add-chart)"
+ln -s "../../../outside/real.md" "$(skill_file add-chart)"
+run_check "$TREE"
+expect_fail "symlink not allowed: SKILL.md must be a real file" "symlinked SKILL.md"
+
+new_case ".agents/skills is itself a symlink"
+add_valid_tree
+mkdir "${TREE}/elsewhere"
+mv "${TREE}/.agents/skills" "${TREE}/elsewhere/skills"
+ln -s "../elsewhere/skills" "${TREE}/.agents/skills"
+run_check "$TREE"
+expect_fail "check-skills: .agents/skills: symlink not allowed" "symlinked skills root"
+
+new_case ".agents is itself a symlink"
+add_valid_tree
+mkdir "${TREE}/elsewhere"
+mv "${TREE}/.agents" "${TREE}/elsewhere/agents"
+ln -s "elsewhere/agents" "${TREE}/.agents"
+run_check "$TREE"
+expect_fail "check-skills: .agents: symlink not allowed" "symlinked .agents"
 
 new_case "canonical skill is itself a symlink"
 add_valid_tree

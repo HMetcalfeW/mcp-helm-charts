@@ -34,7 +34,9 @@ Check these before any file is written. Each is a stop: report it and ask.
 
 1. **Check the stops above.** Work in a git worktree of its own.
 2. **Run `verify-upstream`** for `mcp/<name>`. Carry its output block into the PR body, under
-   "Upstream verification". Its `sources` URLs go into `Chart.yaml`.
+   "Upstream verification". These rows of the block feed `Chart.yaml`: `home` is the
+   value of the "Upstream repo" row; `sources` lists the image page from the "CHART.YAML"
+   line and the "Upstream repo" value. If either is `UNVERIFIED`, stop.
 3. **Scaffold** per `CONTRIBUTING.md` section 1. From `charts/atlassian` you may reuse
    the `_helpers.tpl` patterns, the checksum annotation pattern, the test layout and the
    security contexts. Everything specific to the server (ports, flags, env vars, transport,
@@ -42,7 +44,7 @@ Check these before any file is written. Each is a stop: report it and ask.
    yet follow every rule below, so do not copy a pattern you have not checked against them.
 4. **`Chart.yaml`**: `version: 0.1.0`. `appVersion` and the default `image.tag` come from
    the verified tag; if upstream publishes only `latest`, use `latest` and say so in the PR.
-   Set `home`, `sources` (image page, upstream repo) and `maintainers`. Add the Artifact Hub
+   Set `home` and `sources` as in step 2, and `maintainers`. Add the Artifact Hub
    annotations the other charts carry (`category`, `license`, `links`, and `images` when the
    image is fixed), with `artifacthub.io/changes` as one entry: `kind: added`.
 5. **`values.yaml` and `values.schema.json`.** Close the schema: `additionalProperties: false`
