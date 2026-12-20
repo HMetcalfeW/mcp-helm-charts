@@ -55,16 +55,25 @@ helm_install "$RELEASE" "charts/${CHART}" "$NAMESPACE" 120 \
   --set "config.confluenceURL=${CONFLUENCE_URL:-${JIRA_URL}/wiki}"
 
 # ── Verify ─────────────────────────────────────────────────────────────────────
-POD_NAME=$(wait_for_ready_pod "app.kubernetes.io/instance=${RELEASE}" "$NAMESPACE")
+# errexit is off inside the helper under $(...), so the helper returns nonzero itself.
+# The left side of || is exempt from errexit, so it is fail that exits with a message.
+POD_NAME=$(wait_for_ready_pod "app.kubernetes.io/instance=${RELEASE}" "$NAMESPACE") ||
+  fail "Pod for release ${RELEASE} did not become ready"
 info "Pod ${POD_NAME} is ready"
 
-HTTP_CODE=$(verify_endpoint "$POD_NAME" "$NAMESPACE" 8080 "/sse")
+# Called directly, not in $(...): it backgrounds the port-forward, which the
+# EXIT trap must be able to kill. The status comes back in VERIFY_HTTP_CODE.
+verify_endpoint "$POD_NAME" "$NAMESPACE" 8080 "/sse"
+HTTP_CODE="$VERIFY_HTTP_CODE"
 
 # ── Report ─────────────────────────────────────────────────────────────────────
-echo ""
-info "Smoke test PASSED"
-echo "  Chart:     ${CHART}"
-echo "  Release:   ${RELEASE}"
-echo "  Pod:       ${POD_NAME}"
-echo "  Endpoint:  HTTP ${HTTP_CODE}"
-echo ""
+# Whole block goes to stderr, like info, so the report stays in one stream.
+{
+  echo ""
+  info "Smoke test PASSED"
+  echo "  Chart:     ${CHART}"
+  echo "  Release:   ${RELEASE}"
+  echo "  Pod:       ${POD_NAME}"
+  echo "  Endpoint:  HTTP ${HTTP_CODE}"
+  echo ""
+} >&2

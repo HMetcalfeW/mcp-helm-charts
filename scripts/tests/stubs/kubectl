@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+#
+# Stub kubectl for scripts/tests/test-smoke-helpers.sh. Never talks to a cluster.
+# Mimics the real output shapes that broke the smoke test: `wait` prints a
+# status line, and `port-forward` prints a banner then runs until killed.
+#
+# Env: STUB_LOG_DIR           directory where calls and port-forward PIDs are recorded
+#      STUB_KUBECTL_WAIT_FAIL if non-empty, `kubectl wait` times out (exit 1)
+#      STUB_KUBECTL_GET_EMPTY if non-empty, `kubectl get` finds no pod (empty output)
+#
+set -euo pipefail
+
+echo "kubectl $*" >>"${STUB_LOG_DIR:?}/kubectl.log"
+
+case "${1:-}" in
+  wait)
+    if [[ -n "${STUB_KUBECTL_WAIT_FAIL:-}" ]]; then
+      echo "error: timed out waiting for the condition" >&2
+      exit 1
+    fi
+    echo "pod/stub-pod-abc condition met"
+    ;;
+  get)
+    if [[ -n "${STUB_KUBECTL_GET_EMPTY:-}" ]]; then
+      exit 0
+    fi
+    # jsonpath output has no trailing newline
+    printf 'stub-pod-abc'
+    ;;
+  port-forward)
+    echo "$$ $*" >>"${STUB_LOG_DIR}/port-forward.log"
+    echo "Forwarding from 127.0.0.1:18080 -> 8080"
+    # exec keeps the PID recorded above, so the test can check the same process
+    exec sleep 300
+    ;;
+  apply)
+    cat >/dev/null
+    ;;
+  logs)
+    echo "stub pod log line"
+    ;;
+  *)
+    ;;
+esac

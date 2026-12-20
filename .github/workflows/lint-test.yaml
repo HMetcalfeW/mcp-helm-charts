@@ -87,7 +87,10 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Run shellcheck
-        run: shellcheck -x -P scripts scripts/*.sh
+        run: make lint-scripts
+
+      - name: Run script regression tests
+        run: make test-scripts
 
   unit-test:
     runs-on: ubuntu-latest

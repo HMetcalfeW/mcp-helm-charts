@@ -18,7 +18,7 @@ endif
 .PHONY: lint-scripts
 lint-scripts: ## Lint shell scripts with shellcheck
 	@echo "==> Running shellcheck..."
-	shellcheck -x -P scripts scripts/*.sh
+	shellcheck -x -P scripts scripts/*.sh scripts/tests/*.sh scripts/tests/stubs/*
 
 # ── Template ─────────────────────────────────────────────────────────────────
 .PHONY: template
@@ -47,13 +47,19 @@ endif
 ct-lint: ## Run chart-testing lint against changed charts
 	ct lint --config ct.yaml
 
+# ── Script Tests ─────────────────────────────────────────────────────────────
+.PHONY: test-scripts
+test-scripts: ## Run stubbed regression tests for the shell test tooling
+	bash scripts/tests/test-smoke-helpers.sh
+
 # ── Kind Test ────────────────────────────────────────────────────────────────
 .PHONY: kind-test
 kind-test: ## Install chart into kind cluster (make kind-test CHART=atlassian)
 ifndef CHART
 	$(error CHART is required. Usage: make kind-test CHART=atlassian)
 endif
-	@if ! kind get clusters 2>/dev/null | grep -q mcp-helm-test; then \
+	@clusters="$$(kind get clusters 2>/dev/null || true)"; \
+	if ! printf '%s\n' "$$clusters" | grep -qx mcp-helm-test; then \
 		echo "==> Creating kind cluster..."; \
 		kind create cluster --name mcp-helm-test; \
 	fi
@@ -78,7 +84,7 @@ endif
 
 # ── CI ───────────────────────────────────────────────────────────────────────
 .PHONY: ci
-ci: lint test ## Run lint + unit tests (CI shortcut)
+ci: lint test test-scripts ## Run lint + unit + script tests (CI shortcut)
 
 # ── Help ─────────────────────────────────────────────────────────────────────
 .PHONY: help

@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+#
+# Stub curl for scripts/tests/test-smoke-helpers.sh. Makes no network calls.
+#
+# Env: STUB_CURL_MODE
+#   ok      HTTP 200, exit 0 (default)
+#   stream  HTTP 200 printed, then exit 28, as curl does when --max-time cuts
+#           off a streaming /sse response
+#   fail    HTTP 000 printed, exit 7 (connection refused)
+#   http500 HTTP 500 printed, exit 0 (curl without -f)
+#   http404 HTTP 404 printed, exit 0
+#   status  prints $STUB_CURL_STATUS, exit 0
+#   flaky   like fail for the first $STUB_CURL_FAIL_FIRST calls (default 2),
+#           then like ok; calls are counted in $STUB_LOG_DIR/curl.count
+#
+set -euo pipefail
+
+want_status=false
+for arg in "$@"; do
+  [[ "$arg" == "-w" ]] && want_status=true
+done
+
+case "${STUB_CURL_MODE:-ok}" in
+  ok)
+    "$want_status" && printf '200'
+    exit 0
+    ;;
+  stream)
+    "$want_status" && printf '200'
+    exit 28
+    ;;
+  fail)
+    "$want_status" && printf '000'
+    exit 7
+    ;;
+  http500)
+    "$want_status" && printf '500'
+    exit 0
+    ;;
+  http404)
+    "$want_status" && printf '404'
+    exit 0
+    ;;
+  status)
+    "$want_status" && printf '%s' "${STUB_CURL_STATUS:?}"
+    exit 0
+    ;;
+  flaky)
+    count_file="${STUB_LOG_DIR:?}/curl.count"
+    count=0
+    [[ -f "$count_file" ]] && count="$(<"$count_file")"
+    count=$((count + 1))
+    echo "$count" >"$count_file"
+    if ((count <= ${STUB_CURL_FAIL_FIRST:-2})); then
+      "$want_status" && printf '000'
+      exit 7
+    fi
+    "$want_status" && printf '200'
+    exit 0
+    ;;
+  *)
+    echo "stub curl: unknown STUB_CURL_MODE" >&2
+    exit 2
+    ;;
+esac
