@@ -119,7 +119,7 @@ run_smoke() {
     PF_READY_ATTEMPTS=3 \
     PF_READY_INTERVAL=0.2 \
     "$@" \
-    bash "$SMOKE_SCRIPT" >"${CASE_DIR}/output.txt" 2>&1
+    bash "$SMOKE_SCRIPT" </dev/null >"${CASE_DIR}/output.txt" 2>&1
   OUTPUT="$(cat "${CASE_DIR}/output.txt")"
 }
 
@@ -137,7 +137,7 @@ run_helper_snippet() {
     # shellcheck disable=SC2016 # $1/$2 expand in the child bash, not here
     env PATH="${STUB_DIR}:${PATH}" STUB_LOG_DIR="$CASE_DIR" "$@" \
       bash -c 'set -euo pipefail; source "$1"; eval "$2"' _ "$HELPERS_PATH" "$snippet" \
-      2>"${CASE_DIR}/stderr.txt"
+      </dev/null 2>"${CASE_DIR}/stderr.txt"
   )" || rc=$?
   RC=$rc
 }
@@ -186,7 +186,7 @@ run_make_kind_test() {
   # runs as a command (exit 127). Clear them and silence the directory banner.
   recipe="$(env -u MAKELEVEL -u MAKEFLAGS -u MFLAGS make --no-print-directory -n -f "$MAKEFILE_PATH" kind-test CHART=atlassian)"
   (cd "$CASE_DIR" && env PATH="${STUB_DIR}:${PATH}" STUB_LOG_DIR="$CASE_DIR" "$@" sh -c "$recipe") \
-    >"${CASE_DIR}/output.txt" 2>&1 || rc=$?
+    </dev/null >"${CASE_DIR}/output.txt" 2>&1 || rc=$?
   RC=$rc
 }
 
@@ -248,6 +248,15 @@ run_smoke STUB_CURL_MODE=ok STUB_KUBECTL_WAIT_FAIL=1
 if [[ "$RC" -ne 0 && "$RC" -ne 124 ]]; then pass "smoke script exits nonzero (${RC}), not the watchdog's 124"; else bad "smoke script exit was ${RC}, want a plain failure"; fi
 assert_not_contains "$OUTPUT" "Smoke test PASSED" "does not report PASSED"
 assert_contains "$OUTPUT" "not ready" "says the pod was not ready"
+assert_contains "$OUTPUT" "did not become ready" "caller adds its own failure message"
+assert_eq "never-started" "$(port_forward_state)" "port-forward was never started"
+assert_contains "$(cat "${CASE_DIR}/helm.log")" "uninstall smoke-atlassian" "release cleanup still ran"
+
+new_case "no pod found fails the smoke test and cleans up"
+run_smoke STUB_CURL_MODE=ok STUB_KUBECTL_GET_EMPTY=1
+if [[ "$RC" -ne 0 && "$RC" -ne 124 ]]; then pass "smoke script exits nonzero (${RC}), not the watchdog's 124"; else bad "smoke script exit was ${RC}, want a plain failure"; fi
+assert_not_contains "$OUTPUT" "Smoke test PASSED" "does not report PASSED"
+assert_contains "$OUTPUT" "No pod found for label" "says no pod was found"
 assert_eq "never-started" "$(port_forward_state)" "port-forward was never started"
 assert_contains "$(cat "${CASE_DIR}/helm.log")" "uninstall smoke-atlassian" "release cleanup still ran"
 
