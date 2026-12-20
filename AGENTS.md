@@ -15,10 +15,11 @@ Artifact Hub lists it.
 ## 2. Commands
 
 ```bash
-make ci                              # local gate: lint + helm-unittest + script tests. Run before saying done.
+make ci                              # local gate: lint + helm-unittest + script tests + skill check. Run before saying done.
 make lint                            # helm lint + shellcheck
 make test CHART=<chart>              # helm-unittest for one chart (omit CHART for all)
 make test-scripts                    # stubbed regression tests for scripts/
+make check-skills                    # test the skill checker, then check .agents/skills and .claude/skills
 make template CHART=atlassian        # render a chart (fails for mcp-server, see below)
 make ct-lint                         # chart-testing lint; enforces the version increment (needs ct)
 make kind-test CHART=<chart>         # creates a local kind cluster and installs the chart
@@ -148,3 +149,19 @@ starting work, change it only through the `ws` command, and never commit it.
 ## 11. Planned work
 
 See [ROADMAP.md](ROADMAP.md) for the charts planned next.
+
+## 12. Skills
+
+Skills live in `.agents/skills/<name>/`, where Codex reads them. Claude Code reads them
+through `.claude/skills/<name>`, a relative symlink to `../../.agents/skills/<name>`.
+`make check-skills` checks the structure and links, then validates each `SKILL.md` with Ruby's
+YAML parser (`scripts/check-skills-yaml.rb`), which also scans every file in a skill directory,
+not only `SKILL.md`, for invalid UTF-8, CR and hidden characters. It needs `ruby`, which ships with macOS; on
+Debian and Ubuntu run `apt install ruby`.
+
+- `verify-upstream`: before using any fact about an upstream image or server (existence,
+  tag, digest, transport, port, env vars). Anything unconfirmed is `UNVERIFIED`.
+- `add-chart`: when the maintainer asks for a new per-server chart. It runs `verify-upstream`.
+- `release-chart`: to bump a chart version, write `artifacthub.io/changes` and hand off.
+
+Edit the files under `.agents/skills/`. Never replace a link with a copy of the skill.

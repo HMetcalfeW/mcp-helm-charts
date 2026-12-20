@@ -1,0 +1,2 @@
+# Skill files must use LF: the Ruby validator (scripts/check-skills-yaml.rb) rejects CR in any skill file.
+.agents/skills/** text eol=lf
