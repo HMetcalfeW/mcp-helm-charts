@@ -105,13 +105,25 @@ port_forward_state() {
   if kill -0 "$pid" 2>/dev/null; then echo "alive"; else echo "gone"; fi
 }
 
+# Asserts the port-forward temp dir created under run_smoke's TMPDIR was removed.
+assert_no_port_forward_tmp() {
+  local dir left=0
+  for dir in "${CASE_DIR}"/tmp/mcp-port-forward.*; do
+    [[ -e "$dir" ]] && left=$((left + 1))
+  done
+  assert_eq 0 "$left" "port-forward temp dir was removed"
+}
+
 # Runs the whole smoke script against the stubs. Sets RC and OUTPUT.
 # Extra arguments are VAR=value settings for the stubs.
 OUTPUT=""
 run_smoke() {
+  # TMPDIR points into the case dir so leftover port-forward temp dirs are visible.
+  mkdir -p "${CASE_DIR}/tmp"
   run_with_watchdog "$WATCHDOG_SECONDS" env \
     PATH="${STUB_DIR}:${PATH}" \
     STUB_LOG_DIR="$CASE_DIR" \
+    TMPDIR="${CASE_DIR}/tmp" \
     MCP_ENV_FILE="${SCRATCH}/no-such-env-file" \
     JIRA_URL="https://jira.example.invalid" \
     JIRA_USERNAME="stub-user" \
@@ -212,6 +224,7 @@ assert_contains "$OUTPUT" "Endpoint:  HTTP 200" "endpoint status is exactly 200"
 assert_contains "$(cat "${CASE_DIR}/port-forward.log")" "pod/stub-pod-abc 18080:8080" "port-forward targeted the clean pod name"
 if ((elapsed < 15)); then pass "finished in ${elapsed}s"; else bad "took ${elapsed}s"; fi
 assert_eq "gone" "$(port_forward_state)" "port-forward process is gone after the script exits"
+assert_no_port_forward_tmp
 
 new_case "streaming endpoint (curl times out after printing 200) reports 200, not 200000"
 run_smoke STUB_CURL_MODE=stream
@@ -227,6 +240,7 @@ assert_not_contains "$OUTPUT" "Smoke test PASSED" "does not report PASSED"
 assert_contains "$OUTPUT" "Could not connect to server" "reports the connection failure"
 assert_eq "gone" "$(port_forward_state)" "port-forward process is gone after the failure"
 assert_contains "$(cat "${CASE_DIR}/helm.log")" "uninstall smoke-atlassian" "release cleanup still ran"
+assert_no_port_forward_tmp
 
 new_case "HTTP 500 fails the smoke test with an actionable message and still cleans up"
 run_smoke STUB_CURL_MODE=http500
@@ -235,6 +249,7 @@ assert_not_contains "$OUTPUT" "Smoke test PASSED" "does not report PASSED"
 assert_contains "$OUTPUT" "Server is up but failing (HTTP 500" "names the 5xx status"
 assert_eq "gone" "$(port_forward_state)" "port-forward process is gone after the failure"
 assert_contains "$(cat "${CASE_DIR}/helm.log")" "uninstall smoke-atlassian" "release cleanup still ran"
+assert_no_port_forward_tmp
 
 new_case "HTTP 404 is a partial pass"
 run_smoke STUB_CURL_MODE=http404
