@@ -44,6 +44,8 @@ charts/<chart-name>/
 
 Use an existing chart (e.g., `charts/atlassian/`) as a reference.
 
+Also add the new chart to the `chart` dropdown in `.github/ISSUE_TEMPLATE/bug_report.yml`.
+
 ### 2. Chart conventions
 
 - **Security first** — `runAsNonRoot`, drop all capabilities, `readOnlyRootFilesystem` with explicit `emptyDir` mounts where writes are needed.
@@ -123,9 +125,11 @@ annotations:
       description: Probe settings no longer conflict when the parent chart overrides the handler type
 ```
 
+Set `artifacthub.io/containsSecurityUpdates: "true"` only on the version that contains a security fix. Remove it on the next version unless that version is also a security fix.
+
 ## Working with AI agents
 
-[`AGENTS.md`](AGENTS.md) is the contract for agents and people alike: the commands to run, the chart rules and the git rules. AI-assisted pull requests meet the same checklist as any other, and the contributor answers for every line they submit.
+[`AGENTS.md`](AGENTS.md) is the contract for agents and people alike: the commands to run and the chart rules. Its section 9 says which git rules apply to you. AI-assisted pull requests meet the same checklist as any other, and the contributor answers for every line they submit.
 
 Agent skills live in `.agents/skills/` (Codex reads them there) and are linked into `.claude/skills/` (Claude Code reads them there) with relative symlinks. Edit the files under `.agents/skills/`, and run `make check-skills` after any change; it checks the skill format and the links.
 
