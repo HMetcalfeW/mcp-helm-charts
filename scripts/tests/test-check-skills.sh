@@ -110,8 +110,17 @@ new_case "SKILL.md content, one skill per case (single checker run)"
 OK_IDS=()
 BAD_IDS=()
 BAD_NEEDLES=()
+BAD_FILES=()
 fm_ok() { make_skill "$1" "$2"; OK_IDS+=("$1"); }
-fm_bad() { make_skill "$1" "$3"; BAD_IDS+=("$1"); BAD_NEEDLES+=("$2"); }
+fm_bad() { make_skill "$1" "$3"; BAD_IDS+=("$1"); BAD_NEEDLES+=("$2"); BAD_FILES+=(SKILL.md); }
+# fm_bad_ref ID NEEDLE FORMAT: a valid skill whose references/x.md has the bad content
+fm_bad_ref() {
+  make_skill "$1"
+  mkdir "${TREE}/.agents/skills/$1/references"
+  # shellcheck disable=SC2059 # the format is the fixture content
+  printf -- "$3" >"${TREE}/.agents/skills/$1/references/x.md"
+  BAD_IDS+=("$1"); BAD_NEEDLES+=("$2"); BAD_FILES+=(references/x.md)
+}
 
 UNSAFE='contains a line separator, control or invisible character'
 T='---\nname: @ID@\n'  # frontmatter start with a valid name
@@ -132,6 +141,7 @@ fm_ok ok-body-rule "${T}${D}${E}\nText.\n\n---\n\nname: not-frontmatter\n"
 fm_ok ok-499-lines "${T}${D}${E}"
 pad_lines "$(skill_file ok-499-lines)" 499
 fm_ok ok-1024-description "${T}description: \"$(repeat_char a 1024)\"\n${E}"
+fm_ok ok-tab-comment "${T}${D}# a\tb\n${E}"
 fm_ok ok-500-compatibility "${T}${D}compatibility: \"$(repeat_char a 500)\"\n${E}"
 
 # file shape
@@ -148,19 +158,37 @@ fm_bad bad-cr-comment "carriage return (CR)" "${T}${D}# note\rallowed-tools: Bas
 fm_bad bad-u2028-comment "${UNSAFE} (U+2028)" "${T}${D}# c\342\200\250name: evil\n${E}"
 fm_bad bad-u2029-comment "${UNSAFE} (U+2029)" "${T}${D}# c\342\200\251name: evil\n${E}"
 fm_bad bad-nel-comment "${UNSAFE} (U+0085)" "${T}${D}# c\302\205name: evil\n${E}"
-fm_bad bad-vt-comment "${UNSAFE} (U+000B)" "${T}${D}#\013name: evil\n${E}"
-fm_bad bad-tab-comment "${UNSAFE} (U+0009)" "${T}${D}# a\tb\n${E}"
+fm_bad bad-vt-comment "line 4 contains a line separator, control or invisible character (U+000B)" "${T}${D}#\013name: evil\n${E}"
 fm_bad bad-raw-bidi "${UNSAFE} (U+202E)" "${T}description: \"a\342\200\256b\"\n${E}"
 fm_bad bad-raw-zero-width "${UNSAFE} (U+200B)" "${T}${D}# a\342\200\213b\n${E}"
 fm_bad bad-raw-private-use "${UNSAFE} (U+E000)" "${T}${D}# a\356\200\200b\n${E}"
+fm_bad bad-raw-variation-selector "${UNSAFE} (U+FE0F)" "${T}description: \"a\357\270\217\"\n${E}"
+fm_bad bad-raw-variation-supplement "${UNSAFE} (U+E0100)" "${T}description: \"a\363\240\204\200\"\n${E}"
+fm_bad bad-raw-hangul-filler "${UNSAFE} (U+3164)" "${T}description: \"\343\205\244\"\n${E}"
+fm_bad bad-raw-cgj "${UNSAFE} (U+034F)" "${T}description: \"a\315\217\"\n${E}"
+fm_bad bad-raw-bom "${UNSAFE} (U+FEFF)" '\357\273\277---\nname: @ID@\ndescription: "x"\n---\n'
+fm_bad bad-delimiter-cr "line 1 contains a carriage return (CR)" '---\r\nname: @ID@\ndescription: "x"\n---\n'
+fm_bad bad-body-tag-char "line 6 ${UNSAFE} (U+E0041)" "${T}${D}${E}\nBody \363\240\201\201 text\n"
+fm_bad bad-body-esc "line 6 ${UNSAFE} (U+001B)" "${T}${D}${E}\nBody \033[2J\n"
+fm_bad bad-body-cr "line 6 contains a carriage return (CR)" "${T}${D}${E}\nBody\r\n"
+fm_bad_ref bad-ref-bidi "line 1 ${UNSAFE} (U+202E)" 'a\342\200\256b\n'
+fm_bad_ref bad-ref-utf8 "file is not valid UTF-8" 'caf\351\n'
 
 # decoded values: escapes the raw-text rules cannot see
 fm_bad bad-ansi-escape "description ${UNSAFE} (U+001B)" "${T}description: \"\\\\x1b[2J\"\n${E}"
 fm_bad bad-bidi-escape "description ${UNSAFE} (U+202E)" "${T}description: \"a\\\\u202eb\"\n${E}"
 fm_bad bad-nul-escape "description ${UNSAFE} (U+0000)" "${T}description: \"\\\\0\"\n${E}"
+fm_bad bad-escaped-variation-selector "description ${UNSAFE} (U+FE0F)" "${T}description: \"a\\\\uFE0F\"\n${E}"
+fm_bad bad-escaped-tag-supplement "description ${UNSAFE} (U+E0100)" "${T}description: \"a\\\\U000E0100\"\n${E}"
+fm_bad bad-escaped-cgj "description ${UNSAFE} (U+034F)" "${T}description: \"a\\\\u034F\"\n${E}"
+fm_bad bad-escaped-word-joiner "description ${UNSAFE} (U+2060)" "${T}description: \"a\\\\u2060\"\n${E}"
+fm_bad bad-escaped-hangul-filler "description ${UNSAFE} (U+3164)" "${T}description: \"a\\\\u3164\"\n${E}"
+fm_bad bad-braille-blank "description is blank" "${T}description: \"\\\\u2800\"\n${E}"
 fm_bad bad-zero-width-only "description is blank" "${T}description: \"\\\\u200b\"\n${E}"
 fm_bad bad-tab-license "license ${UNSAFE} (U+0009)" "${T}${D}license: \"\\\\t\"\n${E}"
-fm_bad bad-bell-metadata "metadata key 'k' ${UNSAFE} (U+0007)" "${T}${D}metadata:\n  k: \"\\\\x07\"\n${E}"
+fm_bad bad-bell-metadata "metadata value for \"k\" ${UNSAFE} (U+0007)" "${T}${D}metadata:\n  k: \"\\\\x07\"\n${E}"
+fm_bad bad-metadata-key-bidi "metadata key \"a\\u202Eb\" ${UNSAFE} (U+202E)" "${T}${D}metadata:\n  \"a\\\\u202eb\": ok\n${E}"
+fm_bad bad-metadata-key-long "characters, the limit is 64" "${T}${D}metadata:\n  $(repeat_char k 65): ok\n${E}"
 fm_bad bad-invisible-name "name is blank" "---\nname: \"\\\\u200b\"\n${D}${E}"
 
 # YAML shape
@@ -168,22 +196,24 @@ fm_bad bad-syntax "frontmatter is not valid YAML" "${T}description: [\n${E}"
 fm_bad bad-empty-map "frontmatter is read by YAML as null, not a map" '---\n---\n'
 fm_bad bad-scalar-doc "frontmatter is read by YAML as a scalar, not a map" '---\njust text\n---\n'
 fm_bad bad-list-doc "frontmatter is read by YAML as a list, not a map" '---\n- a\n- b\n---\n'
-fm_bad bad-dup-top "duplicate key 'name' at the top level" "${T}name: @ID@\n${D}${E}"
-fm_bad bad-dup-metadata "duplicate key 'k' in metadata" "${T}${D}metadata:\n  k: a\n  k: b\n${E}"
+fm_bad bad-dup-top "duplicate key \"name\" at the top level" "${T}name: @ID@\n${D}${E}"
+fm_bad bad-dup-metadata "duplicate key \"k\" in metadata" "${T}${D}metadata:\n  k: a\n  k: b\n${E}"
+fm_bad bad-merge-key "YAML merge keys (<<) are not allowed" "${T}<<: {description: hidden}\n${E}"
+fm_bad bad-merge-nested "YAML merge keys (<<) are not allowed" "${T}${D}metadata:\n  <<: {a: b}\n${E}"
 fm_bad bad-anchor "YAML anchors are not allowed" "${T}description: &d \"x\"\n${E}"
 fm_bad bad-alias "YAML aliases are not allowed" "${T}${D}metadata:\n  a: &v one\n  b: *v\n${E}"
 fm_bad bad-tag "YAML tags are not allowed" "${T}description: !!str 12\n${E}"
 fm_bad bad-complex-key "key that is not a plain scalar" "${T}${D}? [a, b]\n: c\n${E}"
-fm_bad bad-int-key "field 1 is read by YAML as an integer" "${T}${D}1: y\n${E}"
+fm_bad bad-int-key "field 1000 is read by YAML as an integer" "${T}${D}1,000: y\n${E}"
 fm_bad bad-flow-map "frontmatter has 1 top-level line but YAML reads 2 keys" '---\n{name: @ID@, description: x}\n---\n'
-fm_bad bad-unsupported-field "unsupported field 'when_to_use'" "${T}${D}when_to_use: now\n${E}"
+fm_bad bad-unsupported-field "unsupported field \"when_to_use\"" "${T}${D}when_to_use: now\n${E}"
 
 # name and description
 fm_bad bad-name-missing "name is missing" "---\n${D}${E}"
-fm_bad bad-name-invalid "name 'Add-Chart' is invalid" "---\nname: Add-Chart\n${D}${E}"
-fm_bad bad-name-mismatch "name 'other' must equal the directory name 'bad-name-mismatch'" "---\nname: other\n${D}${E}"
+fm_bad bad-name-invalid "name \"Add-Chart\" is invalid" "---\nname: Add-Chart\n${D}${E}"
+fm_bad bad-name-mismatch "name \"other\" must equal the directory name \"bad-name-mismatch\"" "---\nname: other\n${D}${E}"
 fm_bad bad-name-long "name is 65 characters, the limit is 64" "---\nname: $(repeat_char a 65)\n${D}${E}"
-fm_bad bad-name-number "name is read by YAML as an integer" "---\nname: 12\n${D}${E}"
+fm_bad bad-name-number "plain scalar \"12\" is read by YAML 1.2" "---\nname: 12\n${D}${E}"
 fm_bad bad-description-missing "description is missing" "${T}${E}"
 fm_bad bad-description-empty "description is blank" "${T}description: \"\"\n${E}"
 fm_bad bad-description-blank "description is blank" "${T}description: \" \"\n${E}"
@@ -191,12 +221,12 @@ fm_bad bad-description-long "description is 1025 characters, the limit is 1024" 
 
 # other fields
 fm_bad bad-compat-long "compatibility is 501 characters, the limit is 500" "${T}${D}compatibility: \"$(repeat_char a 501)\"\n${E}"
-fm_bad bad-license-int "license is read by YAML as an integer" "${T}${D}license: 12\n${E}"
+fm_bad bad-license-int "license is read by YAML as an integer" "${T}${D}license: 1,000\n${E}"
 fm_bad bad-tools-list "allowed-tools is read by YAML as a list" "${T}${D}allowed-tools: [Read]\n${E}"
 fm_bad bad-metadata-string "metadata is read by YAML as a string, not a map of strings" "${T}${D}metadata: text\n${E}"
 fm_bad bad-metadata-list "metadata is read by YAML as a list, not a map of strings" "${T}${D}metadata:\n  - a\n${E}"
-fm_bad bad-metadata-int-value "metadata key 'v' is read by YAML as an integer" "${T}${D}metadata:\n  v: 1\n${E}"
-fm_bad bad-metadata-int-key "metadata key 12 is read by YAML as an integer" "${T}${D}metadata:\n  12: x\n${E}"
+fm_bad bad-metadata-int-value "metadata value for \"v\" is read by YAML as an integer" "${T}${D}metadata:\n  v: 1,000\n${E}"
+fm_bad bad-metadata-int-key "metadata key 1000 is read by YAML as an integer" "${T}${D}metadata:\n  1,000: x\n${E}"
 
 # values YAML does not read as strings
 fm_bad bad-time "YAML reads a value as Time, not a string" "${T}description: 2001-12-14 21:59:43.10 -5\n${E}"
@@ -205,8 +235,12 @@ fm_bad bad-symbol "YAML reads a value as Symbol, not a string" "${T}description:
 fm_bad bad-comma-int "description is read by YAML as an integer" "${T}description: 1,000\n${E}"
 fm_bad bad-hex-comma "description is read by YAML as an integer" "${T}description: 0x_1,F\n${E}"
 fm_bad bad-float "description is read by YAML as a float" "${T}description: 1,000.5\n${E}"
-fm_bad bad-bool "description is read by YAML as a boolean" "${T}description: true\n${E}"
-fm_bad bad-null "description is read by YAML as null" "${T}description: ~\n${E}"
+fm_bad bad-bool-yes "description is read by YAML as a boolean" "${T}description: yes\n${E}"
+fm_bad bad-plain-true "plain scalar \"true\" is read by YAML 1.2" "${T}description: true\n${E}"
+fm_bad bad-plain-null "plain scalar \"~\" is read by YAML 1.2" "${T}description: ~\n${E}"
+fm_bad bad-plain-1e3 "plain scalar \"1e3\" is read by YAML 1.2" "${T}description: 1e3\n${E}"
+fm_bad bad-plain-0o17 "plain scalar \"0o17\" is read by YAML 1.2" "${T}description: 0o17\n${E}"
+fm_bad bad-plain-inf "plain scalar \".inf\" is read by YAML 1.2" "${T}description: .inf\n${E}"
 
 run_check "$TREE"
 assert_eq 1 "$RC" "the tree fails"
@@ -216,7 +250,7 @@ done
 for i in "${!BAD_IDS[@]}"; do
   id="${BAD_IDS[$i]}"
   needle="${BAD_NEEDLES[$i]}"
-  lines="$(printf '%s\n' "$OUT" | grep -F ".agents/skills/${id}/SKILL.md: " || true)"
+  lines="$(printf '%s\n' "$OUT" | grep -F ".agents/skills/${id}/${BAD_FILES[$i]}: " || true)"
   if [[ "$lines" == *"$needle"* ]]; then
     pass "${id}: ${needle}"
   else
@@ -339,7 +373,7 @@ printf -- '---\nname: add-chart\ndescription: "x"\nwhen_to_use: x\n---\n' >"$(sk
 rm "${TREE}/.claude/skills/release-chart"
 run_check "$TREE"
 assert_eq 1 "$RC" "exit 1"
-assert_contains "$OUT" "unsupported field 'when_to_use'" "first violation reported"
+assert_contains "$OUT" "unsupported field \"when_to_use\"" "first violation reported"
 assert_contains "$OUT" "symlink missing" "second violation reported"
 assert_not_contains "$OUT" "skills OK" "no success line"
 

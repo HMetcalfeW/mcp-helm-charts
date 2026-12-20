@@ -11,10 +11,10 @@
 # Usage:
 #   ruby scripts/check-skills-yaml.rb ROOT NAME...
 #
-# For each NAME it reads ROOT/.agents/skills/NAME/SKILL.md and checks it against the Agent
-# Skills format: LF line endings, no control, invisible or line-separator characters, fewer
-# than 500 lines, a frontmatter that is a map of strings with only the allowed fields, and a
-# `name` that equals NAME.
+# For each NAME it checks every regular file under ROOT/.agents/skills/NAME/ for valid UTF-8,
+# no NUL, no CR and no control, invisible or line-separator characters (tab and LF allowed).
+# It also checks SKILL.md against the Agent Skills format: fewer than 500 lines, a frontmatter
+# that is a map of strings with only the allowed fields, and a `name` that equals NAME.
 # Output: one `check-skills: <path>: <message>` line on stderr per violation.
 # Exit:   0 all valid; 1 one or more violations; 2 bad usage.
 #
@@ -25,9 +25,14 @@ require 'yaml'
 ALLOWED_FIELDS = %w[name description license compatibility metadata allowed-tools].freeze
 NAME_PATTERN = /\A[a-z0-9]+(-[a-z0-9]+)*\z/.freeze
 # Control (Cc, includes tab, CR and the C1 controls), format (Cf: bidi overrides, zero-width),
-# line and paragraph separators (Zl, Zp) and private-use (Co) characters.
-UNSAFE_CHARACTER = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}]/.freeze
-INVISIBLE_ONLY = /\A[\p{Z}\p{Cc}\p{Cf}\p{Co}\s]*\z/.freeze
+# line and paragraph separators (Zl, Zp), private-use (Co) and default-ignorable characters
+# (variation selectors, tag characters, Hangul fillers and the like).
+UNSAFE_SOURCE = '[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Default_Ignorable_Code_Point}]'
+UNSAFE_CHARACTER = Regexp.new(UNSAFE_SOURCE)
+INVISIBLE_ONLY = Regexp.new("\\A(?:#{UNSAFE_SOURCE}|[\\p{Z}\\s\u2800])*\\z") # U+2800 is a blank Braille cell
+# Plain scalars that YAML 1.2 (core schema) reads as null, bool, int or float. Psych reads a few
+# of them as strings, so they are rejected here to get the same answer from every tool.
+YAML12_NON_STRING = /\A(?:|~|[Nn]ull|NULL|[Tt]rue|TRUE|[Ff]alse|FALSE|[-+]?[0-9]+|0o[0-7]+|0x[0-9a-fA-F]+|[-+]?(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)(?:[eE][-+]?[0-9]+)?|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))\z/.freeze
 MAX_SKILL_LINES = 500 # SKILL.md must have fewer lines than this
 LIMITS = { 'name' => 64, 'description' => 1024, 'compatibility' => 500 }.freeze
 
@@ -48,27 +53,34 @@ def codepoint(char)
   format('U+%04X', char.ord)
 end
 
-# The lines between the two --- lines (line endings untouched), or nil if a delimiter is missing.
+# The lines between the two --- lines, or nil if a delimiter is missing.
 def frontmatter_lines(text)
   lines = text.split("\n", -1)
-  return nil unless lines.first && lines.first.chomp("\r") == '---'
+  return nil unless lines.first == '---'
 
-  closing = (1...lines.length).find { |index| lines[index].chomp("\r") == '---' }
+  closing = (1...lines.length).find { |index| lines[index] == '---' }
   closing && lines[1...closing]
 end
 
-# Raw-text rules. They run before parsing because they protect comments, which no parser reads.
-def check_raw_characters(lines)
-  violations = []
-  lines.each_with_index do |line, index|
-    number = index + 2 # line 1 of the file is the opening ---
+# Raw-text rules for every line of every file. They matter most where no parser reads: comments
+# and the SKILL.md body, which a reviewer sees rendered but a model reads raw.
+def scan_lines(text)
+  text.split("\n", -1).each_with_index.map do |line, index|
     if line.include?("\r")
-      violations << "frontmatter line #{number} contains a carriage return (CR); use LF line endings"
-    elsif (char = line[UNSAFE_CHARACTER])
-      violations << "frontmatter line #{number} contains a line separator, control or invisible character (#{codepoint(char)})"
+      "line #{index + 1} contains a carriage return (CR); use LF line endings"
+    elsif (char = line.delete("\t")[UNSAFE_CHARACTER])
+      "line #{index + 1} contains a line separator, control or invisible character (#{codepoint(char)})"
     end
-  end
-  violations
+  end.compact
+end
+
+# Reads a file; returns its text (nil when unusable) and the violations found in it.
+def read_checked(file)
+  text = File.binread(file).force_encoding('UTF-8')
+  return [nil, ['file is not valid UTF-8']] unless text.valid_encoding?
+  return [nil, ['file contains a NUL byte']] if text.include?("\x00")
+
+  [text, scan_lines(text)]
 end
 
 def top_level_line_count(lines)
@@ -86,6 +98,10 @@ def check_nodes(violations, node, path)
   case node
   when Psych::Nodes::Alias
     violations << 'YAML aliases are not allowed in frontmatter'
+  when Psych::Nodes::Scalar
+    if node.plain && YAML12_NON_STRING.match?(node.value)
+      violations << "plain scalar #{node.value.inspect} is read by YAML 1.2 as null, a boolean or a number; wrap it in double quotes"
+    end
   when Psych::Nodes::Mapping
     check_mapping(violations, node, path)
   when Psych::Nodes::Sequence
@@ -99,8 +115,10 @@ def check_mapping(violations, node, path)
     key = key_node.is_a?(Psych::Nodes::Scalar) ? key_node.value : nil
     if key.nil?
       violations << 'frontmatter has a key that is not a plain scalar'
+    elsif key == '<<'
+      violations << 'YAML merge keys (<<) are not allowed in frontmatter'
     elsif seen[key]
-      violations << "duplicate key '#{key}' #{path.empty? ? 'at the top level' : "in #{path}"}"
+      violations << "duplicate key #{key.inspect} #{path.empty? ? 'at the top level' : "in #{path}"}"
     end
     seen[key] = true if key
     check_nodes(violations, key_node, path)
@@ -130,12 +148,12 @@ rescue Psych::Exception => e
 end
 
 # A decoded string value: a String, within its length limit, with no unsafe characters.
-def check_string(violations, label, value)
+def check_string(violations, label, value, limit = LIMITS[label])
   unless value.is_a?(String)
     violations << "#{label} is read by YAML as #{describe(value)}, not a string; wrap it in double quotes"
     return false
   end
-  if (limit = LIMITS[label]) && value.length > limit
+  if limit && value.length > limit
     violations << "#{label} is #{value.length} characters, the limit is #{limit}"
   end
   if (char = value[UNSAFE_CHARACTER])
@@ -150,11 +168,9 @@ def check_metadata(violations, value)
     return
   end
   value.each do |key, entry|
-    unless key.is_a?(String)
-      violations << "metadata key #{key.inspect} is read by YAML as #{describe(key)}, not a string; wrap it in double quotes"
-      next
-    end
-    check_string(violations, "metadata key '#{key}'", entry)
+    next unless check_string(violations, "metadata key #{key.inspect}", key, 64)
+
+    check_string(violations, "metadata value for #{key.inspect}", entry)
   end
 end
 
@@ -168,9 +184,9 @@ def check_name(violations, value, dir_name)
   if blank?(value)
     violations << 'name is blank'
   elsif !NAME_PATTERN.match?(value)
-    violations << "name '#{value}' is invalid: use lowercase letters, digits and single hyphens"
+    violations << "name #{value.inspect} is invalid: use lowercase letters, digits and single hyphens"
   elsif value != dir_name
-    violations << "name '#{value}' must equal the directory name '#{dir_name}'"
+    violations << "name #{value.inspect} must equal the directory name #{dir_name.inspect}"
   end
 end
 
@@ -179,7 +195,7 @@ def check_fields(violations, data, dir_name)
     if !key.is_a?(String)
       violations << "field #{key.inspect} is read by YAML as #{describe(key)}, not a string; wrap it in double quotes"
     elsif !ALLOWED_FIELDS.include?(key)
-      violations << "unsupported field '#{key}': use only #{ALLOWED_FIELDS.join(', ')}"
+      violations << "unsupported field #{key.inspect}: use only #{ALLOWED_FIELDS.join(', ')}"
     elsif key == 'name'
       check_name(violations, value, dir_name)
     elsif key == 'metadata'
@@ -193,24 +209,18 @@ def check_fields(violations, data, dir_name)
 end
 
 def validate(file, dir_name)
-  text = File.binread(file).force_encoding('UTF-8')
-  return ['file is not valid UTF-8'] unless text.valid_encoding?
-  return ['file contains a NUL byte'] if text.include?("\x00")
+  text, violations = read_checked(file)
+  return violations unless text && violations.empty?
 
-  violations = []
-  line_count = text.count("\n") + (text.empty? || text.end_with?("\n") ? 0 : 1)
+  line_count = text.count("\n") + (text.end_with?("\n") ? 0 : 1)
   if line_count >= MAX_SKILL_LINES
     violations << "too long: #{line_count} lines, the limit is fewer than #{MAX_SKILL_LINES}; move detail to references/"
   end
   lines = frontmatter_lines(text)
   return violations << 'frontmatter missing or not closed' unless lines
 
-  raw = check_raw_characters(lines)
-  return violations + raw unless raw.empty?
-
-  front = lines.join("\n") + "\n"
   parse_errors = []
-  data = parse_frontmatter(parse_errors, front)
+  data = parse_frontmatter(parse_errors, lines.join("\n") + "\n")
   return violations + parse_errors unless data.is_a?(Hash)
 
   expected = top_level_line_count(lines)
@@ -221,6 +231,11 @@ def validate(file, dir_name)
   violations
 end
 
+# Output is ASCII only, so a hostile file or directory name cannot reach the terminal raw.
+def print_violation(path, message)
+  warn "check-skills: #{path}: #{message}".gsub(/[^\x20-\x7E]/) { |char| format('\\u{%X}', char.ord) }
+end
+
 if ARGV.length < 2
   warn 'usage: check-skills-yaml.rb ROOT NAME...'
   exit 2
@@ -229,13 +244,18 @@ end
 root = ARGV.shift
 failed = false
 ARGV.each do |name|
-  path = ".agents/skills/#{name}/SKILL.md"
-  begin
-    violations = validate(File.join(root, path), name)
-  rescue SystemCallError => e
-    violations = ["cannot read: #{e.message}"]
+  skill = File.join(root, '.agents', 'skills', name)
+  files = Dir.glob(File.join(skill, '**', '*'), File::FNM_DOTMATCH).sort.select { |f| File.file?(f) && !File.symlink?(f) }
+  files = [File.join(skill, 'SKILL.md')] if files.empty? # reports "cannot read"
+  files.each do |file|
+    path = ".agents/skills/#{name}/#{file.sub("#{skill}/", '')}"
+    begin
+      violations = file == File.join(skill, 'SKILL.md') ? validate(file, name) : read_checked(file).last
+    rescue SystemCallError => e
+      violations = ["cannot read: #{e.message}"]
+    end
+    violations.each { |message| print_violation(path, message) }
+    failed ||= !violations.empty?
   end
-  violations.each { |message| warn "check-skills: #{path}: #{message}" }
-  failed ||= !violations.empty?
 end
 exit(failed ? 1 : 0)

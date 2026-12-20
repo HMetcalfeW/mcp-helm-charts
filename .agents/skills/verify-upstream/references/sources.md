@@ -22,10 +22,11 @@ curl -s -o /dev/null -w '%{http_code}\n' "https://hub.docker.com/v2/repositories
 curl -s "https://hub.docker.com/v2/repositories/mcp/<name>/tags?page_size=10"
 ```
 
-Optional cross-check, when `docker buildx` is installed and without logging in:
+Optional cross-check, when `docker buildx` is installed. Point `DOCKER_CONFIG` at an empty
+temporary directory so that no stored registry credentials are ever used:
 
 ```bash
-docker buildx imagetools inspect mcp/<name>:<tag>
+DOCKER_CONFIG="$(mktemp -d)" docker buildx imagetools inspect mcp/<name>:<tag>
 ```
 
 The digest it prints for the index must equal the registry's `digest`.

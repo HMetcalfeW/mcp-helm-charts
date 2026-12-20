@@ -41,7 +41,8 @@ Endpoints and field paths are in [references/sources.md](references/sources.md).
    [references/sources.md](references/sources.md).
 2. **Tag and digest.** List tags from the registry. Record the tag and its **index
    digest** (the multi-arch manifest list), not a per-architecture digest. If `docker
-   buildx imagetools inspect` is available, run it on the same reference and compare the
+   buildx imagetools inspect` is available, run it on the same reference with `DOCKER_CONFIG`
+   pointed at an empty temporary directory (see references/sources.md), and compare the
    digest; a mismatch is a stop. If only `latest` is published, record `latest` and say so.
 3. **Upstream repo and commit.** Take the repository and commit from the registry entry
    (`source.project`, `source.commit`, and `source.directory` or `source.dockerfile` when
