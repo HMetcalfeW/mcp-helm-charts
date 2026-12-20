@@ -1,8 +1,8 @@
 # Sources for verify-upstream
 
-All requests are anonymous GETs (an anonymous registry token request, described below, counts). Replace `<name>` with the server name. These endpoints
-were checked on 2026-12-19; if one stops working, report the fact `UNVERIFIED` instead of
-guessing a replacement.
+All requests are anonymous GETs (an anonymous registry token request, described below,
+counts). Replace `<name>` with the server name. These endpoints were checked on 2026-12-19;
+if one stops working, report the fact `UNVERIFIED` instead of guessing a replacement.
 
 ## Docker Hub (image exists, tags, digests)
 

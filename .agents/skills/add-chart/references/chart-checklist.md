@@ -87,10 +87,9 @@ name; `<port-name>` is the named container port.
 - [ ] root `README.md` chart table row added
 - [ ] `.github/ISSUE_TEMPLATE/bug_report.yml` chart dropdown option added
 - [ ] `scripts/smoke-test-<chart>.sh` (executable, chart-scoped) reusing `scripts/test-helpers.sh`
-- [ ] if the script only composes `scripts/test-helpers.sh` functions it needs no new test;
-      any new logic gets a case under `scripts/tests/`
 - [ ] `.github/workflows/smoke-test-<chart>.yaml` (`workflow_dispatch`, secrets from Actions)
-- [ ] `scripts/tests/` case if a script changed
+- [ ] a script that only composes `scripts/test-helpers.sh` functions needs no new test; any
+      new logic gets a case under `scripts/tests/`
 
 ## Gate
 

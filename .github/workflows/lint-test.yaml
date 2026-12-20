@@ -10,6 +10,7 @@ on:
       - "AGENTS.md"
       - "CLAUDE.md"
       - "Makefile"
+      - ".gitattributes"
       - ".github/workflows/lint-test.yaml"
   pull_request:
     paths:
@@ -20,6 +21,7 @@ on:
       - "AGENTS.md"
       - "CLAUDE.md"
       - "Makefile"
+      - ".gitattributes"
       - ".github/workflows/lint-test.yaml"
 
 jobs:
@@ -106,8 +108,6 @@ jobs:
 
       - name: Check skills
         if: always()
-        env:
-          CHECK_SKILLS_REQUIRE_YAML: "1"
         run: make check-skills
 
   unit-test:

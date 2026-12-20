@@ -1,21 +1,22 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# check-skills-yaml.rb - Validate a SKILL.md frontmatter with a real YAML parser.
+# check-skills-yaml.rb - Validate the SKILL.md files of the repo's agent skills.
 #
-# When ruby is available this is the authoritative validator of a skill's frontmatter
-# content: scripts/check-skills.sh keeps the directory structure, symlinks and line limit,
-# and its bash rules for the frontmatter are only a best-effort fallback (and the source of
-# the friendlier messages). Psych is Ruby's standard-library YAML parser, so what it
-# reads is what a YAML-based tool reads.
+# This is the only validator of a skill's content. scripts/check-skills.sh checks the
+# directory structure and the symlinks, then calls this script once for all skills. Psych
+# (Ruby's standard-library YAML parser) decides what the frontmatter means, so what is
+# accepted here is read the same way by any YAML-based tool.
 #
 # Usage:
-#   ruby scripts/check-skills-yaml.rb SKILL.md [DISPLAY_PATH [DIR_NAME]]
+#   ruby scripts/check-skills-yaml.rb ROOT NAME...
 #
-# DISPLAY_PATH is the path printed in messages (default: SKILL.md as given). DIR_NAME is
-# the skill's directory name; when given, `name` must equal it.
+# For each NAME it reads ROOT/.agents/skills/NAME/SKILL.md and checks it against the Agent
+# Skills format: LF line endings, no control, invisible or line-separator characters, fewer
+# than 500 lines, a frontmatter that is a map of strings with only the allowed fields, and a
+# `name` that equals NAME.
 # Output: one `check-skills: <path>: <message>` line on stderr per violation.
-# Exit:   0 the frontmatter is valid; 1 one or more violations; 2 bad usage.
+# Exit:   0 all valid; 1 one or more violations; 2 bad usage.
 #
 # Compatible with Ruby 2.6 (Psych 3.1) and later.
 
@@ -23,22 +24,12 @@ require 'yaml'
 
 ALLOWED_FIELDS = %w[name description license compatibility metadata allowed-tools].freeze
 NAME_PATTERN = /\A[a-z0-9]+(-[a-z0-9]+)*\z/.freeze
-MAX_NAME_LENGTH = 64
-MAX_DESCRIPTION_LENGTH = 1024
-MAX_COMPATIBILITY_LENGTH = 500
-LINE_SEPARATORS = { 0x85 => 'U+0085', 0x2028 => 'U+2028', 0x2029 => 'U+2029' }.freeze
-
-DISPLAY = ARGV[1] || ARGV[0]
-
-def report(violations)
-  violations.each { |message| warn "check-skills: #{DISPLAY}: #{message}" }
-  exit(violations.empty? ? 0 : 1)
-end
-
-def usage
-  warn 'usage: check-skills-yaml.rb SKILL.md [DISPLAY_PATH [DIR_NAME]]'
-  exit 2
-end
+# Control (Cc, includes tab, CR and the C1 controls), format (Cf: bidi overrides, zero-width),
+# line and paragraph separators (Zl, Zp) and private-use (Co) characters.
+UNSAFE_CHARACTER = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}]/.freeze
+INVISIBLE_ONLY = /\A[\p{Z}\p{Cc}\p{Cf}\p{Co}\s]*\z/.freeze
+MAX_SKILL_LINES = 500 # SKILL.md must have fewer lines than this
+LIMITS = { 'name' => 64, 'description' => 1024, 'compatibility' => 500 }.freeze
 
 def describe(value)
   case value
@@ -53,78 +44,42 @@ def describe(value)
   end
 end
 
-# Returns the frontmatter lines (between the two --- lines, line endings untouched), or
-# nil when the delimiters are missing.
+def codepoint(char)
+  format('U+%04X', char.ord)
+end
+
+# The lines between the two --- lines (line endings untouched), or nil if a delimiter is missing.
 def frontmatter_lines(text)
   lines = text.split("\n", -1)
   return nil unless lines.first && lines.first.chomp("\r") == '---'
 
-  closing = nil
-  (1...lines.length).each do |index|
-    if lines[index].chomp("\r") == '---'
-      closing = index
-      break
-    end
-  end
-  return nil if closing.nil?
-
-  lines[1...closing]
+  closing = (1...lines.length).find { |index| lines[index].chomp("\r") == '---' }
+  closing && lines[1...closing]
 end
 
-# True when the character at index +position+ sits inside a double-quoted string.
-def inside_quotes?(line, position)
-  quotes = 0
-  escaped = false
-  line[0...position].each_char do |char|
-    if escaped
-      escaped = false
-    elsif char == '\\'
-      escaped = true
-    elsif char == '"'
-      quotes += 1
-    end
-  end
-  quotes.odd?
-end
-
-# Raw-text rules, before any YAML parsing: no CR, no line separators other than LF, no
-# control characters (a tab only inside double quotes), comments included.
-def check_characters(violations, lines)
+# Raw-text rules. They run before parsing because they protect comments, which no parser reads.
+def check_raw_characters(lines)
+  violations = []
   lines.each_with_index do |line, index|
     number = index + 2 # line 1 of the file is the opening ---
-    line.each_char.with_index do |char, position|
-      code = char.ord
-      if char == "\r"
-        violations << "frontmatter line #{number} contains a carriage return (CR); use LF line endings"
-      elsif LINE_SEPARATORS.key?(code)
-        violations << "frontmatter line #{number} contains the Unicode line separator #{LINE_SEPARATORS[code]}"
-      elsif char == "\t"
-        next if inside_quotes?(line, position)
-
-        violations << "frontmatter line #{number} contains a tab outside double quotes"
-      elsif code < 0x20 || (code >= 0x7F && code <= 0x9F)
-        violations << format('frontmatter line %<n>d contains a control character (U+%<c>04X)', n: number, c: code)
-      else
-        next
-      end
-      break
+    if line.include?("\r")
+      violations << "frontmatter line #{number} contains a carriage return (CR); use LF line endings"
+    elsif (char = line[UNSAFE_CHARACTER])
+      violations << "frontmatter line #{number} contains a line separator, control or invisible character (#{codepoint(char)})"
     end
   end
+  violations
 end
 
-# The number of lines that start a top-level entry: not blank, not a comment, not indented.
-def top_level_lines(lines)
+def top_level_line_count(lines)
   lines.count do |line|
     stripped = line.strip
-    !stripped.empty? && !stripped.start_with?('#') && !line.start_with?(' ', "\t")
+    !stripped.empty? && !stripped.start_with?('#') && !line.start_with?(' ')
   end
 end
 
-def scalar_key(node)
-  node.is_a?(Psych::Nodes::Scalar) ? node.value : nil
-end
-
-# Walks the AST: anchors, tags, aliases and duplicate keys at any level.
+# Anchors, tags, aliases, non-scalar keys and duplicate keys at any level, from the AST
+# (safe_load silently keeps the last of two equal keys).
 def check_nodes(violations, node, path)
   violations << 'YAML anchors are not allowed in frontmatter' if node.respond_to?(:anchor) && node.anchor
   violations << 'YAML tags are not allowed in frontmatter' if node.respond_to?(:tag) && node.tag
@@ -141,79 +96,52 @@ end
 def check_mapping(violations, node, path)
   seen = {}
   node.children.each_slice(2) do |key_node, value_node|
-    key = scalar_key(key_node)
+    key = key_node.is_a?(Psych::Nodes::Scalar) ? key_node.value : nil
     if key.nil?
       violations << 'frontmatter has a key that is not a plain scalar'
     elsif seen[key]
-      where = path.empty? ? 'at the top level' : "in #{path}"
-      violations << "duplicate key '#{key}' #{where}"
-    else
-      seen[key] = true
+      violations << "duplicate key '#{key}' #{path.empty? ? 'at the top level' : "in #{path}"}"
     end
+    seen[key] = true if key
     check_nodes(violations, key_node, path)
-    check_nodes(violations, value_node, key.nil? ? path : key) if value_node
+    check_nodes(violations, value_node, key || path) if value_node
   end
 end
 
-# Returns true when the AST is a map with no anchors, tags, aliases or duplicate keys.
-def parse_ast(violations, front)
-  document = Psych.parse(front)
-  unless document
-    violations << 'frontmatter is read by YAML as null, not a map'
-    return false
-  end
-  top = document.respond_to?(:root) ? document.root : document
+# Returns the map of the frontmatter, or nil after recording why it could not be read.
+def parse_frontmatter(violations, front)
+  top = Psych.parse(front)
+  top = top.root if top.respond_to?(:root)
   unless top.is_a?(Psych::Nodes::Mapping)
-    kind = top.is_a?(Psych::Nodes::Sequence) ? 'a list' : 'a scalar'
+    kind = top.is_a?(Psych::Nodes::Sequence) ? 'a list' : (top ? 'a scalar' : 'null')
     violations << "frontmatter is read by YAML as #{kind}, not a map"
-    return false
+    return nil
   end
-  before = violations.length
   check_nodes(violations, top, '')
-  violations.length == before
-rescue Psych::SyntaxError => e
-  violations << "frontmatter is not valid YAML: #{e.message.lines.first.to_s.strip}"
-  false
-end
+  return nil unless violations.empty?
 
-def parse_data(violations, front)
   Psych.safe_load(front, permitted_classes: [], permitted_symbols: [], aliases: false)
 rescue Psych::DisallowedClass => e
-  type = e.message.sub(/\ATried to load unspecified class: /, '')
-  violations << "YAML reads a value as #{type}, not a string; wrap it in double quotes"
+  violations << "YAML reads a value as #{e.message.sub(/\ATried to load unspecified class: /, '')}, not a string; wrap it in double quotes"
   nil
 rescue Psych::Exception => e
   violations << "frontmatter is not valid YAML: #{e.message.lines.first.to_s.strip}"
   nil
 end
 
-def check_string(violations, label, value, max)
+# A decoded string value: a String, within its length limit, with no unsafe characters.
+def check_string(violations, label, value)
   unless value.is_a?(String)
     violations << "#{label} is read by YAML as #{describe(value)}, not a string; wrap it in double quotes"
     return false
   end
-  if max && value.length > max
-    violations << "#{label} is #{value.length} characters, the limit is #{max}"
-    return false
+  if (limit = LIMITS[label]) && value.length > limit
+    violations << "#{label} is #{value.length} characters, the limit is #{limit}"
+  end
+  if (char = value[UNSAFE_CHARACTER])
+    violations << "#{label} contains a line separator, control or invisible character (#{codepoint(char)})"
   end
   true
-end
-
-def check_name(violations, value, dir_name)
-  return unless check_string(violations, 'name', value, MAX_NAME_LENGTH)
-
-  if !NAME_PATTERN.match?(value)
-    violations << "name '#{value}' is invalid: use lowercase letters, digits and single hyphens"
-  elsif dir_name && value != dir_name
-    violations << "name '#{value}' must equal the directory name '#{dir_name}'"
-  end
-end
-
-def check_description(violations, value)
-  return unless check_string(violations, 'description', value, MAX_DESCRIPTION_LENGTH)
-
-  violations << 'description is empty' if value.empty?
-  violations << 'description is blank' if !value.empty? && value.strip.empty?
 end
 
 def check_metadata(violations, value)
@@ -226,77 +154,88 @@ def check_metadata(violations, value)
       violations << "metadata key #{key.inspect} is read by YAML as #{describe(key)}, not a string; wrap it in double quotes"
       next
     end
-    next if entry.is_a?(String)
+    check_string(violations, "metadata key '#{key}'", entry)
+  end
+end
 
-    violations << "metadata key '#{key}' is read by YAML as #{describe(entry)}, not a string; wrap it in double quotes"
+def blank?(value)
+  value.empty? || INVISIBLE_ONLY.match?(value)
+end
+
+def check_name(violations, value, dir_name)
+  return unless check_string(violations, 'name', value)
+
+  if blank?(value)
+    violations << 'name is blank'
+  elsif !NAME_PATTERN.match?(value)
+    violations << "name '#{value}' is invalid: use lowercase letters, digits and single hyphens"
+  elsif value != dir_name
+    violations << "name '#{value}' must equal the directory name '#{dir_name}'"
   end
 end
 
 def check_fields(violations, data, dir_name)
   data.each do |key, value|
-    unless key.is_a?(String)
+    if !key.is_a?(String)
       violations << "field #{key.inspect} is read by YAML as #{describe(key)}, not a string; wrap it in double quotes"
-      next
-    end
-    unless ALLOWED_FIELDS.include?(key)
+    elsif !ALLOWED_FIELDS.include?(key)
       violations << "unsupported field '#{key}': use only #{ALLOWED_FIELDS.join(', ')}"
-      next
-    end
-    case key
-    when 'name' then check_name(violations, value, dir_name)
-    when 'description' then check_description(violations, value)
-    when 'compatibility' then check_string(violations, key, value, MAX_COMPATIBILITY_LENGTH)
-    when 'metadata' then check_metadata(violations, value)
-    else check_string(violations, key, value, nil)
+    elsif key == 'name'
+      check_name(violations, value, dir_name)
+    elsif key == 'metadata'
+      check_metadata(violations, value)
+    elsif check_string(violations, key, value) && key == 'description' && blank?(value)
+      violations << 'description is blank'
     end
   end
   violations << 'name is missing' unless data.key?('name')
   violations << 'description is missing' unless data.key?('description')
 end
 
-usage unless ARGV.length.between?(1, 3)
+def validate(file, dir_name)
+  text = File.binread(file).force_encoding('UTF-8')
+  return ['file is not valid UTF-8'] unless text.valid_encoding?
+  return ['file contains a NUL byte'] if text.include?("\x00")
 
-begin
-  bytes = File.binread(ARGV[0])
-rescue SystemCallError => e
-  warn "check-skills: #{ARGV[0]}: cannot read: #{e.message}"
+  violations = []
+  line_count = text.count("\n") + (text.empty? || text.end_with?("\n") ? 0 : 1)
+  if line_count >= MAX_SKILL_LINES
+    violations << "too long: #{line_count} lines, the limit is fewer than #{MAX_SKILL_LINES}; move detail to references/"
+  end
+  lines = frontmatter_lines(text)
+  return violations << 'frontmatter missing or not closed' unless lines
+
+  raw = check_raw_characters(lines)
+  return violations + raw unless raw.empty?
+
+  front = lines.join("\n") + "\n"
+  parse_errors = []
+  data = parse_frontmatter(parse_errors, front)
+  return violations + parse_errors unless data.is_a?(Hash)
+
+  expected = top_level_line_count(lines)
+  if data.length != expected
+    violations << "frontmatter has #{expected} top-level #{expected == 1 ? 'line' : 'lines'} but YAML reads #{data.length} #{data.length == 1 ? 'key' : 'keys'}"
+  end
+  check_fields(violations, data, dir_name)
+  violations
+end
+
+if ARGV.length < 2
+  warn 'usage: check-skills-yaml.rb ROOT NAME...'
   exit 2
 end
 
-violations = []
-text = bytes.dup.force_encoding('UTF-8')
-unless text.valid_encoding?
-  violations << 'file is not valid UTF-8'
-  report(violations)
+root = ARGV.shift
+failed = false
+ARGV.each do |name|
+  path = ".agents/skills/#{name}/SKILL.md"
+  begin
+    violations = validate(File.join(root, path), name)
+  rescue SystemCallError => e
+    violations = ["cannot read: #{e.message}"]
+  end
+  violations.each { |message| warn "check-skills: #{path}: #{message}" }
+  failed ||= !violations.empty?
 end
-if text.include?("\x00")
-  violations << 'file contains a NUL byte'
-  report(violations)
-end
-
-lines = frontmatter_lines(text)
-if lines.nil?
-  violations << 'frontmatter missing or not closed'
-  report(violations)
-end
-
-check_characters(violations, lines)
-report(violations) unless violations.empty?
-
-front = lines.join("\n") + "\n"
-report(violations) unless parse_ast(violations, front)
-
-data = parse_data(violations, front)
-report(violations) unless data
-
-unless data.is_a?(Hash)
-  violations << "frontmatter is read by YAML as #{describe(data)}, not a map"
-  report(violations)
-end
-
-expected = top_level_lines(lines)
-if data.length != expected
-  violations << "frontmatter has #{expected} top-level #{expected == 1 ? 'line' : 'lines'} but YAML reads #{data.length} #{data.length == 1 ? 'key' : 'keys'}"
-end
-check_fields(violations, data, ARGV[2])
-report(violations)
+exit(failed ? 1 : 0)
