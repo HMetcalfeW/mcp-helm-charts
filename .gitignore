@@ -15,4 +15,10 @@ Thumbs.db
 .env
 
 # Claude Code
-.claude/settings.local.json
+.claude/*
+!.claude/skills/
+!.claude/settings.json
+**/.claude/settings.local.json
+
+# Local work queue (maintainer checkouts)
+/.workstreams/
