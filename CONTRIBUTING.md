@@ -127,6 +127,10 @@ annotations:
 
 [`AGENTS.md`](AGENTS.md) is the contract for agents and people alike: the commands to run, the chart rules and the git rules. AI-assisted pull requests meet the same checklist as any other, and the contributor answers for every line they submit.
 
+Agent skills live in `.agents/skills/` (Codex reads them there) and are linked into `.claude/skills/` (Claude Code reads them there) with relative symlinks. Edit the files under `.agents/skills/`, and run `make check-skills` after any change; it checks the skill format and the links.
+
+On Windows, a checkout needs symbolic links enabled. With `core.symlinks` set to `false`, Git checks symbolic links out as small plain files that contain the link text, so Claude Code sees no skills (Codex is unaffected). Never commit a link in that text-file form. If your system supports symbolic links, clone with `git clone -c core.symlinks=true <url>`, which sets the option before files are checked out; Git's documentation for [`core.symlinks`](https://git-scm.com/docs/git-config) says the setting defaults to `true` unless `git clone` or `git init` probes the filesystem and sets it to `false`. Whether Windows allows your account to create symbolic links is a setting of Windows, not of Git, so check Git for Windows' own documentation for it.
+
 ## Development prerequisites
 
 - [Helm](https://helm.sh/docs/intro/install/) v3.17+

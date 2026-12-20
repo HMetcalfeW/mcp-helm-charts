@@ -1,0 +1,71 @@
+---
+name: release-chart
+description: "Prepare a new version of an existing chart for release. Use when asked to release, bump, publish or ship a chart, bump the chart version or appVersion, update the image tag, write the Artifact Hub changelog (artifacthub.io/changes) or mark a security fix. Decides the SemVer bump, rewrites the changelog annotation for this version only, updates the README, runs make ci and hands off. The maintainer merges; agents never tag, merge or publish."
+license: Apache-2.0
+compatibility: "Needs helm, helm-unittest and shellcheck on PATH. ct is optional. Needs the network access verify-upstream needs only when the image changes. Works in Claude Code and Codex."
+---
+
+# release-chart
+
+Prepare one chart version as a normal change. Releasing is a merge to `main` by the
+maintainer; nothing here tags, merges or publishes. Read `AGENTS.md` first; it owns the
+commands and git rules. Do the work in a git worktree of its own.
+
+## Steps
+
+1. **Decide the bump** in `charts/<name>/Chart.yaml` `version`. Any change under
+   `charts/<name>/` needs a bump, because `ct` checks that the version increased. Never
+   reuse a version.
+   - **Patch**: fixes, docs, tests and metadata inside the chart.
+   - **Minor**: backwards-compatible additions to values or templates.
+   - **Breaking** (a value renamed or removed, a default changed in a way that changes
+     behaviour, a rendered resource renamed): while the chart is `0.y.z` bump the **minor**
+     and call out the break in the changelog and the PR; from `1.0.0` bump the **major**.
+2. **`appVersion` changes only with the default image.** When the default `image.tag`
+   changes, run `verify-upstream` for the new tag, take `appVersion` and the tag from its
+   block, bump the chart `version` too, and update `artifacthub.io/images` if the chart
+   has it. Never change `appVersion` without the image, and never pick a tag from memory.
+   `mcp-server` does not follow this today: its `appVersion` is `"latest"` while its default
+   image tag is `3.4.1-uvx`. Do not "fix" that in an unrelated change.
+3. **Rewrite `artifacthub.io/changes` for this version only.** Replace the old entries;
+   do not append to them. Use the structured form, one entry per change:
+
+   ```yaml
+   annotations:
+     artifacthub.io/changes: |
+       - kind: fixed
+         description: Probe settings no longer conflict when the parent chart overrides the handler type
+   ```
+
+   The kinds are `added`, `changed`, `deprecated`, `removed`, `fixed` and `security`.
+   Descriptions say what changed for the user, in one line, with no secret or internal
+   detail. For a security fix also add a `kind: security` entry and set
+   `artifacthub.io/containsSecurityUpdates: "true"` in the same annotations block, for this
+   version only.
+4. **Update the chart README** so the parameters table and examples match `values.yaml`.
+   READMEs are hand-written today, so check each changed value by hand. If the repository
+   later generates them, this step changes.
+5. **Update the other docs the change touches**: `NOTES.txt`, and `ROADMAP.md` status or the
+   root `README.md` chart table when the change alters what they say. A patch bump with no
+   status change leaves `ROADMAP.md` and the README table alone.
+6. **Verify**: `make ci`; `make ct-lint` if `ct` is installed. Report anything not run.
+   Do not run `make kind-test` or `make smoke-test` unless the maintainer asked.
+7. **Hand off** per `AGENTS.md`: stage and give the commit commands, or, when a PR was
+   requested, commit signed on your own branch and open a draft PR. The PR body states the
+   old and new version, the bump reason, and the `verify-upstream` block if the image
+   changed. Use a conventional title with the chart as scope, such as
+   `fix(<chart>): <what changed>` or `feat(<chart>): <what changed>`, first line under 72
+   characters.
+
+## What happens after
+
+The maintainer merges the PR. `release.yaml` then publishes `<chart>-<version>` to GitHub
+Pages with chart-releaser, and Artifact Hub picks it up from the repository. Agents never
+tag, merge, publish, approve a PR or edit the workflows to speed this up.
+
+## Stop and ask when
+
+- The change touches several charts and the bump level is unclear for one of them.
+- The new image tag cannot be verified (`UNVERIFIED` in the `verify-upstream` block).
+- `make ci` fails for a reason outside the chart.
+- The only way to make a check pass is to weaken a test or skip a rule.

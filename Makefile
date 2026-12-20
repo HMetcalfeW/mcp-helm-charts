@@ -52,6 +52,12 @@ ct-lint: ## Run chart-testing lint against changed charts
 test-scripts: ## Run stubbed regression tests for the shell test tooling
 	bash scripts/tests/test-smoke-helpers.sh
 
+# ── Skill Check ──────────────────────────────────────────────────────────────
+.PHONY: check-skills
+check-skills: ## Test the skill checker, then check .agents/skills and .claude/skills
+	bash scripts/tests/test-check-skills.sh
+	bash scripts/check-skills.sh
+
 # ── Kind Test ────────────────────────────────────────────────────────────────
 .PHONY: kind-test
 kind-test: ## Install chart into kind cluster (make kind-test CHART=atlassian)
@@ -84,7 +90,7 @@ endif
 
 # ── CI ───────────────────────────────────────────────────────────────────────
 .PHONY: ci
-ci: lint test test-scripts ## Run lint + unit + script tests (CI shortcut)
+ci: lint test test-scripts check-skills ## Run lint + unit + script tests + skill check (CI shortcut)
 
 # ── Help ─────────────────────────────────────────────────────────────────────
 .PHONY: help
