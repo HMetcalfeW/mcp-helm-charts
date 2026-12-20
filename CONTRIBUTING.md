@@ -67,6 +67,7 @@ Every chart must have:
 Run locally:
 
 ```bash
+make ci                            # Lint + helm-unittest + script tests (the gate)
 make lint                          # Helm lint + shellcheck
 make test CHART=<chart-name>       # Unit tests
 make kind-test CHART=<chart-name>  # Install into kind
@@ -101,12 +102,30 @@ Do **not** commit credentials. CI smoke tests pull secrets from GitHub Actions s
 
 See the [PR template](.github/PULL_REQUEST_TEMPLATE.md) for the full checklist. At minimum:
 
-- `make lint` passes
-- `make test CHART=<chart>` passes
-- `make template CHART=<chart>` renders without errors
+- `make ci` passes
 - Chart version bumped in `Chart.yaml`
+- `artifacthub.io/changes` rewritten for the new version (see [Changelog](#changelog))
 - `values.schema.json` covers all values
 - Unit tests cover all templates
+
+## Changelog
+
+There is no `CHANGELOG.md`. Each chart version's `artifacthub.io/changes` annotation in `Chart.yaml` lists the changes of that version only, and Artifact Hub builds the changelog from it. When you bump a chart's `version`, rewrite the annotation for the new version instead of appending to the old one.
+
+Each entry has a `kind` and a `description`. The kinds are `added`, `changed`, `deprecated`, `removed`, `fixed` and `security`.
+
+```yaml
+annotations:
+  artifacthub.io/changes: |
+    - kind: added
+      description: Support for the extraPorts value
+    - kind: fixed
+      description: Probe settings no longer conflict when the parent chart overrides the handler type
+```
+
+## Working with AI agents
+
+[`AGENTS.md`](AGENTS.md) is the contract for agents and people alike: the commands to run, the chart rules and the git rules. AI-assisted pull requests meet the same checklist as any other, and the contributor answers for every line they submit.
 
 ## Development prerequisites
 
@@ -115,3 +134,11 @@ See the [PR template](.github/PULL_REQUEST_TEMPLATE.md) for the full checklist. 
 - [shellcheck](https://www.shellcheck.net/)
 - [kind](https://kind.sigs.k8s.io/) (for install and smoke tests)
 - [chart-testing (ct)](https://github.com/helm/chart-testing) (optional, used in CI)
+
+## Code of Conduct
+
+This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md). By taking part you agree to uphold it.
+
+## Security
+
+Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). Do not open a public issue.

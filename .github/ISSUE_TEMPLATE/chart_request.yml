@@ -1,0 +1,59 @@
+name: Chart request
+description: Ask for a chart for another MCP server
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for suggesting a chart. Charts use the official image published by the upstream project or Docker's `mcp/` namespace.
+
+        Issues are public. Never paste a secret, token or password.
+  - type: input
+    id: server-name
+    attributes:
+      label: MCP server name
+      description: The name of the MCP server.
+    validations:
+      required: true
+  - type: input
+    id: image-url
+    attributes:
+      label: Official image URL
+      description: Where the official image is published, for example its Docker Hub page.
+    validations:
+      required: true
+  - type: input
+    id: upstream-url
+    attributes:
+      label: Upstream repository URL
+      description: The source repository of the MCP server.
+    validations:
+      required: true
+  - type: dropdown
+    id: transport
+    attributes:
+      label: Transport
+      description: How does the server accept connections over the network?
+      options:
+        - Streamable HTTP
+        - SSE
+        - stdio only
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: credentials
+    attributes:
+      label: Credentials needed
+      description: List the environment variable names the server needs. Names only, never values.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: The image is published by the upstream project or Docker's `mcp/` namespace, not a personal rebuild
+          required: true
+        - label: I checked ROADMAP.md and open issues
+          required: true

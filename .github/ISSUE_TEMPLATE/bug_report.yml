@@ -1,0 +1,73 @@
+name: Bug report
+description: Report a problem with a chart or the repository tooling
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a problem.
+
+        - Security problems do not belong here. Use the Security tab, "Report a vulnerability".
+        - Bugs in an MCP server itself belong in that server's upstream project. If it reproduces with the image alone, without the chart, report it there.
+        - Issues are public. Never paste a secret, token, password or credential-bearing URL.
+  - type: dropdown
+    id: chart
+    attributes:
+      label: Chart
+      description: Which part of the repository is affected?
+      options:
+        - mcp-server
+        - atlassian
+        - repository tooling
+    validations:
+      required: true
+  - type: input
+    id: chart-version
+    attributes:
+      label: Chart version
+      description: The chart version you installed (for example, from `helm list`). Write n/a for repository tooling.
+    validations:
+      required: true
+  - type: input
+    id: helm-version
+    attributes:
+      label: Helm version
+      description: Output of `helm version --short`. Write n/a for repository tooling.
+    validations:
+      required: true
+  - type: input
+    id: kubernetes-version
+    attributes:
+      label: Kubernetes version
+      description: The server version from `kubectl version`. Write n/a for repository tooling.
+    validations:
+      required: true
+  - type: textarea
+    id: values
+    attributes:
+      label: Values
+      description: The values you used. Redact tokens, passwords and credential-bearing URLs first.
+      render: yaml
+    validations:
+      required: false
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What happened instead? Include error messages or logs with secrets redacted.
+    validations:
+      required: true
+  - type: checkboxes
+    id: secrets-removed
+    attributes:
+      label: Secrets
+      options:
+        - label: I removed all secrets from this report
+          required: true

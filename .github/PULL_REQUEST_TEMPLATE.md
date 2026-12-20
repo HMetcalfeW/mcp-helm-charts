@@ -4,8 +4,7 @@
 
 ## Chart(s) affected
 
-- [ ] `atlassian`
-<!-- Add new charts as they are created -->
+<!-- Name each chart this PR changes, or write "none". -->
 
 ## Type of change
 
@@ -17,13 +16,18 @@
 
 ## Checklist
 
-- [ ] `make lint` passes (Helm lint + shellcheck)
-- [ ] `make test` passes (helm-unittest)
-- [ ] `make template CHART=<name>` renders without errors
-- [ ] Chart version bumped in `Chart.yaml` (if chart changed)
+- [ ] `make ci` passes
+- [ ] Chart `version` bumped (SemVer) for each changed chart (if a chart changed)
+- [ ] `artifacthub.io/changes` rewritten for this version (if a chart changed)
+- [ ] Positive and negative tests for each behaviour change
 - [ ] `values.schema.json` updated (if values changed)
-- [ ] Unit tests added/updated for new or changed templates
-- [ ] No secrets, credentials, or `.env` files included
+- [ ] No secrets in values examples, args, docs or commits
+- [ ] Docs updated (chart README where one exists, NOTES, ROADMAP)
+- [ ] Official image verified from upstream (new chart or image change)
+
+## Upstream verification
+
+<!-- New chart or image change: the image, tag, digest and the source URLs they were checked against. Otherwise write "n/a". -->
 
 ## Testing performed
 
