@@ -181,7 +181,10 @@ assert_contains "$(cat "${CASE_DIR}/kind.log")" "create cluster --name mcp-helm-
 # Runs the recipe `make kind-test` would run, with the stubs on PATH.
 run_make_kind_test() {
   local recipe rc=0
-  recipe="$(make -n -f "$MAKEFILE_PATH" kind-test CHART=atlassian)"
+  # Under `make test-scripts`, GNU make 4 exports MAKELEVEL/MAKEFLAGS and the inner
+  # make then prints "make[1]: Entering directory" into the recipe text, which sh
+  # runs as a command (exit 127). Clear them and silence the directory banner.
+  recipe="$(env -u MAKELEVEL -u MAKEFLAGS -u MFLAGS make --no-print-directory -n -f "$MAKEFILE_PATH" kind-test CHART=atlassian)"
   (cd "$CASE_DIR" && env PATH="${STUB_DIR}:${PATH}" STUB_LOG_DIR="$CASE_DIR" "$@" sh -c "$recipe") \
     >"${CASE_DIR}/output.txt" 2>&1 || rc=$?
   RC=$rc
@@ -191,6 +194,7 @@ new_case "make kind-test reuses an exactly matching cluster"
 run_make_kind_test STUB_KIND_CLUSTERS=mcp-helm-test
 assert_eq 0 "$RC" "recipe exits 0"
 assert_not_contains "$(cat "${CASE_DIR}/kind.log")" "create cluster" "no cluster was created"
+assert_contains "$(cat "${CASE_DIR}/helm.log")" "upgrade --install test-atlassian" "recipe ran to the stubbed helm install"
 
 new_case "make kind-test does not match a longer cluster name"
 run_make_kind_test STUB_KIND_CLUSTERS=mcp-helm-test-2
