@@ -55,7 +55,9 @@ helm_install "$RELEASE" "charts/${CHART}" "$NAMESPACE" 120 \
   --set "config.confluenceURL=${CONFLUENCE_URL:-${JIRA_URL}/wiki}"
 
 # ── Verify ─────────────────────────────────────────────────────────────────────
-# errexit is off inside $(...), so check the status explicitly.
+# errexit is off inside the helper while it runs under $(...), so the helper returns
+# nonzero itself on failure; the assignment status then trips set -e, and || fail
+# only adds a clear message.
 POD_NAME=$(wait_for_ready_pod "app.kubernetes.io/instance=${RELEASE}" "$NAMESPACE") ||
   fail "Pod for release ${RELEASE} did not become ready"
 info "Pod ${POD_NAME} is ready"
