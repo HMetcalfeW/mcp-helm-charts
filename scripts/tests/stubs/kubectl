@@ -6,6 +6,7 @@
 #
 # Env: STUB_LOG_DIR           directory where calls and port-forward PIDs are recorded
 #      STUB_KUBECTL_WAIT_FAIL if non-empty, `kubectl wait` times out (exit 1)
+#      STUB_KUBECTL_GET_EMPTY if non-empty, `kubectl get` finds no pod (empty output)
 #
 set -euo pipefail
 
@@ -20,6 +21,9 @@ case "${1:-}" in
     echo "pod/stub-pod-abc condition met"
     ;;
   get)
+    if [[ -n "${STUB_KUBECTL_GET_EMPTY:-}" ]]; then
+      exit 0
+    fi
     # jsonpath output has no trailing newline
     printf 'stub-pod-abc'
     ;;
