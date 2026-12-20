@@ -27,13 +27,13 @@ In scope:
 - This repository's CI and release workflows
 - A chart default that pins a known-vulnerable image (the fix is a pin bump)
 
-Out of scope: vulnerabilities in an MCP server or its container image. Report those to the upstream project; the `sources` field in each chart's `Chart.yaml` links to it. To tell which side a problem is on:
+Out of scope: vulnerabilities in an MCP server or its container image. Report those to the upstream project. For `atlassian`, the `sources` field in its `Chart.yaml` links to it. The `mcp-server` chart runs whichever server you choose, so report a problem in that server to its own project; a problem in supergateway, which the chart can use as a wrapper, goes to [supercorp-ai/supergateway](https://github.com/supercorp-ai/supergateway). To tell which side a problem is on:
 
 - If it reproduces with the image alone, without any chart, it is an upstream problem.
 - If it is in what `helm template` renders, it is a problem in this repository.
 
 ## What happens next
 
-The report is handled privately in the advisory, and the fix is coordinated there. A fix is released as a patch version of the affected chart. That version's `artifacthub.io/changes` includes an entry of `kind: security`, and the chart sets `artifacthub.io/containsSecurityUpdates: "true"`.
+The report is handled privately in the advisory, and the fix is coordinated there. A fix in a chart is released as a new version of that chart, normally a patch. A fix in this repository's CI or release workflows is a commit to `main`, not a chart version. For a chart fix, that version's `artifacthub.io/changes` includes an entry of `kind: security`, and the chart sets `artifacthub.io/containsSecurityUpdates: "true"`.
 
 This project is maintained by one person on a best-effort basis.

@@ -1,0 +1,9 @@
+extends: default
+
+rules:
+  document-start: disable
+  line-length:
+    max: 160
+    # Issue form descriptions are single long lines that GitHub renders as prose.
+    ignore: |
+      .github/ISSUE_TEMPLATE/
