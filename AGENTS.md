@@ -73,8 +73,9 @@ scripts/tests/  regression tests for the scripts, with stubs
   (`additionalProperties: false`). Existing schemas do not meet this yet: neither chart
   closes its root object, `mcp-server` has no entries for `imagePullSecrets`, the three
   probes, `podAnnotations`, `podLabels`, `podSecurityContext`, `securityContext`,
-  `nodeSelector`, `tolerations` or `affinity`, and `atlassian` lacks `podLabels`,
-  `nodeSelector`, `tolerations` and `affinity`. Do not close those gaps in an unrelated change.
+  `nodeSelector`, `tolerations` or `affinity`. Do not close those gaps in an unrelated change.
+  `atlassian` does not support `podLabels`, `nodeSelector`, `tolerations` or `affinity` yet;
+  adding one means `values.yaml`, the template, the schema and tests together.
 - Name scripts and workflows by chart (`scripts/smoke-test-<chart>.sh`), never generically.
 - The full scaffold for a new chart is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -82,8 +83,9 @@ scripts/tests/  regression tests for the scripts, with stubs
 
 - Every behaviour change ships a positive test and a negative test.
 - One helm-unittest suite per template, at `charts/<chart>/tests/<template>_test.yaml`.
-- Negative cases use `failedTemplate`: one for each `required` or `fail` path and one for
-  each schema rejection.
+- For new and changed tests, negative cases use `failedTemplate`: one for each `required`
+  or `fail` path and one for each schema rejection. Existing suites do not use it yet; do
+  not backfill them in an unrelated change.
 - `mcp-server` has two modes, supergateway and native. They are separate output paths; test both.
 - A script change gets a case under `scripts/tests/`.
 - Test credentials are obvious dummies, never real or token-shaped values.
@@ -123,6 +125,10 @@ and tell the maintainer.
   `git commit -S --signoff`, push your own branch and open it with `gh pr create --draft`.
   If the maintainer asks for work stacked on another open PR, branch from that PR's branch
   instead and merge (not rebase) its updates.
+- The maintainer squash-merges PRs: `main` requires linear history and signed commits. Once
+  a stacked PR's parent has squash-merged, retarget the child with
+  `gh pr edit <n> --base main` and merge `origin/main` into the child branch (merge, not
+  rebase), so its diff shrinks to its own files.
 - Never push to `main`, force-push, tag, merge a PR or approve one.
 - Use conventional commits with a scope, such as `fix(atlassian): ...`, with a first line
   under 72 characters.

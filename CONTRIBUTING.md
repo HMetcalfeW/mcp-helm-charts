@@ -53,7 +53,7 @@ Also add the new chart to the `chart` dropdown in `.github/ISSUE_TEMPLATE/bug_re
 - **TCP probes** — most MCP servers don't expose HTTP health endpoints. Use `tcpSocket` probes on a named port.
 - **Configurable transport** — support SSE and Streamable HTTP where the upstream image allows it.
 - **Minimal defaults** — single replica, `ClusterIP` service, no ingress by default.
-- **Official images only** — use the official Docker Hub image (e.g., `mcp/<chart-name>`). Do not fabricate version pins from unrelated sources.
+- **Official images only** — use the upstream project's own image or Docker's `mcp/` namespace (e.g., `mcp/<chart-name>`). Do not fabricate version pins from unrelated sources.
 
 ### 3. Testing requirements
 
@@ -105,7 +105,7 @@ Do **not** commit credentials. CI smoke tests pull secrets from GitHub Actions s
 See the [PR template](.github/PULL_REQUEST_TEMPLATE.md) for the full checklist. At minimum:
 
 - `make ci` passes
-- Chart version bumped in `Chart.yaml`
+- Chart version bumped in `Chart.yaml` (if a chart changed)
 - `artifacthub.io/changes` rewritten for the new version (see [Changelog](#changelog))
 - `values.schema.json` covers all values
 - Unit tests cover all templates
