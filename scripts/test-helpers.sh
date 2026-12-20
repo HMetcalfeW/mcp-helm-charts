@@ -81,22 +81,33 @@ helm_install() {
 }
 
 # ── Pod readiness ──────────────────────────────────────────────────────────────
-# Prints only the pod name on stdout, so POD_NAME=$(wait_for_ready_pod ...) is safe.
+# Prints only the pod name on stdout. Bash switches errexit off inside $(...), so
+# a failure here is only seen by the caller through the return status; call it as
+#   POD_NAME=$(wait_for_ready_pod ...) || fail "..."
 wait_for_ready_pod() {
   local label="$1"
   local namespace="$2"
   local timeout="${3:-120}"
+  local pod_name
 
   info "Waiting for pod readiness..."
   kubectl wait --for=condition=ready pod \
     -l "$label" \
     --namespace "$namespace" \
-    --timeout="${timeout}s" >/dev/null
+    --timeout="${timeout}s" >/dev/null || {
+    warn "Pod with label ${label} not ready after ${timeout}s"
+    return 1
+  }
 
-  kubectl get pod \
+  pod_name="$(kubectl get pod \
     -l "$label" \
     --namespace "$namespace" \
-    -o jsonpath='{.items[0].metadata.name}'
+    -o jsonpath='{.items[0].metadata.name}')" || return 1
+  if [[ -z "$pod_name" ]]; then
+    warn "No pod found for label ${label}"
+    return 1
+  fi
+  printf '%s' "$pod_name"
 }
 
 # ── Port-forward and verify ───────────────────────────────────────────────────

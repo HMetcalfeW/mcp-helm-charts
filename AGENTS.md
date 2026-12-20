@@ -15,7 +15,7 @@ Artifact Hub lists it.
 ## 2. Commands
 
 ```bash
-make ci                              # the gate: lint + helm-unittest + script tests. Run before saying done.
+make ci                              # local gate: lint + helm-unittest + script tests. Run before saying done.
 make lint                            # helm lint + shellcheck
 make test CHART=<chart>              # helm-unittest for one chart (omit CHART for all)
 make test-scripts                    # stubbed regression tests for scripts/
@@ -33,8 +33,15 @@ make smoke-test CHART=atlassian      # end-to-end with real credentials from .en
   asks. `make smoke-test` uses real credentials: never read, print or commit `.env`.
 - `.github/workflows/lint-test.yaml` is the authority on tool versions. It pins Helm and
   helm-unittest; chart-testing follows the default of `helm/chart-testing-action@v2`. Local
-  versions can differ. A missing tool is a stop: name it and its
-  install command; do not work around it.
+  versions can differ. A missing tool is a stop: name it and its install command; do not
+  work around it.
+- `make ci` does not run everything CI does. It skips `ct lint` (the version-increment
+  check), the Trivy scans (rendered-manifest misconfiguration, plus vulnerabilities and
+  secrets across the tree) and `ct install` on kind. For any change under `charts/`, also
+  run `make ct-lint`; it needs `ct` and a fetched `origin/main` to compare against. Say
+  which of these you could not run.
+- If `README.md` or `CONTRIBUTING.md` disagree with this file about a command (for example
+  `make template CHART=mcp-server`, which fails), this file reflects the current tree.
 
 ## 3. Repo layout
 
@@ -61,7 +68,12 @@ scripts/tests/  regression tests for the scripts, with stubs
   container args or a `--set` example.
 - Use TCP probes on a named port unless upstream documents an HTTP health path.
 - Defaults are a single replica, a `ClusterIP` Service and no ingress.
-- `values.schema.json` covers every value. New objects are closed (`additionalProperties: false`).
+- `values.schema.json` must cover every new or changed value, and new objects are closed
+  (`additionalProperties: false`). Existing schemas do not meet this yet: neither chart
+  closes its root object, `mcp-server` has no entries for `imagePullSecrets`, the three
+  probes, `podAnnotations`, `podLabels`, `podSecurityContext`, `securityContext`,
+  `nodeSelector`, `tolerations` or `affinity`, and `atlassian` lacks `podLabels`,
+  `nodeSelector`, `tolerations` and `affinity`. Do not close those gaps in an unrelated change.
 - Name scripts and workflows by chart (`scripts/smoke-test-<chart>.sh`), never generically.
 - The full scaffold for a new chart is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -85,6 +97,8 @@ scripts/tests/  regression tests for the scripts, with stubs
 - Going forward, `appVersion` tracks the default image and changes only when the image does.
   `mcp-server` does not follow this today: its `appVersion` is `"latest"` while its default
   image tag is `3.4.1-uvx`. Do not "fix" that in an unrelated change.
+- Set `artifacthub.io/containsSecurityUpdates: "true"` only on a version that fixes a
+  security issue, and remove it in the next version unless that one is also a security fix.
 
 ## 7. Images and upstream facts
 
@@ -106,6 +120,8 @@ and tell the maintainer.
 - By default, stage the work and hand back the commit commands.
 - For a requested PR: branch from a fresh `origin/main`, commit with
   `git commit -S --signoff`, push your own branch and open it with `gh pr create --draft`.
+  If the maintainer asks for work stacked on another open PR, branch from that PR's branch
+  instead and merge (not rebase) its updates.
 - Never push to `main`, force-push, tag, merge a PR or approve one.
 - Use conventional commits with a scope, such as `fix(atlassian): ...`, with a first line
   under 72 characters.
@@ -119,7 +135,8 @@ The maintainer merges.
 
 ## 10. Local queue
 
-A maintainer checkout may hold a `.workstreams/` directory. Read its `README.md` before
+Maintainer checkouts only; others can skip this section. A maintainer checkout may hold a
+`.workstreams/` directory. Read its `README.md` before
 starting work, change it only through the `ws` command, and never commit it.
 
 ## 11. Planned work
