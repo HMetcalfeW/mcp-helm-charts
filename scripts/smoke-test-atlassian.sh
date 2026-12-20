@@ -58,13 +58,19 @@ helm_install "$RELEASE" "charts/${CHART}" "$NAMESPACE" 120 \
 POD_NAME=$(wait_for_ready_pod "app.kubernetes.io/instance=${RELEASE}" "$NAMESPACE")
 info "Pod ${POD_NAME} is ready"
 
-HTTP_CODE=$(verify_endpoint "$POD_NAME" "$NAMESPACE" 8080 "/sse")
+# Called directly, not in $(...): it backgrounds the port-forward, which the
+# EXIT trap must be able to kill. The status comes back in VERIFY_HTTP_CODE.
+verify_endpoint "$POD_NAME" "$NAMESPACE" 8080 "/sse"
+HTTP_CODE="$VERIFY_HTTP_CODE"
 
 # ── Report ─────────────────────────────────────────────────────────────────────
-echo ""
-info "Smoke test PASSED"
-echo "  Chart:     ${CHART}"
-echo "  Release:   ${RELEASE}"
-echo "  Pod:       ${POD_NAME}"
-echo "  Endpoint:  HTTP ${HTTP_CODE}"
-echo ""
+# Whole block goes to stderr, like info, so the report stays in one stream.
+{
+  echo ""
+  info "Smoke test PASSED"
+  echo "  Chart:     ${CHART}"
+  echo "  Release:   ${RELEASE}"
+  echo "  Pod:       ${POD_NAME}"
+  echo "  Endpoint:  HTTP ${HTTP_CODE}"
+  echo ""
+} >&2
