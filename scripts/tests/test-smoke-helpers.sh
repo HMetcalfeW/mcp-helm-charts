@@ -130,6 +130,7 @@ run_helper_snippet() {
   shift
   local rc=0
   OUTPUT="$(
+    # shellcheck disable=SC2016 # $1/$2 expand in the child bash, not here
     env PATH="${STUB_DIR}:${PATH}" STUB_LOG_DIR="$CASE_DIR" "$@" \
       bash -c 'set -euo pipefail; source "$1"; eval "$2"' _ "$HELPERS_PATH" "$snippet" \
       2>"${CASE_DIR}/stderr.txt"
