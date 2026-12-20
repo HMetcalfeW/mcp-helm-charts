@@ -55,7 +55,9 @@ helm_install "$RELEASE" "charts/${CHART}" "$NAMESPACE" 120 \
   --set "config.confluenceURL=${CONFLUENCE_URL:-${JIRA_URL}/wiki}"
 
 # ── Verify ─────────────────────────────────────────────────────────────────────
-POD_NAME=$(wait_for_ready_pod "app.kubernetes.io/instance=${RELEASE}" "$NAMESPACE")
+# errexit is off inside $(...), so check the status explicitly.
+POD_NAME=$(wait_for_ready_pod "app.kubernetes.io/instance=${RELEASE}" "$NAMESPACE") ||
+  fail "Pod for release ${RELEASE} did not become ready"
 info "Pod ${POD_NAME} is ready"
 
 # Called directly, not in $(...): it backgrounds the port-forward, which the

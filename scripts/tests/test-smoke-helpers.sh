@@ -16,6 +16,7 @@
 #
 # Optional, to run the same tests against another copy of the scripts:
 #   SMOKE_SCRIPT=/path/smoke-test-atlassian.sh HELPERS_PATH=/path/test-helpers.sh
+#   MAKEFILE_PATH=/path/Makefile
 #
 
 set -euo pipefail
@@ -23,6 +24,7 @@ set -euo pipefail
 TESTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SMOKE_SCRIPT="${SMOKE_SCRIPT:-${TESTS_DIR}/../smoke-test-atlassian.sh}"
 HELPERS_PATH="${HELPERS_PATH:-${TESTS_DIR}/../test-helpers.sh}"
+MAKEFILE_PATH="${MAKEFILE_PATH:-${TESTS_DIR}/../../Makefile}"
 STUB_DIR="${TESTS_DIR}/stubs"
 WATCHDOG_SECONDS=20
 
@@ -122,8 +124,10 @@ run_smoke() {
 }
 
 # Runs a snippet in its own bash with the helpers sourced and the stubs on PATH.
-# A separate bash -c, not a $(...) subshell, so errexit really applies to it: on
-# bash 5 errexit is ignored inside a substitution that sits in an && list.
+# A separate bash -c, not a $(...) subshell: bash switches errexit off inside every
+# command substitution (unless inherit_errexit), so a snippet in one proves little.
+# That same trap hides failures in POD_NAME=$(helper ...) in the real scripts, so
+# those paths are covered end to end by run_smoke, not by this helper.
 # Sets RC and OUTPUT (stdout only; stderr goes to the case's stderr.txt).
 run_helper_snippet() {
   local snippet="$1"
@@ -154,6 +158,16 @@ run_helper_snippet 'wait_for_ready_pod "app=x" ns 5' STUB_KUBECTL_WAIT_FAIL=1
 if [[ "$RC" -ne 0 ]]; then pass "wait_for_ready_pod exits nonzero (${RC})"; else bad "wait_for_ready_pod exited 0 after a failed wait"; fi
 assert_eq "" "$OUTPUT" "no pod name is printed on failure"
 
+new_case "load_env sources the file named by MCP_ENV_FILE"
+printf 'export MCP_TEST_MARKER=sourced\n' >"${CASE_DIR}/dummy.env"
+run_helper_snippet 'load_env; printenv MCP_TEST_MARKER || echo unset' MCP_ENV_FILE="${CASE_DIR}/dummy.env"
+assert_eq "sourced" "$OUTPUT" "marker exported by the env file is set"
+
+new_case "load_env ignores a missing MCP_ENV_FILE"
+run_helper_snippet 'load_env; printenv MCP_TEST_MARKER || echo unset' MCP_ENV_FILE="${CASE_DIR}/missing.env"
+assert_eq 0 "$RC" "load_env exits 0"
+assert_eq "unset" "$OUTPUT" "no variable is set"
+
 new_case "ensure_kind_cluster reuses an exactly matching cluster"
 run_helper_snippet 'ensure_kind_cluster' STUB_KIND_CLUSTERS=mcp-helm-test
 assert_eq 0 "$RC" "ensure_kind_cluster exits 0"
@@ -162,6 +176,25 @@ assert_not_contains "$(cat "${CASE_DIR}/kind.log")" "create cluster" "no cluster
 new_case "ensure_kind_cluster does not match a longer cluster name"
 run_helper_snippet 'ensure_kind_cluster' STUB_KIND_CLUSTERS=mcp-helm-test-2
 assert_eq 0 "$RC" "ensure_kind_cluster exits 0"
+assert_contains "$(cat "${CASE_DIR}/kind.log")" "create cluster --name mcp-helm-test" "cluster was created"
+
+# Runs the recipe `make kind-test` would run, with the stubs on PATH.
+run_make_kind_test() {
+  local recipe rc=0
+  recipe="$(make -n -f "$MAKEFILE_PATH" kind-test CHART=atlassian)"
+  (cd "$CASE_DIR" && env PATH="${STUB_DIR}:${PATH}" STUB_LOG_DIR="$CASE_DIR" "$@" sh -c "$recipe") \
+    >"${CASE_DIR}/output.txt" 2>&1 || rc=$?
+  RC=$rc
+}
+
+new_case "make kind-test reuses an exactly matching cluster"
+run_make_kind_test STUB_KIND_CLUSTERS=mcp-helm-test
+assert_eq 0 "$RC" "recipe exits 0"
+assert_not_contains "$(cat "${CASE_DIR}/kind.log")" "create cluster" "no cluster was created"
+
+new_case "make kind-test does not match a longer cluster name"
+run_make_kind_test STUB_KIND_CLUSTERS=mcp-helm-test-2
+assert_eq 0 "$RC" "recipe exits 0"
 assert_contains "$(cat "${CASE_DIR}/kind.log")" "create cluster --name mcp-helm-test" "cluster was created"
 
 new_case "smoke test passes, returns promptly and cleans up the port-forward"
@@ -205,6 +238,36 @@ assert_eq 0 "$RC" "smoke script exits 0"
 assert_contains "$OUTPUT" "treating as partial pass" "warns about the partial pass"
 assert_contains "$OUTPUT" "Endpoint:  HTTP 404" "reports the 404 status"
 assert_eq "gone" "$(port_forward_state)" "port-forward process is gone after the script exits"
+
+new_case "failed kubectl wait fails the smoke test, never port-forwards and cleans up"
+run_smoke STUB_CURL_MODE=ok STUB_KUBECTL_WAIT_FAIL=1
+if [[ "$RC" -ne 0 && "$RC" -ne 124 ]]; then pass "smoke script exits nonzero (${RC}), not the watchdog's 124"; else bad "smoke script exit was ${RC}, want a plain failure"; fi
+assert_not_contains "$OUTPUT" "Smoke test PASSED" "does not report PASSED"
+assert_contains "$OUTPUT" "not ready" "says the pod was not ready"
+assert_eq "never-started" "$(port_forward_state)" "port-forward was never started"
+assert_contains "$(cat "${CASE_DIR}/helm.log")" "uninstall smoke-atlassian" "release cleanup still ran"
+
+new_case "readiness loop retries until the tunnel answers"
+run_smoke STUB_CURL_MODE=flaky STUB_CURL_FAIL_FIRST=2
+assert_eq 0 "$RC" "smoke script exits 0 after two refused attempts"
+assert_contains "$OUTPUT" "Endpoint:  HTTP 200" "reports HTTP 200"
+assert_eq 4 "$(cat "${CASE_DIR}/curl.count")" "curl was called 2 failed + 1 ready + 1 final times"
+assert_eq "gone" "$(port_forward_state)" "port-forward process is gone after the script exits"
+
+new_case "readiness gives up when the tunnel never answers within the attempts"
+run_smoke STUB_CURL_MODE=flaky STUB_CURL_FAIL_FIRST=3
+if [[ "$RC" -ne 0 && "$RC" -ne 124 ]]; then pass "smoke script exits nonzero (${RC})"; else bad "smoke script exit was ${RC}, want a plain failure"; fi
+assert_contains "$OUTPUT" "Could not connect to server" "reports the connection failure"
+assert_eq "gone" "$(port_forward_state)" "port-forward process is gone after the failure"
+
+for code in 204 307; do
+  new_case "HTTP ${code} passes cleanly"
+  run_smoke STUB_CURL_MODE=status STUB_CURL_STATUS="$code"
+  assert_eq 0 "$RC" "smoke script exits 0"
+  assert_contains "$OUTPUT" "Endpoint:  HTTP ${code}" "reports HTTP ${code}"
+  assert_not_contains "$OUTPUT" "partial pass" "is not a partial pass"
+  assert_eq "gone" "$(port_forward_state)" "port-forward process is gone after the script exits"
+done
 
 # ── Result ─────────────────────────────────────────────────────────────────────
 echo ""
