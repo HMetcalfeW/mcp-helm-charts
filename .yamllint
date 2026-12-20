@@ -1,9 +1,19 @@
 extends: default
 
+# Helm templates are Go templates, not YAML.
+ignore: |
+  charts/*/templates/
+
 rules:
   document-start: disable
+  # GitHub Actions uses `on:` as a key, which YAML 1.1 reads as a boolean.
+  truthy:
+    check-keys: false
   line-length:
     max: 160
     # Issue form descriptions are single long lines that GitHub renders as prose.
+    # Workflow files are ignored because they hold long shell one-liners, one of
+    # which already exceeds the limit, and workflows are owned elsewhere.
     ignore: |
       .github/ISSUE_TEMPLATE/
+      .github/workflows/
