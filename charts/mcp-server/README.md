@@ -15,14 +15,33 @@ The chart creates no NetworkPolicy and no Ingress. Restrict who can reach the Se
 
 ## Install
 
+Supergateway mode needs two settings that the chart's defaults do not have. Save them as `supergateway-values.yaml`. The supergateway examples below use them.
+
+```yaml
+# supergateway-values.yaml
+env:
+  HOME: /tmp
+server:
+  extraArgs:
+    - --stateful
+    - --sessionTimeout
+    - "300000"
+```
+
 ```bash
 helm repo add mcp-helm-charts https://hmetcalfew.github.io/mcp-helm-charts
 helm repo update
 helm install fetch mcp-helm-charts/mcp-server \
+  -f supergateway-values.yaml \
   --set command="uvx mcp-server-fetch"
 ```
 
-**This quick install is untested, and tool calls may fail.** The default image sets no `USER` or `HOME`, and the chart runs it as UID 10001 with a read-only root filesystem, so `uvx` probably cannot write its cache. A Ready pod does not prove the server works. The likely workaround, also untested, is to add `--set env.HOME=/tmp`. The same applies to the other `uvx` examples below.
+The chart's defaults set neither one. Without them, requests fail while `/health` still returns 200 and the pod stays Ready:
+
+- **`HOME: /tmp`.** Without it, `uvx` cannot create its cache in `/.cache/uv`, because the root filesystem is read-only. Every MCP request gets an empty HTTP 200, and the pod log shows "Read-only file system".
+- **Session mode.** `--stateful` keeps one server process for each client session. Without it, supergateway 3.4.1 starts a new server process for each `streamableHttp` request and does not stop it. In the test, after about seven requests the container hit its memory limit, processes were killed, and later requests got an empty 200. `--sessionTimeout` stops an idle session after that many milliseconds; `300000` is five minutes. Without it, a session stays until its client closes it.
+
+These results come from a container test of `uvx mcp-server-fetch` on the default image, as UID 10001, with a read-only root filesystem and a 512Mi memory limit. `npx`, the `sse` transport, other servers and a real cluster were not tested.
 
 The MCP endpoint inside the cluster is `http://fetch-mcp-server.<namespace>.svc.cluster.local:8000/mcp`. To try it from your machine:
 
@@ -37,9 +56,14 @@ kubectl port-forward svc/fetch-mcp-server 8000:8000
 ```yaml
 # fetch-values.yaml
 command: "uvx mcp-server-fetch"
+env:
+  HOME: /tmp
 server:
   transport: streamableHttp
   extraArgs:
+    - --stateful
+    - --sessionTimeout
+    - "300000"
     - --logLevel
     - info
 ```
@@ -47,6 +71,8 @@ server:
 ```bash
 helm install fetch mcp-helm-charts/mcp-server -f fetch-values.yaml
 ```
+
+A `server.extraArgs` list replaces any earlier one, so keep the session flags in every list you write.
 
 | `server.transport` | Endpoint path |
 |--------------------|---------------|
@@ -59,7 +85,9 @@ Things to know:
 
 - `uvx` and `npx` download the package when they run it, so the pod needs network access to the package registry. A package name without a version gets the newest release.
 - A Ready pod does not prove the server works. `/health` answers without talking to your command, and with `streamableHttp` the command starts only when a request arrives. Make a real tool call and read `kubectl logs`.
-- `/tmp` is the only writable path. If the logs show a write error elsewhere, such as in a package cache, point the tool at `/tmp` through `env`, for example `HOME: /tmp`.
+- `/tmp` is the only writable path, which is why `HOME` points there. If the logs still show a write error elsewhere, point that tool at `/tmp` through `env`.
+- Each open session runs its own copy of the server. With `mcp-server-fetch`, three open sessions used nearly all of the default 512Mi. Set `resources.limits.memory` for your server and for the number of sessions you expect to be open at once.
+- Keep `replicaCount` at `1` in session mode. A session exists only in the pod that opened it, and supergateway answers a session it does not know with HTTP 400. A pod restart ends every open session.
 
 `nativeCommand` and `nativeArgs` are ignored in this mode.
 
@@ -120,6 +148,7 @@ Then name the Secret:
 
 ```bash
 helm install fetch mcp-helm-charts/mcp-server \
+  -f supergateway-values.yaml \
   --set command="uvx mcp-server-fetch" \
   --set existingSecret=my-server-credentials \
   --set env.LOG_LEVEL=info
@@ -143,6 +172,7 @@ secrets:
 
 ```bash
 helm install fetch mcp-helm-charts/mcp-server \
+  -f supergateway-values.yaml \
   --set command="uvx mcp-server-fetch" \
   -f secret-values.yaml
 ```
@@ -176,6 +206,7 @@ All three probes request HTTP `GET /health` on the `http` port by default, in bo
 
   ```bash
   helm install fetch mcp-helm-charts/mcp-server \
+    -f supergateway-values.yaml \
     --set command="uvx mcp-server-fetch" \
     -f healthz-values.yaml
   ```
@@ -184,6 +215,7 @@ All three probes request HTTP `GET /health` on the `http` port by default, in bo
 
   ```bash
   helm install fetch mcp-helm-charts/mcp-server \
+    -f supergateway-values.yaml \
     --set command="uvx mcp-server-fetch" \
     --set startupProbe.tcpSocket.port=http \
     --set livenessProbe.tcpSocket.port=http \
@@ -223,7 +255,7 @@ Give every entry a unique name other than `http`, and ports that are not already
 
 ## Security
 
-- **In supergateway mode, MCP traffic reaches the pod logs.** At its default `info` log level, supergateway 3.4.1 logs the `command` string, every request in full, and responses (in full with `streamableHttp`; `sse` prints nested content as `[Object]`). Treat `kubectl logs` output as sensitive. Never put a credential in `command` or `server.extraArgs`: both are also in the pod spec. Use `existingSecret` or `secrets` instead. Adding `--logLevel` and `none` to `server.extraArgs` stops this logging, but hides errors too.
+- **In supergateway mode, MCP traffic reaches the pod logs.** At its default `info` log level, supergateway 3.4.1 logs the `command` string, every request in full, and responses (in full with `streamableHttp`; `sse` prints nested content as `[Object]`). Treat `kubectl logs` output as sensitive. Never put a credential in `command` or `server.extraArgs`: both are also in the pod spec. Use `existingSecret` or `secrets` instead. Adding `--logLevel` and `none` to your `server.extraArgs` list stops this logging, but hides errors too.
 - The container runs as UID and GID 10001, as non-root, with a read-only root filesystem, no capabilities, no privilege escalation and the `RuntimeDefault` seccomp profile.
 - `/tmp` is an `emptyDir`. In supergateway mode it is held in memory with a 512Mi limit, and what it holds counts against the container's memory limit, which is also 512Mi by default. In native mode it is on disk with a 128Mi limit. Neither is configurable.
 - The chart creates a ServiceAccount with no permissions of its own, but the pod still mounts its API token. The chart has no setting for this. To turn it off, create a ServiceAccount with `automountServiceAccountToken: false`, then set `serviceAccount.create=false` and `serviceAccount.name` to its name.
