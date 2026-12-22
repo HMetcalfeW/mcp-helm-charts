@@ -42,8 +42,9 @@ make kind-teardown                   # deletes that kind cluster
   secrets across the tree) and `ct install` on kind. For any change under `charts/`, also
   run `make ct-lint`; it needs `ct` and a fetched `origin/main` to compare against. Say
   which of these you could not run.
-- `ci-ok` is the check to require on `main`. It runs on every PR and passes only when every
-  other job in `lint-test.yaml` succeeded; add a new job to its `needs`.
+- `ci-ok` is the required check on `main`, and a branch must be up to date with `main` to
+  merge. The check runs on every PR and passes only when every other job in `lint-test.yaml`
+  succeeded; add a new job to its `needs`.
 - If `README.md` or `CONTRIBUTING.md` disagree with this file about a command, this file
   reflects the current tree.
 
@@ -134,6 +135,8 @@ and tell the maintainer.
   `gh pr edit <n> --base main` and merge `origin/main` into the child branch (merge, not
   rebase), so its diff shrinks to its own files.
 - Never push to `main`, force-push, tag, merge a PR or approve one.
+- Never enable or start the Release Charts workflow, and never approve its `release`
+  deployment; the maintainer does that.
 - Use conventional commits with a scope, such as `fix(mcp-server): ...`, with a first line
   under 72 characters.
 - No `Co-Authored-By` trailers and no "Generated with" lines.
