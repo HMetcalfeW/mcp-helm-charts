@@ -761,23 +761,35 @@ tests:
           path: spec.template.spec.containers[0].readinessProbe.httpGet.path
           value: /health
 
-  - it: should change an httpGet path and keep the port
+  - it: should change each probe's httpGet path and keep the port
     template: deployment.yaml
     set:
-      readinessProbe.httpGet.path: /ready
+      startupProbe.httpGet.path: /startupz
+      livenessProbe.httpGet.path: /livez
+      readinessProbe.httpGet.path: /readyz
     asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.httpGet
+          value:
+            path: /startupz
+            port: http
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
+          value:
+            path: /livez
+            port: http
       - equal:
           path: spec.template.spec.containers[0].readinessProbe.httpGet
           value:
-            path: /ready
+            path: /readyz
             port: http
 
   - it: should replace httpGet with a tcpSocket override and keep the timing
     template: deployment.yaml
     set:
-      startupProbe.tcpSocket.port: http
-      livenessProbe.tcpSocket.port: http
-      readinessProbe.tcpSocket.port: http
+      startupProbe.tcpSocket.port: 8101
+      livenessProbe.tcpSocket.port: 8102
+      readinessProbe.tcpSocket.port: 8103
     asserts:
       - equal:
           path: spec.template.spec.containers[0].startupProbe
@@ -785,7 +797,7 @@ tests:
             failureThreshold: 30
             periodSeconds: 2
             tcpSocket:
-              port: http
+              port: 8101
       - equal:
           path: spec.template.spec.containers[0].livenessProbe
           value:
@@ -793,7 +805,7 @@ tests:
             timeoutSeconds: 2
             failureThreshold: 3
             tcpSocket:
-              port: http
+              port: 8102
       - equal:
           path: spec.template.spec.containers[0].readinessProbe
           value:
@@ -801,94 +813,106 @@ tests:
             timeoutSeconds: 3
             failureThreshold: 2
             tcpSocket:
-              port: http
+              port: 8103
 
   - it: should replace httpGet with an exec override
     template: deployment.yaml
     set:
       startupProbe.exec.command:
-        - "true"
+        - "startup-check"
       livenessProbe.exec.command:
-        - "true"
+        - "liveness-check"
       readinessProbe.exec.command:
-        - "true"
+        - "readiness-check"
     asserts:
       - equal:
-          path: spec.template.spec.containers[0].startupProbe.exec.command
+          path: spec.template.spec.containers[0].startupProbe.exec
           value:
-            - "true"
+            command:
+              - "startup-check"
       - notExists:
           path: spec.template.spec.containers[0].startupProbe.httpGet
       - equal:
-          path: spec.template.spec.containers[0].livenessProbe.exec.command
+          path: spec.template.spec.containers[0].livenessProbe.exec
           value:
-            - "true"
+            command:
+              - "liveness-check"
       - notExists:
           path: spec.template.spec.containers[0].livenessProbe.httpGet
       - equal:
-          path: spec.template.spec.containers[0].readinessProbe.exec.command
+          path: spec.template.spec.containers[0].readinessProbe.exec
           value:
-            - "true"
+            command:
+              - "readiness-check"
       - notExists:
           path: spec.template.spec.containers[0].readinessProbe.httpGet
 
   - it: should replace httpGet with a grpc override
     template: deployment.yaml
     set:
-      startupProbe.grpc.port: 8000
-      livenessProbe.grpc.port: 8000
-      readinessProbe.grpc.port: 8000
+      startupProbe.grpc.port: 8201
+      livenessProbe.grpc.port: 8202
+      readinessProbe.grpc.port: 8203
     asserts:
       - equal:
-          path: spec.template.spec.containers[0].startupProbe.grpc.port
-          value: 8000
+          path: spec.template.spec.containers[0].startupProbe.grpc
+          value:
+            port: 8201
       - notExists:
           path: spec.template.spec.containers[0].startupProbe.httpGet
       - equal:
-          path: spec.template.spec.containers[0].livenessProbe.grpc.port
-          value: 8000
+          path: spec.template.spec.containers[0].livenessProbe.grpc
+          value:
+            port: 8202
       - notExists:
           path: spec.template.spec.containers[0].livenessProbe.httpGet
       - equal:
-          path: spec.template.spec.containers[0].readinessProbe.grpc.port
-          value: 8000
+          path: spec.template.spec.containers[0].readinessProbe.grpc
+          value:
+            port: 8203
       - notExists:
           path: spec.template.spec.containers[0].readinessProbe.httpGet
 
   - it: should render only tcpSocket when tcpSocket, exec and grpc are all set
     template: deployment.yaml
     set:
-      startupProbe.tcpSocket.port: http
+      startupProbe.tcpSocket.port: 8101
       startupProbe.exec.command:
-        - "true"
-      startupProbe.grpc.port: 8000
-      livenessProbe.tcpSocket.port: http
+        - "startup-check"
+      startupProbe.grpc.port: 8201
+      livenessProbe.tcpSocket.port: 8102
       livenessProbe.exec.command:
-        - "true"
-      livenessProbe.grpc.port: 8000
-      readinessProbe.tcpSocket.port: http
+        - "liveness-check"
+      livenessProbe.grpc.port: 8202
+      readinessProbe.tcpSocket.port: 8103
       readinessProbe.exec.command:
-        - "true"
-      readinessProbe.grpc.port: 8000
+        - "readiness-check"
+      readinessProbe.grpc.port: 8203
     asserts:
-      - exists:
+      - equal:
           path: spec.template.spec.containers[0].startupProbe.tcpSocket
+          value:
+            port: 8101
       - notExists:
           path: spec.template.spec.containers[0].startupProbe.exec
       - notExists:
           path: spec.template.spec.containers[0].startupProbe.grpc
       - notExists:
           path: spec.template.spec.containers[0].startupProbe.httpGet
-      - exists:
+      - equal:
           path: spec.template.spec.containers[0].livenessProbe.tcpSocket
+          value:
+            port: 8102
       - notExists:
           path: spec.template.spec.containers[0].livenessProbe.exec
       - notExists:
           path: spec.template.spec.containers[0].livenessProbe.grpc
       - notExists:
           path: spec.template.spec.containers[0].livenessProbe.httpGet
-      - exists:
+      - equal:
           path: spec.template.spec.containers[0].readinessProbe.tcpSocket
+          value:
+            port: 8103
       - notExists:
           path: spec.template.spec.containers[0].readinessProbe.exec
       - notExists:
@@ -900,27 +924,305 @@ tests:
     template: deployment.yaml
     set:
       startupProbe.exec.command:
-        - "true"
-      startupProbe.grpc.port: 8000
+        - "startup-check"
+      startupProbe.grpc.port: 8201
       livenessProbe.exec.command:
-        - "true"
-      livenessProbe.grpc.port: 8000
+        - "liveness-check"
+      livenessProbe.grpc.port: 8202
       readinessProbe.exec.command:
-        - "true"
-      readinessProbe.grpc.port: 8000
+        - "readiness-check"
+      readinessProbe.grpc.port: 8203
     asserts:
-      - exists:
+      - equal:
           path: spec.template.spec.containers[0].startupProbe.exec
+          value:
+            command:
+              - "startup-check"
       - notExists:
           path: spec.template.spec.containers[0].startupProbe.grpc
-      - exists:
+      - equal:
           path: spec.template.spec.containers[0].livenessProbe.exec
+          value:
+            command:
+              - "liveness-check"
       - notExists:
           path: spec.template.spec.containers[0].livenessProbe.grpc
-      - exists:
+      - equal:
           path: spec.template.spec.containers[0].readinessProbe.exec
+          value:
+            command:
+              - "readiness-check"
       - notExists:
           path: spec.template.spec.containers[0].readinessProbe.grpc
+
+  # One probe at a time. The cases above set all three, so they cannot see a
+  # probe whose condition reads another probe's handler.
+  - it: should change the httpGet path on the startup probe alone
+    template: deployment.yaml
+    set:
+      startupProbe.httpGet.path: /startupz
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.httpGet
+          value:
+            path: /startupz
+            port: http
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
+          value:
+            path: /health
+            port: http
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+          value:
+            path: /health
+            port: http
+
+  - it: should change the httpGet path on the liveness probe alone
+    template: deployment.yaml
+    set:
+      livenessProbe.httpGet.path: /livez
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
+          value:
+            path: /livez
+            port: http
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.httpGet
+          value:
+            path: /health
+            port: http
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+          value:
+            path: /health
+            port: http
+
+  - it: should change the httpGet path on the readiness probe alone
+    template: deployment.yaml
+    set:
+      readinessProbe.httpGet.path: /readyz
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+          value:
+            path: /readyz
+            port: http
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.httpGet
+          value:
+            path: /health
+            port: http
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
+          value:
+            path: /health
+            port: http
+
+  - it: should override tcpSocket on the startup probe alone
+    template: deployment.yaml
+    set:
+      startupProbe.tcpSocket.port: 8101
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.tcpSocket
+          value:
+            port: 8101
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe.httpGet
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
+          value:
+            path: /health
+            port: http
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+          value:
+            path: /health
+            port: http
+
+  - it: should override tcpSocket on the liveness probe alone
+    template: deployment.yaml
+    set:
+      livenessProbe.tcpSocket.port: 8102
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.tcpSocket
+          value:
+            port: 8102
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.httpGet
+          value:
+            path: /health
+            port: http
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+          value:
+            path: /health
+            port: http
+
+  - it: should override tcpSocket on the readiness probe alone
+    template: deployment.yaml
+    set:
+      readinessProbe.tcpSocket.port: 8103
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.tcpSocket
+          value:
+            port: 8103
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.httpGet
+          value:
+            path: /health
+            port: http
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
+          value:
+            path: /health
+            port: http
+
+  - it: should override exec on the startup probe alone
+    template: deployment.yaml
+    set:
+      startupProbe.exec.command:
+        - "startup-check"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.exec
+          value:
+            command:
+              - "startup-check"
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe.httpGet
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
+          value:
+            path: /health
+            port: http
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+          value:
+            path: /health
+            port: http
+
+  - it: should override exec on the liveness probe alone
+    template: deployment.yaml
+    set:
+      livenessProbe.exec.command:
+        - "liveness-check"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.exec
+          value:
+            command:
+              - "liveness-check"
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.httpGet
+          value:
+            path: /health
+            port: http
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+          value:
+            path: /health
+            port: http
+
+  - it: should override exec on the readiness probe alone
+    template: deployment.yaml
+    set:
+      readinessProbe.exec.command:
+        - "readiness-check"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.exec
+          value:
+            command:
+              - "readiness-check"
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.httpGet
+          value:
+            path: /health
+            port: http
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
+          value:
+            path: /health
+            port: http
+
+  - it: should override grpc on the startup probe alone
+    template: deployment.yaml
+    set:
+      startupProbe.grpc.port: 8201
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.grpc
+          value:
+            port: 8201
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe.httpGet
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
+          value:
+            path: /health
+            port: http
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+          value:
+            path: /health
+            port: http
+
+  - it: should override grpc on the liveness probe alone
+    template: deployment.yaml
+    set:
+      livenessProbe.grpc.port: 8202
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.grpc
+          value:
+            port: 8202
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.httpGet
+          value:
+            path: /health
+            port: http
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+          value:
+            path: /health
+            port: http
+
+  - it: should override grpc on the readiness probe alone
+    template: deployment.yaml
+    set:
+      readinessProbe.grpc.port: 8203
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.grpc
+          value:
+            port: 8203
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.httpGet
+          value:
+            path: /health
+            port: http
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
+          value:
+            path: /health
+            port: http
 
   - it: S6 should fail when the startup probe is set to null
     template: deployment.yaml
@@ -1254,6 +1556,14 @@ tests:
       - failedTemplate:
           errorPattern: "(- |at '/)mode\\b"
 
+  - it: should reject mode stdio
+    template: deployment.yaml
+    set:
+      mode: stdio
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)mode\\b"
+
   - it: should reject a non-string command
     template: deployment.yaml
     set:
@@ -1328,6 +1638,14 @@ tests:
       - failedTemplate:
           errorPattern: "(- |at '/)image[./]pullPolicy\\b"
 
+  - it: should reject image.pullPolicy in the wrong case
+    template: deployment.yaml
+    set:
+      image.pullPolicy: ifNotPresent
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)image[./]pullPolicy\\b"
+
   - it: should reject a server that is not an object
     template: deployment.yaml
     set:
@@ -1340,6 +1658,14 @@ tests:
     template: deployment.yaml
     set:
       server.transport: stdio
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)server[./]transport\\b"
+
+  - it: should reject server.transport ws
+    template: deployment.yaml
+    set:
+      server.transport: ws
     asserts:
       - failedTemplate:
           errorPattern: "(- |at '/)server[./]transport\\b"
