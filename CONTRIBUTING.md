@@ -72,7 +72,7 @@ Every chart must have:
 Run locally:
 
 ```bash
-make ci                            # Lint + helm-unittest + skill and preset checks (the gate)
+make ci                            # Lint + helm-unittest + helm test script tests + skill and preset checks (the gate); needs node
 make lint                          # Helm lint + shellcheck
 make test CHART=<chart-name>       # Unit tests
 make kind-test CHART=<chart-name>  # Install into kind
@@ -124,6 +124,7 @@ Skill files under `.agents/skills/` must use LF line endings, because the Ruby v
 - [Helm](https://helm.sh/docs/intro/install/) v3.17+
 - [helm-unittest](https://github.com/helm-unittest/helm-unittest) plugin
 - [shellcheck](https://www.shellcheck.net/)
+- [Node.js](https://nodejs.org/) 18 or newer, for `make test-mcp-check`, which `make ci` runs
 - [Ruby](https://www.ruby-lang.org/) (ships with macOS; `apt install ruby` on Debian and Ubuntu), for `make check-skills` and `make check-presets`
 - [kind](https://kind.sigs.k8s.io/) (for install tests)
 - [chart-testing (ct)](https://github.com/helm/chart-testing) (optional, used in CI)

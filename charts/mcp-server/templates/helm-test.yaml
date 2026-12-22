@@ -1,0 +1,65 @@
+{{- /* Not under templates/tests/: .helmignore's tests/ would leave it out of the package. */}}
+{{- $test := .Values.helmTest | default dict }}
+{{- if and $test.enabled (not (include "mcp-server.sse" .)) }}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "mcp-server.fullname" . }}-test
+  labels:
+    helm.sh/chart: {{ include "mcp-server.chart" . }}
+    app.kubernetes.io/name: {{ include "mcp-server.name" . | trunc 58 | trimSuffix "-" }}-test
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  {{- with .Values.imagePullSecrets }}
+  imagePullSecrets:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: mcp-check
+      image: "{{ $test.image.repository }}:{{ $test.image.tag }}"
+      imagePullPolicy: {{ .Values.image.pullPolicy }}
+      command:
+        - node
+        - -e
+        - {{ .Files.Get "files/mcp-check.js" | toJson }}
+      env:
+        - name: MCP_URL
+          value: "http://{{ include "mcp-server.fullname" . }}:{{ .Values.service.port }}{{ include "mcp-server.path" . }}"
+        - name: MCP_EXPECT
+          value: {{ $test.expect | default "tools" | quote }}
+      resources:
+        requests:
+          cpu: 10m
+          memory: 64Mi
+        limits:
+          memory: 128Mi
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop:
+            - ALL
+        seccompProfile:
+          type: RuntimeDefault
+  {{- with .Values.nodeSelector }}
+  nodeSelector:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with .Values.tolerations }}
+  tolerations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}

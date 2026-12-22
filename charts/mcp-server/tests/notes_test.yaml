@@ -7,60 +7,100 @@ release:
 set:
   command: "uvx test-server"
 tests:
-  - it: should describe the supergateway command, transport and port
+  - it: should print the mode, command, endpoint, port-forward and helm test
     asserts:
       - matchRegexRaw:
-          pattern: "test-release is running \\(supergateway\\): uvx test-server"
+          pattern: "test-release is installed \\(supergateway mode: uvx test-server\\)\\."
       - matchRegexRaw:
-          pattern: "Transport: streamableHttp on port 8000"
+          pattern: "    http://test-release-mcp-server\\.test-ns\\.svc\\.cluster\\.local:8000/mcp\\n"
+      - matchRegexRaw:
+          pattern: "kubectl port-forward svc/test-release-mcp-server 8000:8000 -n test-ns"
+      - matchRegexRaw:
+          pattern: "connect to http://localhost:8000/mcp"
+      - matchRegexRaw:
+          pattern: "helm test test-release -n test-ns"
+      - notMatchRegexRaw:
+          pattern: "is running"
+      - notMatchRegexRaw:
+          pattern: "replicaCount"
 
-  - it: should print the Service address and the port-forward command
+  - it: should use service.port and server.path in every address
     set:
       service.port: 80
       server.port: 9000
+      server.path: /tools/mcp
     asserts:
       - matchRegexRaw:
-          pattern: "Transport: streamableHttp on port 9000"
+          pattern: "svc\\.cluster\\.local:80/tools/mcp"
       - matchRegexRaw:
-          pattern: "kubectl get svc test-release-mcp-server -n test-ns"
+          pattern: "port-forward svc/test-release-mcp-server 80:80 -n test-ns"
       - matchRegexRaw:
-          pattern: "test-release-mcp-server\\.test-ns\\.svc\\.cluster\\.local:80/mcp"
-      - matchRegexRaw:
-          pattern: "kubectl port-forward svc/test-release-mcp-server 80:80 -n test-ns"
+          pattern: "localhost:80/tools/mcp"
+      - notMatchRegexRaw:
+          pattern: "9000"
 
-  - it: should describe native mode without supergateway details
+  - it: should describe native mode without a command line
     set:
       mode: native
-      nativeCommand:
-        - my-server
-      server.port: 9000
+      nativeCommand: [my-server]
+      server.path: /
     asserts:
       - matchRegexRaw:
-          pattern: "test-release is running \\(native\\) on port 9000"
+          pattern: "test-release is installed \\(native mode\\)\\."
+      - matchRegexRaw:
+          pattern: "svc\\.cluster\\.local:8000/\\n"
       - notMatchRegexRaw:
-          pattern: "Transport:"
+          pattern: "uvx test-server|is running"
 
-  - it: S5 should print /mcp even for the sse transport
+  - it: should print /sse, no helm test and the replica limit for the sse transport
     set:
       server.transport: sse
     asserts:
       - matchRegexRaw:
-          pattern: "Transport: sse on port 8000"
+          pattern: "svc\\.cluster\\.local:8000/sse"
       - matchRegexRaw:
-          pattern: "svc\\.cluster\\.local:8000/mcp"
+          pattern: "keep replicaCount at 1"
       - notMatchRegexRaw:
-          pattern: "/sse"
+          pattern: "helm test|/mcp|is running"
 
-  # `helm install` fails in deployment.yaml before this text can be shown; it
-  # renders here because only NOTES.txt is loaded.
-  - it: S5 should still carry the missing-command warning that helm never shows
+  - it: should offer helm test to a native server whose path is /sse
     set:
-      command: ""
+      mode: native
+      nativeCommand: [my-server]
+      server.path: /sse
     asserts:
       - matchRegexRaw:
-          pattern: "WARNING: No command specified"
+          pattern: "helm test test-release -n test-ns"
 
-  - it: should list each extra port with its service port
+  - it: should offer helm test to a streamableHttp server whose path is /sse
+    set:
+      server.path: /sse
+    asserts:
+      - matchRegexRaw:
+          pattern: "helm test test-release -n test-ns"
+
+  - it: should print the replica limit for stateful sessions
+    set:
+      server.stateful: true
+    asserts:
+      - matchRegexRaw:
+          pattern: "keep replicaCount at 1"
+
+  - it: should not offer helm test when it is disabled
+    set:
+      helmTest.enabled: false
+    asserts:
+      - notMatchRegexRaw:
+          pattern: "helm test"
+
+  - it: should not offer helm test without the helmTest values
+    set:
+      helmTest: null
+    asserts:
+      - notMatchRegexRaw:
+          pattern: "helm test"
+
+  - it: should list each extra port with its service port and no path
     set:
       extraPorts:
         - name: second
@@ -70,11 +110,11 @@ tests:
           servicePort: 9002
     asserts:
       - matchRegexRaw:
-          pattern: "svc\\.cluster\\.local:8001/mcp  \\(second\\)"
+          pattern: "svc\\.cluster\\.local:8001  \\(second: the path is the server's own\\)"
       - matchRegexRaw:
-          pattern: "svc\\.cluster\\.local:9002/mcp  \\(third\\)"
+          pattern: "svc\\.cluster\\.local:9002  \\(third: the path is the server's own\\)"
 
   - it: should list no extra endpoints by default
     asserts:
       - notMatchRegexRaw:
-          pattern: "/mcp  \\("
+          pattern: "the path is the server's own"

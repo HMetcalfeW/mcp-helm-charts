@@ -75,6 +75,10 @@ spec:
             - "--healthCheck"
             - "server"
             {{- end }}
+            {{- if and (eq .Values.server.transport "streamableHttp") .Values.server.path (not (include "mcp-server.extraArg" (dict "args" .Values.server.extraArgs "flag" "streamable(H|-h)ttp(P|-p)ath"))) }}
+            - "--streamableHttpPath"
+            - {{ .Values.server.path | quote }}
+            {{- end }}
             {{- if and .Values.server.stateful (eq .Values.server.transport "streamableHttp") }}
             {{- if not (include "mcp-server.extraArg" (dict "args" .Values.server.extraArgs "flag" "stateful")) }}
             - "--stateful"

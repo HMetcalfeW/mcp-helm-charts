@@ -15,9 +15,10 @@ chart version, GitHub Pages serves it, and Artifact Hub lists it. Releases are o
 ## 2. Commands
 
 ```bash
-make ci                              # local gate: lint + helm-unittest + skill and preset checks. Run before saying done.
+make ci                              # local gate: lint + helm-unittest + script tests + skill and preset checks. Run before saying done.
 make lint                            # helm lint + shellcheck
 make test CHART=<chart>              # helm-unittest for one chart (omit CHART for all)
+make test-mcp-check                  # run the mcp-server helm test script against a mock server (needs node)
 make check-skills                    # test the skill checker, then check the skills and agent instructions (needs ruby)
 make check-presets                   # test the preset checker, then lint, render and check every chart preset (needs ruby)
 make template CHART=mcp-server       # render a chart, with its ci/install-values.yaml if present
@@ -54,6 +55,7 @@ This is the target layout for a chart. `mcp-server` matches it.
 charts/<chart>/
   Chart.yaml  values.yaml  values.schema.json  README.md  .helmignore
   templates/    chart templates and NOTES.txt
+  files/        scripts that templates embed, if any
   tests/        helm-unittest suites, one per template
   ci/           install-values.yaml for ct lint and ct install
 scripts/        repository check scripts
@@ -85,6 +87,8 @@ scripts/tests/  regression tests for the scripts
   `mcp-server` has three more: `deployment_defaults_test.yaml`, for the empty `command` default
   that `deployment_test.yaml` overrides suite-wide, `extra_ports_test.yaml`, for `extraPorts`
   across the Deployment and Service, and `values_schema_test.yaml`, for the closed schema.
+  `helm-test_test.yaml` covers the `helm test` pod, and `make test-mcp-check` runs the script it
+  embeds, `files/mcp-check.js`.
 - For new and changed tests, negative cases use `failedTemplate`: one for each `required`
   or `fail` path and one for each schema rejection. `mcp-server`'s suites use it.
 - `mcp-server` has two modes, supergateway and native. They are separate output paths; test both.

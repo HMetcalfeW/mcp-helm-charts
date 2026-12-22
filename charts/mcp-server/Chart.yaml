@@ -2,7 +2,7 @@ apiVersion: v2
 name: mcp-server
 description: Generic Helm chart for deploying MCP servers on Kubernetes — supergateway (stdio wrapper) or native (server speaks HTTP directly)
 type: application
-version: 0.4.0
+version: 0.4.1
 appVersion: "4.5.0"
 home: https://github.com/HMetcalfeW/mcp-helm-charts
 sources:
@@ -32,25 +32,9 @@ annotations:
     - name: supergateway
       image: supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
   artifacthub.io/changes: |
-    - kind: changed
-      description: Default image is supergateway 4.5.0-uvx, pinned by digest. A stateless request's server process now ends with the response, and a client disconnect no longer stops the gateway
     - kind: added
-      description: server.stateful and server.sessionTimeout turn on sessions; stateless stays the default
+      description: helm test sends initialize and tools/list and fails unless the server lists a tool. helmTest.expect unauthorized checks for a 401 instead
     - kind: added
-      description: server.healthCheck (default server) makes readiness start the MCP server and wait up to 10s for its answer. Set gateway for a slower server
-    - kind: changed
-      description: Startup and liveness probes are TCP; readiness runs every 30s with a 15s timeout
-    - kind: changed
-      description: An httpGet, exec or grpc handler set on the startup or liveness probe is now ignored unless that probe's tcpSocket is set to null
+      description: server.path is the MCP endpoint path, passed to supergateway and used by the notes and the test
     - kind: fixed
-      description: The default install now works on the read-only root. HOME is /tmp unless env or secrets set it
-    - kind: changed
-      description: Memory request is 512Mi and limit 2Gi
-    - kind: changed
-      description: The service account token is no longer mounted (serviceAccount.automount) and service links are off (enableServiceLinks)
-    - kind: changed
-      description: replicaCount above 1 now fails with server.stateful or the sse transport
-    - kind: changed
-      description: appVersion is the supergateway version, 4.5.0
-    - kind: changed
-      description: Unknown or misspelled values now fail the install or upgrade
+      description: Install notes print the real endpoint URL and no longer say the server is running

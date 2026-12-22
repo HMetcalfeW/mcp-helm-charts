@@ -34,6 +34,11 @@ server:
   # Transport protocol (supergateway mode only): streamableHttp or sse
   transport: streamableHttp
   port: 8000
+  # Where MCP clients connect. In supergateway mode with streamableHttp it is
+  # passed as --streamableHttpPath; with sse the path is /sse. In native mode
+  # set it to the path your server serves: it only tells the install notes and
+  # helm test where to go.
+  path: /mcp
   # Health endpoint path, passed to supergateway as --healthEndpoint. The
   # probes do not follow it: change readinessProbe.httpGet.path with it.
   healthEndpoint: /health
@@ -132,6 +137,20 @@ readinessProbe:
   periodSeconds: 30
   timeoutSeconds: 15
   failureThreshold: 2
+
+# ── Helm Test ─────────────────────────────────────────────────────────────────
+# `helm test <release>` starts a pod that sends MCP requests to the Service.
+# There is no test for the sse transport.
+helmTest:
+  enabled: true
+  # "tools": initialize, then tools/list must return at least one tool.
+  # "unauthorized": a request without a token must be answered 401. Use it for
+  # a server that requires one, such as with SUPERGATEWAY_API_KEY.
+  expect: tools
+  # Needs node. Defaults to the supergateway image, in both modes.
+  image:
+    repository: supercorp/supergateway
+    tag: "4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9"
 
 # ── Service Account ────────────────────────────────────────────────────────────
 serviceAccount:

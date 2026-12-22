@@ -62,6 +62,11 @@ check-presets: ## Test the preset checker, then lint, render and check every cha
 	bash scripts/tests/test-check-presets.sh
 	bash scripts/check-presets.sh
 
+# ── Helm Test Script ─────────────────────────────────────────────────────────
+.PHONY: test-mcp-check
+test-mcp-check: ## Test the mcp-server helm test script against a mock server (needs node)
+	bash scripts/tests/test-mcp-server-helm-test.sh
+
 # ── Kind Test ────────────────────────────────────────────────────────────────
 .PHONY: kind-test
 kind-test: ## Install chart into kind cluster (make kind-test CHART=mcp-server)
@@ -85,7 +90,7 @@ kind-teardown: ## Delete kind test cluster
 
 # ── CI ───────────────────────────────────────────────────────────────────────
 .PHONY: ci
-ci: lint test check-skills check-presets ## Run lint + unit + skill + preset checks (CI shortcut)
+ci: lint test test-mcp-check check-skills check-presets ## Run lint + unit + script + skill + preset checks (CI shortcut)
 
 # ── Help ─────────────────────────────────────────────────────────────────────
 .PHONY: help

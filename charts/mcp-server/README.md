@@ -15,13 +15,30 @@ helm repo update
 helm install fetch mcp-helm-charts/mcp-server --set command="uvx mcp-server-fetch"
 ```
 
-This page describes chart 0.4.0. `helm search repo mcp-server` shows which version the repository serves. If it is older, clone this repository and install `./charts/mcp-server` instead.
+This page describes chart 0.4.1. `helm search repo mcp-server` shows which version the repository serves. If it is older, clone this repository and install `./charts/mcp-server` instead.
 
 Inside the cluster, clients connect to `http://fetch-mcp-server.<namespace>.svc.cluster.local:8000/mcp`. To try it from your machine, run the command below, make a real tool call, and read `kubectl logs deployment/fetch-mcp-server`.
 
 ```bash
 kubectl port-forward svc/fetch-mcp-server 8000:8000
 ```
+
+## Test an install
+
+```bash
+helm test fetch --logs
+```
+
+Add `-n <namespace>` if the release is not in your current one. Run it once the pod is Ready, or install with `--wait`: the test does not wait for the server.
+
+It starts a pod that sends MCP requests to the Service at `server.path`, and fails if the answer is not the expected one:
+
+- `helmTest.expect: tools` (default): `initialize`, then `tools/list`, which must list at least one tool. No tool is called.
+- `helmTest.expect: unauthorized`: a request without a token must be answered 401. Use it for a server that requires one, including supergateway with `SUPERGATEWAY_API_KEY`. It does not check the tools.
+
+There is no test for the `sse` transport. Set `helmTest.enabled: false` where a NetworkPolicy or a service mesh blocks traffic from another pod to the Service.
+
+The test pod runs the default supergateway image in both modes, with your `imagePullSecrets`, `nodeSelector` and `tolerations`. It stays after the run until the next `helm test`, and `helm uninstall` leaves it: delete it with `kubectl delete pod fetch-mcp-server-test`. With sessions, the test closes its session with `DELETE` before it exits, and supergateway then stops that session's server process. A server may refuse the `DELETE`, which does not change the result.
 
 ## No authentication
 
@@ -49,9 +66,9 @@ server:
 helm install fetch mcp-helm-charts/mcp-server -f fetch-values.yaml
 ```
 
-Where the chart has a value for a setting, use the value, not the flag. The chart allows for `--stateful` and `--sessionTimeout` in `server.extraArgs`, but it does not check other flags for duplicates.
+Where the chart has a value for a setting, use the value, not the flag. The chart allows for `--stateful`, `--sessionTimeout` and `--streamableHttpPath` in `server.extraArgs`, but it does not check other flags for duplicates. Set the path with `server.path`, not `--streamableHttpPath`: the notes and `helm test` only know `server.path`.
 
-`server.transport` is `streamableHttp` (path `/mcp`) or `sse` (path `/sse`). The notes printed after install show `/mcp` for both.
+`server.transport` is `streamableHttp` (path `server.path`, default `/mcp`) or `sse` (path `/sse`, whatever `server.path` says).
 
 - `uvx` and `npx` download the package when they run it, so the pod needs network access to the package registry. A package name without a version gets the newest release.
 - `/tmp` is the only writable path, so the chart sets `HOME=/tmp`. If your server writes somewhere else, point it at `/tmp` through `env`.
@@ -138,7 +155,7 @@ If a probe holds more than one handler, the first of `tcpSocket`, `exec`, `grpc`
 
 Set `mode: native`, your image and `nativeCommand`, which is required. `nativeCommand` becomes the container's `command` and `nativeArgs` its `args`. Set both `image.repository` and `image.tag`: the default tag belongs to the supergateway image.
 
-Make your server listen on `0.0.0.0` and on `server.port`; the chart does not tell it where to listen. If it has no HTTP `/health` path, check the port for readiness too:
+Make your server listen on `0.0.0.0` and on `server.port`; the chart does not tell it where to listen. Set `server.path` if it does not serve MCP at `/mcp`, so the notes and `helm test` use the right address. If it has no HTTP `/health` path, check the port for readiness too:
 
 ```yaml
 # native-values.yaml
@@ -214,11 +231,15 @@ A value the chart does not know, such as `comand` or `server.statefull`, fails t
 | `image.pullPolicy`, `imagePullSecrets` | How the image is pulled | `IfNotPresent`, `[]` |
 | `server.transport` | `streamableHttp` or `sse` | `streamableHttp` |
 | `server.port` | Port the container listens on | `8000` |
+| `server.path` | MCP endpoint path, starting with `/`; ignored with `sse` | `/mcp` |
 | `server.healthEndpoint` | Health path supergateway serves | `/health` |
 | `server.healthCheck` | `server` tests your server; `gateway` tests supergateway only | `server` |
 | `server.stateful` | One server process per client session | `false` |
 | `server.sessionTimeout` | Idle session lifetime in milliseconds, at least `1000` | `1800000` |
 | `server.extraArgs` | Extra supergateway flags | `[]` |
+| `helmTest.enabled` | Add the [`helm test`](#test-an-install) pod | `true` |
+| `helmTest.expect` | `tools` or `unauthorized` | `tools` |
+| `helmTest.image.repository`, `.tag` | Image for the test pod; needs `node` | `supercorp/supergateway`, `4.5.0-uvx` pinned by digest |
 | `replicaCount` | Number of pods | `1` |
 | `resources.requests` | CPU and memory requests | `50m`, `512Mi` |
 | `resources.limits.memory` | Memory limit | `2Gi` |
@@ -246,6 +267,7 @@ Before you upgrade, check these:
 - **Unknown values.** A misspelled or unknown value, which 0.3.x ignored, now fails the upgrade. Correct or remove each key the error names, including top-level keys you added for your own use, such as YAML anchors. `--reset-then-reuse-values` carries such a key over, so upgrade with your corrected values file instead.
 - **Image pin.** If you set `image.tag: 3.4.1-uvx`, remove it. The pod would start, but keep that process leak and ignore `server.healthCheck`.
 - **Old workarounds.** `env.HOME: /tmp` and `--stateful --sessionTimeout` in `server.extraArgs` still work and are not doubled. Remove them unless you want sessions.
+- **Path.** If `server.extraArgs` has `--streamableHttpPath`, move the path to `server.path`.
 - **Slow servers.** Readiness now starts your server and waits up to 10 seconds for its answer; 0.3.x never checked it. If yours takes longer to start, set `server.healthCheck: gateway`, or the pod never becomes Ready. Remove any `readinessProbe` timings you set for 0.3.x: a `timeoutSeconds` below 10 cuts the check short.
 - **Home directory.** In supergateway mode the chart sets `HOME=/tmp`, which replaces the one in a custom image or in `existingSecret`. Set `env.HOME` to keep another.
 - **Probes.** An `httpGet`, `exec` or `grpc` handler on the startup or liveness probe is now ignored unless `tcpSocket` is `null`.

@@ -33,11 +33,18 @@ tests:
       server:
         transport: streamableHttp
         port: 9000
+        path: /custom
         healthEndpoint: /healthz
         healthCheck: gateway
         stateful: true
         sessionTimeout: 60000
         extraArgs: [--logLevel, none]
+      helmTest:
+        enabled: false
+        expect: unauthorized
+        image:
+          repository: registry.example.com/node
+          tag: "1.0.0"
       replicaCount: 1
       resources:
         limits:
@@ -104,6 +111,7 @@ tests:
     template: deployment.yaml
     set:
       imagePullSecrets: null
+      helmTest: null
       resources: null
       podAnnotations: null
       podLabels: null
@@ -152,6 +160,20 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "(- serviceAccount: Additional property automont is not allowed|at '/serviceAccount': additional properties 'automont' not allowed)"
+
+  - it: should reject an unknown key in helmTest
+    set:
+      helmTest.path: /x
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- helmTest: Additional property path is not allowed|at '/helmTest': additional properties 'path' not allowed)"
+
+  - it: should reject an unknown key in helmTest.image
+    set:
+      helmTest.image.digest: x
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- helmTest\\.image: Additional property digest is not allowed|at '/helmTest/image': additional properties 'digest' not allowed)"
 
   - it: should reject an unknown key in an extraPorts entry
     set:
@@ -239,3 +261,67 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "(- |at '/)affinity\\b"
+
+  - it: should accept the root server.path
+    template: deployment.yaml
+    set:
+      server.path: /
+    asserts:
+      - isKind:
+          of: Deployment
+
+  - it: should accept a nested server.path
+    template: deployment.yaml
+    set:
+      server.path: /tools/mcp
+    asserts:
+      - isKind:
+          of: Deployment
+
+  - it: should accept a trailing-slash server.path
+    template: deployment.yaml
+    set:
+      server.path: /mcp/
+    asserts:
+      - isKind:
+          of: Deployment
+
+  - it: should reject a server.path with a quote
+    template: deployment.yaml
+    set:
+      server.path: '/a"b'
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)server[./]path\\b"
+
+  - it: should reject a server.path with a backslash
+    template: deployment.yaml
+    set:
+      server.path: '/a\b'
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)server[./]path\\b"
+
+  - it: should reject a server.path with a space
+    template: deployment.yaml
+    set:
+      server.path: '/a b'
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)server[./]path\\b"
+
+  - it: should reject a server.path with a question mark
+    template: deployment.yaml
+    set:
+      server.path: '/a?b'
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)server[./]path\\b"
+
+  - it: should reject a server.path with a hash
+    template: deployment.yaml
+    set:
+      server.path: '/a#b'
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)server[./]path\\b"

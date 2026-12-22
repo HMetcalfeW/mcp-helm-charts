@@ -37,6 +37,7 @@ Wraps any stdio-based MCP server and exposes it over Streamable HTTP. From chart
 
 ```bash
 helm install fetch mcp-helm-charts/mcp-server --set command="uvx mcp-server-fetch"
+helm test fetch   # once the pod is Ready: fails unless the server lists a tool
 ```
 
 ### Deploy a native HTTP MCP server
