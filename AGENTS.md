@@ -71,10 +71,10 @@ scripts/tests/  regression tests for the scripts
 - Use TCP probes on a named port unless upstream documents an HTTP health path.
 - Defaults are a single replica, a `ClusterIP` Service and no ingress.
 - `values.schema.json` must cover every new or changed value, and new objects are closed
-  (`additionalProperties: false`). The `mcp-server` schema does not meet this yet: it does
-  not close its root object and has no entries for `imagePullSecrets`, the three probes,
-  `podAnnotations`, `podLabels`, `podSecurityContext`, `securityContext`, `nodeSelector`,
-  `tolerations` or `affinity`. Do not close those gaps in an unrelated change.
+  (`additionalProperties: false`). The `mcp-server` schema closes its root and the objects
+  the chart defines. Objects that hold Kubernetes' or the user's own keys, such as `env`,
+  `resources` and the probes, stay open. Its root also allows `global` and `enabled`, so the
+  chart works as a dependency.
 - Name chart-specific scripts and workflows by chart, never generically.
 - The full scaffold for a new chart is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -82,9 +82,9 @@ scripts/tests/  regression tests for the scripts
 
 - Every behaviour change ships a positive test and a negative test.
 - One helm-unittest suite per template, at `charts/<chart>/tests/<template>_test.yaml`.
-  `mcp-server` has two more: `deployment_defaults_test.yaml`, for the empty `command` default
-  that `deployment_test.yaml` overrides suite-wide, and `extra_ports_test.yaml`, for
-  `extraPorts` across the Deployment and Service.
+  `mcp-server` has three more: `deployment_defaults_test.yaml`, for the empty `command` default
+  that `deployment_test.yaml` overrides suite-wide, `extra_ports_test.yaml`, for `extraPorts`
+  across the Deployment and Service, and `values_schema_test.yaml`, for the closed schema.
 - For new and changed tests, negative cases use `failedTemplate`: one for each `required`
   or `fail` path and one for each schema rejection. `mcp-server`'s suites use it.
 - `mcp-server` has two modes, supergateway and native. They are separate output paths; test both.
@@ -98,9 +98,8 @@ scripts/tests/  regression tests for the scripts
 - Rewrite `artifacthub.io/changes` for that version only. Use the structured `kind` and
   `description` form already in each `Chart.yaml`. The kinds are `added`, `changed`,
   `deprecated`, `removed`, `fixed` and `security`.
-- Going forward, `appVersion` tracks the default image and changes only when the image does.
-  `mcp-server` does not follow this today: its `appVersion` is `"latest"` while its default
-  image tag is `3.4.1-uvx`. Do not "fix" that in an unrelated change.
+- `appVersion` tracks the default image and changes only when the image does. For `mcp-server`
+  it is the supergateway version in the default image tag.
 - Set `artifacthub.io/containsSecurityUpdates: "true"` only on a version that fixes a
   security issue, and remove it in the next version unless that one is also a security fix.
 

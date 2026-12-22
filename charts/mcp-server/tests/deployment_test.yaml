@@ -84,12 +84,12 @@ tests:
           value: 0
 
   # ── Image ───────────────────────────────────────────────────────────────────
-  - it: should use the default supergateway image without pull secrets
+  - it: should use the digest-pinned supergateway image without pull secrets
     template: deployment.yaml
     asserts:
       - equal:
           path: spec.template.spec.containers[0].image
-          value: "supercorp/supergateway:3.4.1-uvx"
+          value: "supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9"
       - equal:
           path: spec.template.spec.containers[0].imagePullPolicy
           value: IfNotPresent
@@ -140,6 +140,8 @@ tests:
             - "streamableHttp"
             - "--healthEndpoint"
             - "/health"
+            - "--healthCheck"
+            - "server"
       - notExists:
           path: spec.template.spec.containers[0].command
 
@@ -165,6 +167,8 @@ tests:
             - "sse"
             - "--healthEndpoint"
             - "/healthz"
+            - "--healthCheck"
+            - "server"
             - "--cors"
             - "--logLevel"
             - "none"
@@ -516,21 +520,42 @@ tests:
           path: spec.template.spec.serviceAccountName
           value: existing-sa
 
-  - it: X4 should leave token automount unset on the pod
+  - it: should mount no token and inject no service links by default
     template: deployment.yaml
     asserts:
-      - notExists:
+      - equal:
           path: spec.template.spec.automountServiceAccountToken
+          value: false
+      - equal:
+          path: spec.template.spec.enableServiceLinks
+          value: false
 
-  - it: X4 should leave token automount unset on the pod in native mode
+  - it: should mount no token and inject no service links in native mode
     template: deployment.yaml
     set:
       mode: native
       nativeCommand:
         - my-server
     asserts:
-      - notExists:
+      - equal:
           path: spec.template.spec.automountServiceAccountToken
+          value: false
+      - equal:
+          path: spec.template.spec.enableServiceLinks
+          value: false
+
+  - it: should mount the token and inject service links when turned on
+    template: deployment.yaml
+    set:
+      serviceAccount.automount: true
+      enableServiceLinks: true
+    asserts:
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: true
+      - equal:
+          path: spec.template.spec.enableServiceLinks
+          value: true
 
   # ── Security contexts ───────────────────────────────────────────────────────
   - it: should harden the pod and container by default
@@ -632,18 +657,21 @@ tests:
           value:
             requests:
               cpu: 50m
-              memory: 128Mi
-            limits:
               memory: 512Mi
+            limits:
+              memory: 2Gi
 
   - it: should merge resource overrides
     template: deployment.yaml
     set:
-      resources.limits.memory: 2Gi
+      resources.limits.memory: 3Gi
     asserts:
       - equal:
           path: spec.template.spec.containers[0].resources.limits.memory
-          value: 2Gi
+          value: 3Gi
+      - equal:
+          path: spec.template.spec.containers[0].resources.requests.memory
+          value: 512Mi
       - equal:
           path: spec.template.spec.containers[0].resources.requests.cpu
           value: 50m
@@ -695,7 +723,7 @@ tests:
               effect: NoSchedule
 
   # ── Probes ──────────────────────────────────────────────────────────────────
-  - it: should probe /health on the http port by default
+  - it: should check the port for startup and liveness and /health for readiness
     template: deployment.yaml
     asserts:
       - equal:
@@ -703,8 +731,7 @@ tests:
           value:
             failureThreshold: 30
             periodSeconds: 2
-            httpGet:
-              path: /health
+            tcpSocket:
               port: http
       - equal:
           path: spec.template.spec.containers[0].livenessProbe
@@ -712,14 +739,45 @@ tests:
             periodSeconds: 30
             timeoutSeconds: 2
             failureThreshold: 3
-            httpGet:
-              path: /health
+            tcpSocket:
               port: http
       - equal:
           path: spec.template.spec.containers[0].readinessProbe
           value:
-            periodSeconds: 10
-            timeoutSeconds: 3
+            periodSeconds: 30
+            timeoutSeconds: 15
+            failureThreshold: 2
+            httpGet:
+              path: /health
+              port: http
+
+  - it: should use the same probes in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      nativeCommand:
+        - my-server
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe
+          value:
+            failureThreshold: 30
+            periodSeconds: 2
+            tcpSocket:
+              port: http
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe
+          value:
+            periodSeconds: 30
+            timeoutSeconds: 2
+            failureThreshold: 3
+            tcpSocket:
+              port: http
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe
+          value:
+            periodSeconds: 30
+            timeoutSeconds: 15
             failureThreshold: 2
             httpGet:
               path: /health
@@ -734,14 +792,14 @@ tests:
           path: spec.template.spec.containers[0].args
           content: /healthz
       - equal:
-          path: spec.template.spec.containers[0].startupProbe.httpGet.path
-          value: /health
-      - equal:
-          path: spec.template.spec.containers[0].livenessProbe.httpGet.path
-          value: /health
-      - equal:
-          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
-          value: /health
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+          value:
+            path: /health
+            port: http
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe.httpGet
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
 
   - it: S1 should probe HTTP /health in native mode whatever server.healthEndpoint says
     template: deployment.yaml
@@ -752,20 +810,24 @@ tests:
       server.healthEndpoint: /ready
     asserts:
       - equal:
-          path: spec.template.spec.containers[0].startupProbe.httpGet.path
-          value: /health
-      - equal:
-          path: spec.template.spec.containers[0].livenessProbe.httpGet.path
-          value: /health
-      - equal:
-          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
-          value: /health
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+          value:
+            path: /health
+            port: http
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe.httpGet
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
 
-  - it: should change each probe's httpGet path and keep the port
+  - it: should change each probe to its own httpGet path
     template: deployment.yaml
     set:
+      startupProbe.tcpSocket: null
       startupProbe.httpGet.path: /startupz
+      startupProbe.httpGet.port: http
+      livenessProbe.tcpSocket: null
       livenessProbe.httpGet.path: /livez
+      livenessProbe.httpGet.port: http
       readinessProbe.httpGet.path: /readyz
     asserts:
       - equal:
@@ -783,8 +845,75 @@ tests:
           value:
             path: /readyz
             port: http
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe.tcpSocket
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.tcpSocket
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe.tcpSocket
 
-  - it: should replace httpGet with a tcpSocket override and keep the timing
+  - it: should ignore a httpGet override on startup and liveness while tcpSocket is set
+    template: deployment.yaml
+    set:
+      startupProbe.httpGet.path: /x
+      startupProbe.httpGet.port: http
+      livenessProbe.httpGet.path: /x
+      livenessProbe.httpGet.port: http
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.tcpSocket
+          value:
+            port: http
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe.httpGet
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.tcpSocket
+          value:
+            port: http
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
+
+  - it: should ignore an exec override on startup and liveness while tcpSocket is set
+    template: deployment.yaml
+    set:
+      startupProbe.exec.command:
+        - "check"
+      livenessProbe.exec.command:
+        - "check"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.tcpSocket
+          value:
+            port: http
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe.exec
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.tcpSocket
+          value:
+            port: http
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.exec
+
+  - it: should ignore a grpc override on startup and liveness while tcpSocket is set
+    template: deployment.yaml
+    set:
+      startupProbe.grpc.port: 8201
+      livenessProbe.grpc.port: 8201
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.tcpSocket
+          value:
+            port: http
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe.grpc
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.tcpSocket
+          value:
+            port: http
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.grpc
+
+  - it: should replace the handler with a tcpSocket override and keep the timing
     template: deployment.yaml
     set:
       startupProbe.tcpSocket.port: 8101
@@ -809,17 +938,19 @@ tests:
       - equal:
           path: spec.template.spec.containers[0].readinessProbe
           value:
-            periodSeconds: 10
-            timeoutSeconds: 3
+            periodSeconds: 30
+            timeoutSeconds: 15
             failureThreshold: 2
             tcpSocket:
               port: 8103
 
-  - it: should replace httpGet with an exec override
+  - it: should replace the handler with an exec override
     template: deployment.yaml
     set:
+      startupProbe.tcpSocket: null
       startupProbe.exec.command:
         - "startup-check"
+      livenessProbe.tcpSocket: null
       livenessProbe.exec.command:
         - "liveness-check"
       readinessProbe.exec.command:
@@ -832,6 +963,8 @@ tests:
               - "startup-check"
       - notExists:
           path: spec.template.spec.containers[0].startupProbe.httpGet
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe.tcpSocket
       - equal:
           path: spec.template.spec.containers[0].livenessProbe.exec
           value:
@@ -839,6 +972,8 @@ tests:
               - "liveness-check"
       - notExists:
           path: spec.template.spec.containers[0].livenessProbe.httpGet
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.tcpSocket
       - equal:
           path: spec.template.spec.containers[0].readinessProbe.exec
           value:
@@ -846,11 +981,15 @@ tests:
               - "readiness-check"
       - notExists:
           path: spec.template.spec.containers[0].readinessProbe.httpGet
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe.tcpSocket
 
-  - it: should replace httpGet with a grpc override
+  - it: should replace the handler with a grpc override
     template: deployment.yaml
     set:
+      startupProbe.tcpSocket: null
       startupProbe.grpc.port: 8201
+      livenessProbe.tcpSocket: null
       livenessProbe.grpc.port: 8202
       readinessProbe.grpc.port: 8203
     asserts:
@@ -860,18 +999,24 @@ tests:
             port: 8201
       - notExists:
           path: spec.template.spec.containers[0].startupProbe.httpGet
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe.tcpSocket
       - equal:
           path: spec.template.spec.containers[0].livenessProbe.grpc
           value:
             port: 8202
       - notExists:
           path: spec.template.spec.containers[0].livenessProbe.httpGet
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.tcpSocket
       - equal:
           path: spec.template.spec.containers[0].readinessProbe.grpc
           value:
             port: 8203
       - notExists:
           path: spec.template.spec.containers[0].readinessProbe.httpGet
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe.tcpSocket
 
   - it: should render only tcpSocket when tcpSocket, exec and grpc are all set
     template: deployment.yaml
@@ -923,9 +1068,11 @@ tests:
   - it: should render only exec when exec and grpc are both set
     template: deployment.yaml
     set:
+      startupProbe.tcpSocket: null
       startupProbe.exec.command:
         - "startup-check"
       startupProbe.grpc.port: 8201
+      livenessProbe.tcpSocket: null
       livenessProbe.exec.command:
         - "liveness-check"
       livenessProbe.grpc.port: 8202
@@ -960,7 +1107,9 @@ tests:
   - it: should change the httpGet path on the startup probe alone
     template: deployment.yaml
     set:
+      startupProbe.tcpSocket: null
       startupProbe.httpGet.path: /startupz
+      startupProbe.httpGet.port: http
     asserts:
       - equal:
           path: spec.template.spec.containers[0].startupProbe.httpGet
@@ -968,9 +1117,8 @@ tests:
             path: /startupz
             port: http
       - equal:
-          path: spec.template.spec.containers[0].livenessProbe.httpGet
+          path: spec.template.spec.containers[0].livenessProbe.tcpSocket
           value:
-            path: /health
             port: http
       - equal:
           path: spec.template.spec.containers[0].readinessProbe.httpGet
@@ -981,7 +1129,9 @@ tests:
   - it: should change the httpGet path on the liveness probe alone
     template: deployment.yaml
     set:
+      livenessProbe.tcpSocket: null
       livenessProbe.httpGet.path: /livez
+      livenessProbe.httpGet.port: http
     asserts:
       - equal:
           path: spec.template.spec.containers[0].livenessProbe.httpGet
@@ -989,9 +1139,8 @@ tests:
             path: /livez
             port: http
       - equal:
-          path: spec.template.spec.containers[0].startupProbe.httpGet
+          path: spec.template.spec.containers[0].startupProbe.tcpSocket
           value:
-            path: /health
             port: http
       - equal:
           path: spec.template.spec.containers[0].readinessProbe.httpGet
@@ -1010,14 +1159,12 @@ tests:
             path: /readyz
             port: http
       - equal:
-          path: spec.template.spec.containers[0].startupProbe.httpGet
+          path: spec.template.spec.containers[0].startupProbe.tcpSocket
           value:
-            path: /health
             port: http
       - equal:
-          path: spec.template.spec.containers[0].livenessProbe.httpGet
+          path: spec.template.spec.containers[0].livenessProbe.tcpSocket
           value:
-            path: /health
             port: http
 
   - it: should override tcpSocket on the startup probe alone
@@ -1032,9 +1179,8 @@ tests:
       - notExists:
           path: spec.template.spec.containers[0].startupProbe.httpGet
       - equal:
-          path: spec.template.spec.containers[0].livenessProbe.httpGet
+          path: spec.template.spec.containers[0].livenessProbe.tcpSocket
           value:
-            path: /health
             port: http
       - equal:
           path: spec.template.spec.containers[0].readinessProbe.httpGet
@@ -1054,9 +1200,8 @@ tests:
       - notExists:
           path: spec.template.spec.containers[0].livenessProbe.httpGet
       - equal:
-          path: spec.template.spec.containers[0].startupProbe.httpGet
+          path: spec.template.spec.containers[0].startupProbe.tcpSocket
           value:
-            path: /health
             port: http
       - equal:
           path: spec.template.spec.containers[0].readinessProbe.httpGet
@@ -1076,19 +1221,18 @@ tests:
       - notExists:
           path: spec.template.spec.containers[0].readinessProbe.httpGet
       - equal:
-          path: spec.template.spec.containers[0].startupProbe.httpGet
+          path: spec.template.spec.containers[0].startupProbe.tcpSocket
           value:
-            path: /health
             port: http
       - equal:
-          path: spec.template.spec.containers[0].livenessProbe.httpGet
+          path: spec.template.spec.containers[0].livenessProbe.tcpSocket
           value:
-            path: /health
             port: http
 
   - it: should override exec on the startup probe alone
     template: deployment.yaml
     set:
+      startupProbe.tcpSocket: null
       startupProbe.exec.command:
         - "startup-check"
     asserts:
@@ -1100,9 +1244,8 @@ tests:
       - notExists:
           path: spec.template.spec.containers[0].startupProbe.httpGet
       - equal:
-          path: spec.template.spec.containers[0].livenessProbe.httpGet
+          path: spec.template.spec.containers[0].livenessProbe.tcpSocket
           value:
-            path: /health
             port: http
       - equal:
           path: spec.template.spec.containers[0].readinessProbe.httpGet
@@ -1113,6 +1256,7 @@ tests:
   - it: should override exec on the liveness probe alone
     template: deployment.yaml
     set:
+      livenessProbe.tcpSocket: null
       livenessProbe.exec.command:
         - "liveness-check"
     asserts:
@@ -1124,9 +1268,8 @@ tests:
       - notExists:
           path: spec.template.spec.containers[0].livenessProbe.httpGet
       - equal:
-          path: spec.template.spec.containers[0].startupProbe.httpGet
+          path: spec.template.spec.containers[0].startupProbe.tcpSocket
           value:
-            path: /health
             port: http
       - equal:
           path: spec.template.spec.containers[0].readinessProbe.httpGet
@@ -1148,19 +1291,18 @@ tests:
       - notExists:
           path: spec.template.spec.containers[0].readinessProbe.httpGet
       - equal:
-          path: spec.template.spec.containers[0].startupProbe.httpGet
+          path: spec.template.spec.containers[0].startupProbe.tcpSocket
           value:
-            path: /health
             port: http
       - equal:
-          path: spec.template.spec.containers[0].livenessProbe.httpGet
+          path: spec.template.spec.containers[0].livenessProbe.tcpSocket
           value:
-            path: /health
             port: http
 
   - it: should override grpc on the startup probe alone
     template: deployment.yaml
     set:
+      startupProbe.tcpSocket: null
       startupProbe.grpc.port: 8201
     asserts:
       - equal:
@@ -1170,9 +1312,8 @@ tests:
       - notExists:
           path: spec.template.spec.containers[0].startupProbe.httpGet
       - equal:
-          path: spec.template.spec.containers[0].livenessProbe.httpGet
+          path: spec.template.spec.containers[0].livenessProbe.tcpSocket
           value:
-            path: /health
             port: http
       - equal:
           path: spec.template.spec.containers[0].readinessProbe.httpGet
@@ -1183,6 +1324,7 @@ tests:
   - it: should override grpc on the liveness probe alone
     template: deployment.yaml
     set:
+      livenessProbe.tcpSocket: null
       livenessProbe.grpc.port: 8202
     asserts:
       - equal:
@@ -1192,9 +1334,8 @@ tests:
       - notExists:
           path: spec.template.spec.containers[0].livenessProbe.httpGet
       - equal:
-          path: spec.template.spec.containers[0].startupProbe.httpGet
+          path: spec.template.spec.containers[0].startupProbe.tcpSocket
           value:
-            path: /health
             port: http
       - equal:
           path: spec.template.spec.containers[0].readinessProbe.httpGet
@@ -1214,14 +1355,12 @@ tests:
       - notExists:
           path: spec.template.spec.containers[0].readinessProbe.httpGet
       - equal:
-          path: spec.template.spec.containers[0].startupProbe.httpGet
+          path: spec.template.spec.containers[0].startupProbe.tcpSocket
           value:
-            path: /health
             port: http
       - equal:
-          path: spec.template.spec.containers[0].livenessProbe.httpGet
+          path: spec.template.spec.containers[0].livenessProbe.tcpSocket
           value:
-            path: /health
             port: http
 
   - it: S6 should fail when the startup probe is set to null
@@ -1276,8 +1415,8 @@ tests:
       extraPorts:
         - name: second
           containerPort: 8001
-      resources.limits.memory: 2Gi
-      livenessProbe.tcpSocket.port: http
+      resources.limits.memory: 3Gi
+      livenessProbe.tcpSocket.port: 9000
       serviceAccount.name: custom-sa
       terminationGracePeriodSeconds: 45
       podAnnotations:
@@ -1312,6 +1451,8 @@ tests:
           value:
             terminationGracePeriodSeconds: 45
             serviceAccountName: custom-sa
+            automountServiceAccountToken: false
+            enableServiceLinks: false
             imagePullSecrets:
               - name: my-registry-secret
             securityContext:
@@ -1341,6 +1482,8 @@ tests:
                   - "sse"
                   - "--healthEndpoint"
                   - "/healthz"
+                  - "--healthCheck"
+                  - "server"
                   - "--logLevel"
                   - "none"
                 ports:
@@ -1350,6 +1493,9 @@ tests:
                   - name: second
                     containerPort: 8001
                     protocol: TCP
+                env:
+                  - name: HOME
+                    value: /tmp
                 envFrom:
                   - configMapRef:
                       name: test-release-mcp-server-config
@@ -1358,18 +1504,17 @@ tests:
                 startupProbe:
                   failureThreshold: 30
                   periodSeconds: 2
-                  httpGet:
-                    path: /health
+                  tcpSocket:
                     port: http
                 livenessProbe:
                   periodSeconds: 30
                   timeoutSeconds: 2
                   failureThreshold: 3
                   tcpSocket:
-                    port: http
+                    port: 9000
                 readinessProbe:
-                  periodSeconds: 10
-                  timeoutSeconds: 3
+                  periodSeconds: 30
+                  timeoutSeconds: 15
                   failureThreshold: 2
                   httpGet:
                     path: /health
@@ -1377,9 +1522,9 @@ tests:
                 resources:
                   requests:
                     cpu: 50m
-                    memory: 128Mi
+                    memory: 512Mi
                   limits:
-                    memory: 2Gi
+                    memory: 3Gi
                 volumeMounts:
                   - name: tmp
                     mountPath: /tmp
@@ -1427,8 +1572,8 @@ tests:
       extraPorts:
         - name: second
           containerPort: 8001
-      resources.limits.memory: 2Gi
-      livenessProbe.tcpSocket.port: http
+      resources.limits.memory: 3Gi
+      livenessProbe.tcpSocket.port: 9000
       serviceAccount.name: custom-sa
       terminationGracePeriodSeconds: 45
       podAnnotations:
@@ -1463,6 +1608,8 @@ tests:
           value:
             terminationGracePeriodSeconds: 45
             serviceAccountName: custom-sa
+            automountServiceAccountToken: false
+            enableServiceLinks: false
             imagePullSecrets:
               - name: my-registry-secret
             securityContext:
@@ -1504,18 +1651,17 @@ tests:
                 startupProbe:
                   failureThreshold: 30
                   periodSeconds: 2
-                  httpGet:
-                    path: /health
+                  tcpSocket:
                     port: http
                 livenessProbe:
                   periodSeconds: 30
                   timeoutSeconds: 2
                   failureThreshold: 3
                   tcpSocket:
-                    port: http
+                    port: 9000
                 readinessProbe:
-                  periodSeconds: 10
-                  timeoutSeconds: 3
+                  periodSeconds: 30
+                  timeoutSeconds: 15
                   failureThreshold: 2
                   httpGet:
                     path: /health
@@ -1523,9 +1669,9 @@ tests:
                 resources:
                   requests:
                     cpu: 50m
-                    memory: 128Mi
+                    memory: 512Mi
                   limits:
-                    memory: 2Gi
+                    memory: 3Gi
                 volumeMounts:
                   - name: tmp
                     mountPath: /tmp
@@ -1544,6 +1690,701 @@ tests:
             tolerations:
               - key: dedicated
                 operator: Exists
+
+  # ── Sessions ────────────────────────────────────────────────────────────────
+  - it: should be stateless and check the server by default
+    template: deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - "--stdio"
+            - "uvx test-server"
+            - "--port"
+            - "8000"
+            - "--outputTransport"
+            - "streamableHttp"
+            - "--healthEndpoint"
+            - "/health"
+            - "--healthCheck"
+            - "server"
+
+  - it: should turn on sessions with the default timeout written as an integer
+    template: deployment.yaml
+    set:
+      server.stateful: true
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - "--stdio"
+            - "uvx test-server"
+            - "--port"
+            - "8000"
+            - "--outputTransport"
+            - "streamableHttp"
+            - "--healthEndpoint"
+            - "/health"
+            - "--healthCheck"
+            - "server"
+            - "--stateful"
+            - "--sessionTimeout"
+            - "1800000"
+
+  - it: should pass a custom session timeout
+    template: deployment.yaml
+    set:
+      server.stateful: true
+      server.sessionTimeout: 300000
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - "--stdio"
+            - "uvx test-server"
+            - "--port"
+            - "8000"
+            - "--outputTransport"
+            - "streamableHttp"
+            - "--healthEndpoint"
+            - "/health"
+            - "--healthCheck"
+            - "server"
+            - "--stateful"
+            - "--sessionTimeout"
+            - "300000"
+
+  - it: should accept the smallest session timeout
+    template: deployment.yaml
+    set:
+      server.stateful: true
+      server.sessionTimeout: 1000
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - "--stdio"
+            - "uvx test-server"
+            - "--port"
+            - "8000"
+            - "--outputTransport"
+            - "streamableHttp"
+            - "--healthEndpoint"
+            - "/health"
+            - "--healthCheck"
+            - "server"
+            - "--stateful"
+            - "--sessionTimeout"
+            - "1000"
+
+  - it: should leave the timeout to extraArgs when it holds --sessionTimeout
+    template: deployment.yaml
+    set:
+      server.stateful: true
+      server.extraArgs:
+        - "--sessionTimeout"
+        - "5000"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - "--stdio"
+            - "uvx test-server"
+            - "--port"
+            - "8000"
+            - "--outputTransport"
+            - "streamableHttp"
+            - "--healthEndpoint"
+            - "/health"
+            - "--healthCheck"
+            - "server"
+            - "--stateful"
+            - "--sessionTimeout"
+            - "5000"
+
+  - it: should not repeat --stateful from extraArgs
+    template: deployment.yaml
+    set:
+      server.stateful: true
+      server.extraArgs:
+        - "--stateful"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - "--stdio"
+            - "uvx test-server"
+            - "--port"
+            - "8000"
+            - "--outputTransport"
+            - "streamableHttp"
+            - "--healthEndpoint"
+            - "/health"
+            - "--healthCheck"
+            - "server"
+            - "--sessionTimeout"
+            - "1800000"
+            - "--stateful"
+
+  - it: should not double the session flags a 0.3.x user set in extraArgs
+    template: deployment.yaml
+    set:
+      server.extraArgs:
+        - "--stateful"
+        - "--sessionTimeout"
+        - "300000"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - "--stdio"
+            - "uvx test-server"
+            - "--port"
+            - "8000"
+            - "--outputTransport"
+            - "streamableHttp"
+            - "--healthEndpoint"
+            - "/health"
+            - "--healthCheck"
+            - "server"
+            - "--stateful"
+            - "--sessionTimeout"
+            - "300000"
+
+  - it: should pass no session flags with the sse transport
+    template: deployment.yaml
+    set:
+      server.stateful: true
+      server.transport: sse
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - "--stdio"
+            - "uvx test-server"
+            - "--port"
+            - "8000"
+            - "--outputTransport"
+            - "sse"
+            - "--healthEndpoint"
+            - "/health"
+            - "--healthCheck"
+            - "server"
+
+  # ── Flags repeated in server.extraArgs ──────────────────────────────────────
+  # supergateway 4.5.0 also reads --flag=value, --flag false, --no-flag and the
+  # hyphenated spelling, and turns a repeated --sessionTimeout into 30 minutes.
+  - it: should leave the timeout to --sessionTimeout=5000
+    template: deployment.yaml
+    set:
+      server.stateful: true
+      server.extraArgs:
+        - '--sessionTimeout=5000'
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - '--stdio'
+            - 'uvx test-server'
+            - '--port'
+            - '8000'
+            - '--outputTransport'
+            - 'streamableHttp'
+            - '--healthEndpoint'
+            - '/health'
+            - '--healthCheck'
+            - 'server'
+            - '--stateful'
+            - '--sessionTimeout=5000'
+
+  - it: should leave the timeout to --session-timeout=5000
+    template: deployment.yaml
+    set:
+      server.stateful: true
+      server.extraArgs:
+        - '--session-timeout=5000'
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - '--stdio'
+            - 'uvx test-server'
+            - '--port'
+            - '8000'
+            - '--outputTransport'
+            - 'streamableHttp'
+            - '--healthEndpoint'
+            - '/health'
+            - '--healthCheck'
+            - 'server'
+            - '--stateful'
+            - '--session-timeout=5000'
+
+  - it: should leave the timeout to --session-timeout and its value
+    template: deployment.yaml
+    set:
+      server.stateful: true
+      server.extraArgs:
+        - '--session-timeout'
+        - '5000'
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - '--stdio'
+            - 'uvx test-server'
+            - '--port'
+            - '8000'
+            - '--outputTransport'
+            - 'streamableHttp'
+            - '--healthEndpoint'
+            - '/health'
+            - '--healthCheck'
+            - 'server'
+            - '--stateful'
+            - '--session-timeout'
+            - '5000'
+
+  - it: should not repeat --stateful=true
+    template: deployment.yaml
+    set:
+      server.stateful: true
+      server.extraArgs:
+        - '--stateful=true'
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - '--stdio'
+            - 'uvx test-server'
+            - '--port'
+            - '8000'
+            - '--outputTransport'
+            - 'streamableHttp'
+            - '--healthEndpoint'
+            - '/health'
+            - '--healthCheck'
+            - 'server'
+            - '--sessionTimeout'
+            - '1800000'
+            - '--stateful=true'
+
+  - it: should not add --stateful beside --stateful=false
+    template: deployment.yaml
+    set:
+      server.stateful: true
+      server.extraArgs:
+        - '--stateful=false'
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - '--stdio'
+            - 'uvx test-server'
+            - '--port'
+            - '8000'
+            - '--outputTransport'
+            - 'streamableHttp'
+            - '--healthEndpoint'
+            - '/health'
+            - '--healthCheck'
+            - 'server'
+            - '--sessionTimeout'
+            - '1800000'
+            - '--stateful=false'
+
+  - it: should not take a longer flag name for --stateful or --sessionTimeout
+    template: deployment.yaml
+    set:
+      server.stateful: true
+      server.extraArgs:
+        - '--statefulness'
+        - '--sessionTimeoutMs=1'
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - '--stdio'
+            - 'uvx test-server'
+            - '--port'
+            - '8000'
+            - '--outputTransport'
+            - 'streamableHttp'
+            - '--healthEndpoint'
+            - '/health'
+            - '--healthCheck'
+            - 'server'
+            - '--stateful'
+            - '--sessionTimeout'
+            - '1800000'
+            - '--statefulness'
+            - '--sessionTimeoutMs=1'
+
+  - it: should render stateful flags with extraArgs absent
+    template: deployment.yaml
+    set:
+      server.stateful: true
+      server.extraArgs: null
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - '--stdio'
+            - 'uvx test-server'
+            - '--port'
+            - '8000'
+            - '--outputTransport'
+            - 'streamableHttp'
+            - '--healthEndpoint'
+            - '/health'
+            - '--healthCheck'
+            - 'server'
+            - '--stateful'
+            - '--sessionTimeout'
+            - '1800000'
+
+  - it: should allow replicas with extraArgs absent
+    template: deployment.yaml
+    set:
+      replicaCount: 2
+      server.extraArgs: null
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 2
+
+  - it: should allow replicas with --stateful=false
+    template: deployment.yaml
+    set:
+      replicaCount: 2
+      server.extraArgs:
+        - '--stateful=false'
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 2
+
+  - it: should allow replicas with --stateful=false over server.stateful
+    template: deployment.yaml
+    set:
+      server.stateful: true
+      replicaCount: 2
+      server.extraArgs:
+        - '--stateful=false'
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 2
+
+  - it: should allow replicas with --stateful false as two arguments
+    template: deployment.yaml
+    set:
+      server.stateful: true
+      replicaCount: 2
+      server.extraArgs:
+        - '--stateful'
+        - 'false'
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 2
+
+  - it: should allow replicas with --no-stateful over server.stateful
+    template: deployment.yaml
+    set:
+      server.stateful: true
+      replicaCount: 2
+      server.extraArgs:
+        - '--no-stateful'
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 2
+
+  - it: should allow replicas with a --stateful=false that follows --stateful
+    template: deployment.yaml
+    set:
+      replicaCount: 2
+      server.extraArgs:
+        - '--stateful'
+        - '--stateful=false'
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 2
+
+  - it: should allow replicas with --stateful=yes, which the parser reads as false
+    template: deployment.yaml
+    set:
+      replicaCount: 2
+      server.extraArgs:
+        - '--stateful=yes'
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 2
+
+  - it: should allow replicas with a flag that only starts like --stateful
+    template: deployment.yaml
+    set:
+      replicaCount: 2
+      server.extraArgs:
+        - '--statefulness'
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 2
+
+  - it: should allow replicas with false after another flag
+    template: deployment.yaml
+    set:
+      replicaCount: 2
+      server.extraArgs:
+        - '--logLevel'
+        - 'false'
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 2
+
+  - it: should fail on replicas with --stateful=true
+    template: deployment.yaml
+    set:
+      replicaCount: 2
+      server.extraArgs:
+        - '--stateful=true'
+    asserts:
+      - failedTemplate:
+          errorPattern: "replicaCount above 1 needs a stateless server"
+
+  - it: should fail on replicas with a quoted --stateful="true"
+    template: deployment.yaml
+    set:
+      replicaCount: 2
+      server.extraArgs:
+        - '--stateful="true"'
+    asserts:
+      - failedTemplate:
+          errorPattern: "replicaCount above 1 needs a stateless server"
+
+  - it: should fail on replicas with --stateful true as two arguments
+    template: deployment.yaml
+    set:
+      replicaCount: 2
+      server.extraArgs:
+        - '--stateful'
+        - 'true'
+    asserts:
+      - failedTemplate:
+          errorPattern: "replicaCount above 1 needs a stateless server"
+
+  - it: should fail on replicas with a --stateful that follows --stateful=false
+    template: deployment.yaml
+    set:
+      replicaCount: 2
+      server.extraArgs:
+        - '--stateful=false'
+        - '--stateful'
+    asserts:
+      - failedTemplate:
+          errorPattern: "replicaCount above 1 needs a stateless server"
+
+  - it: should fail on replicas with --stateful before another flag
+    template: deployment.yaml
+    set:
+      replicaCount: 2
+      server.extraArgs:
+        - '--stateful'
+        - '--logLevel'
+        - 'none'
+    asserts:
+      - failedTemplate:
+          errorPattern: "replicaCount above 1 needs a stateless server"
+
+  # ── Health check ────────────────────────────────────────────────────────────
+  - it: should leave the server unchecked with healthCheck gateway
+    template: deployment.yaml
+    set:
+      server.healthCheck: gateway
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - "--stdio"
+            - "uvx test-server"
+            - "--port"
+            - "8000"
+            - "--outputTransport"
+            - "streamableHttp"
+            - "--healthEndpoint"
+            - "/health"
+
+  # ── HOME ────────────────────────────────────────────────────────────────────
+  - it: should set HOME to /tmp by default
+    template: deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - name: HOME
+              value: /tmp
+
+  - it: should keep HOME when env and secrets hold other keys
+    template: deployment.yaml
+    set:
+      env:
+        LOG_LEVEL: debug
+      secrets:
+        API_TOKEN: dummy-value
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - name: HOME
+              value: /tmp
+
+  - it: should set HOME with an existingSecret, which cannot be read at render time
+    template: deployment.yaml
+    set:
+      existingSecret: my-external-secret
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - name: HOME
+              value: /tmp
+
+  - it: should leave HOME to env when env sets it
+    template: deployment.yaml
+    set:
+      env:
+        HOME: /data
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].env
+
+  - it: should leave HOME to secrets when secrets set it
+    template: deployment.yaml
+    set:
+      secrets:
+        HOME: /data
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].env
+
+  - it: should not set HOME in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      nativeCommand:
+        - my-server
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].env
+
+  # ── Replicas ────────────────────────────────────────────────────────────────
+  - it: should allow replicas for a stateless server
+    template: deployment.yaml
+    set:
+      replicaCount: 2
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 2
+
+  - it: should allow replicas in native mode whatever the supergateway values say
+    template: deployment.yaml
+    set:
+      mode: native
+      nativeCommand:
+        - my-server
+      replicaCount: 2
+      server.stateful: true
+      server.transport: sse
+      server.extraArgs:
+        - "--stateful"
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 2
+
+  - it: should fail on replicas with stateful sessions
+    template: deployment.yaml
+    set:
+      replicaCount: 2
+      server.stateful: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "replicaCount above 1 needs a stateless server"
+
+  - it: should fail on replicas with the sse transport
+    template: deployment.yaml
+    set:
+      replicaCount: 2
+      server.transport: sse
+    asserts:
+      - failedTemplate:
+          errorPattern: "replicaCount above 1 needs a stateless server"
+
+  - it: should fail on replicas with --stateful in extraArgs
+    template: deployment.yaml
+    set:
+      replicaCount: 2
+      server.extraArgs:
+        - "--stateful"
+    asserts:
+      - failedTemplate:
+          errorPattern: "replicaCount above 1 needs a stateless server"
+
+  # ── Values from an older release ────────────────────────────────────────────
+  # `helm upgrade --reuse-values` from 0.3.x renders without the newer keys.
+  - it: should render without the keys added in 0.4.0
+    template: deployment.yaml
+    set:
+      server.healthCheck: null
+      server.stateful: null
+      server.sessionTimeout: null
+      serviceAccount.automount: null
+      enableServiceLinks: null
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - "--stdio"
+            - "uvx test-server"
+            - "--port"
+            - "8000"
+            - "--outputTransport"
+            - "streamableHttp"
+            - "--healthEndpoint"
+            - "/health"
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+      - equal:
+          path: spec.template.spec.enableServiceLinks
+          value: false
+
+  - it: should pass no timeout when sessions are on and sessionTimeout is absent
+    template: deployment.yaml
+    set:
+      server.stateful: true
+      server.sessionTimeout: null
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - "--stdio"
+            - "uvx test-server"
+            - "--port"
+            - "8000"
+            - "--outputTransport"
+            - "streamableHttp"
+            - "--healthEndpoint"
+            - "/health"
+            - "--healthCheck"
+            - "server"
+            - "--stateful"
 
   # ── Schema rejections ───────────────────────────────────────────────────────
   # The schema error wording differs between Helm and helm-unittest versions, so
@@ -1774,3 +2615,59 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "(- |at '/)terminationGracePeriodSeconds\\b"
+
+  - it: should reject an unknown server.healthCheck
+    template: deployment.yaml
+    set:
+      server.healthCheck: bogus
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)server[./]healthCheck\\b"
+
+  - it: should reject a non-boolean server.stateful
+    template: deployment.yaml
+    set:
+      server.stateful: "yes"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)server[./]stateful\\b"
+
+  - it: should reject a server.sessionTimeout of 0
+    template: deployment.yaml
+    set:
+      server.sessionTimeout: 0
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)server[./]sessionTimeout\\b"
+
+  - it: should reject a server.sessionTimeout below 1000
+    template: deployment.yaml
+    set:
+      server.sessionTimeout: 999
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)server[./]sessionTimeout\\b"
+
+  - it: should reject a server.sessionTimeout with a unit
+    template: deployment.yaml
+    set:
+      server.sessionTimeout: "5m"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)server[./]sessionTimeout\\b"
+
+  - it: should reject a non-boolean serviceAccount.automount
+    template: deployment.yaml
+    set:
+      serviceAccount.automount: "no"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)serviceAccount[./]automount\\b"
+
+  - it: should reject a non-boolean enableServiceLinks
+    template: deployment.yaml
+    set:
+      enableServiceLinks: "no"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)enableServiceLinks\\b"

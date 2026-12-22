@@ -6,6 +6,10 @@
 {{- fail "nativeCommand is required in native mode — set to the container command (e.g., [\"mcp\", \"run\"])" }}
 {{- end }}
 {{- end }}
+{{- if and (include "mcp-server.sticky" .) (gt (int .Values.replicaCount) 1) }}
+{{- fail "replicaCount above 1 needs a stateless server: with server.transport sse or server.stateful true, supergateway keeps each client's connection or session in one pod's memory, and the Service would send its next request to another pod" }}
+{{- end }}
+{{- $setHome := and (eq .Values.mode "supergateway") (not (hasKey (.Values.env | default dict) "HOME")) (not (hasKey (.Values.secrets | default dict) "HOME")) }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -43,6 +47,8 @@ spec:
     spec:
       terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       serviceAccountName: {{ include "mcp-server.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automount | default false }}
+      enableServiceLinks: {{ .Values.enableServiceLinks | default false }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -65,6 +71,19 @@ spec:
             - {{ .Values.server.transport | quote }}
             - "--healthEndpoint"
             - {{ .Values.server.healthEndpoint | quote }}
+            {{- if eq (toString .Values.server.healthCheck) "server" }}
+            - "--healthCheck"
+            - "server"
+            {{- end }}
+            {{- if and .Values.server.stateful (eq .Values.server.transport "streamableHttp") }}
+            {{- if not (include "mcp-server.extraArg" (dict "args" .Values.server.extraArgs "flag" "stateful")) }}
+            - "--stateful"
+            {{- end }}
+            {{- if and .Values.server.sessionTimeout (not (include "mcp-server.extraArg" (dict "args" .Values.server.extraArgs "flag" "session(T|-t)imeout"))) }}
+            - "--sessionTimeout"
+            - {{ int64 .Values.server.sessionTimeout | quote }}
+            {{- end }}
+            {{- end }}
             {{- with .Values.server.extraArgs }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -85,6 +104,11 @@ spec:
               containerPort: {{ .containerPort }}
               protocol: TCP
             {{- end }}
+          {{- if $setHome }}
+          env:
+            - name: HOME
+              value: /tmp
+          {{- end }}
           {{- if or .Values.env .Values.secrets .Values.existingSecret }}
           envFrom:
             {{- if .Values.env }}
