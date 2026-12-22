@@ -15,7 +15,7 @@ The chart creates no NetworkPolicy and no Ingress. Restrict who can reach the Se
 
 ## Install
 
-Supergateway mode needs two settings that the chart's defaults do not have. Save them as `supergateway-values.yaml`. The supergateway examples below use them.
+Supergateway mode needs three settings that the chart's defaults do not have. Save them as `supergateway-values.yaml`. The supergateway examples below use them.
 
 ```yaml
 # supergateway-values.yaml
@@ -26,6 +26,9 @@ server:
     - --stateful
     - --sessionTimeout
     - "300000"
+resources:
+  limits:
+    memory: 2Gi
 ```
 
 ```bash
@@ -36,12 +39,13 @@ helm install fetch mcp-helm-charts/mcp-server \
   --set command="uvx mcp-server-fetch"
 ```
 
-The chart's defaults set neither one. Without them, requests fail while `/health` still returns 200 and the pod stays Ready:
+The chart's defaults have none of these. Without them, requests fail while `/health` still returns 200:
 
-- **`HOME: /tmp`.** Without it, `uvx` cannot create its cache in `/.cache/uv`, because the root filesystem is read-only. Every MCP request gets an empty HTTP 200, and the pod log shows "Read-only file system".
-- **Session mode.** `--stateful` keeps one server process for each client session. Without it, supergateway 3.4.1 starts a new server process for each `streamableHttp` request and does not stop it. In the test, after about seven requests the container hit its memory limit, processes were killed, and later requests got an empty 200. `--sessionTimeout` stops an idle session after that many milliseconds; `300000` is five minutes. Without it, a session stays until its client closes it.
+- **`HOME: /tmp`.** Without it, `uvx` cannot create its cache in `/.cache/uv`, because the root filesystem is read-only. Every MCP request gets an empty HTTP 200, the pod stays Ready, and its log shows "Read-only file system".
+- **Session mode.** `--stateful` keeps one server process for each client session. Without it, supergateway 3.4.1 starts a new server process for each `streamableHttp` request and does not stop it. In the test, after about seven requests the container hit its memory limit, processes were killed, and later requests got an empty 200. `--sessionTimeout` stops an idle session after that many milliseconds; `300000` is five minutes. Without it, a session stays until its client closes it. After a timeout, supergateway answers the old session with HTTP 400, and the client must open a new one; some clients may not do that by themselves. A client that holds a `GET` stream open does not time out.
+- **`resources.limits.memory: 2Gi`.** Each open session runs its own copy of the server. With `mcp-server-fetch` at the chart's default of 512Mi, opening a second session got server processes killed. In the test, with every session calling the tool at once, 1Gi was enough for two sessions and 2Gi for four. Six sessions at 2Gi crashed supergateway. A client that reconnects opens another session while the old one waits for its timeout. Set the limit for your server and for the sessions you expect to be open at once. When a container runs out of memory, Kubernetes 1.28 and later can kill all of it, which ends every session.
 
-These results come from a container test of `uvx mcp-server-fetch` on the default image, as UID 10001, with a read-only root filesystem and a 512Mi memory limit. `npx`, the `sse` transport, other servers and a real cluster were not tested.
+These results come from a container test of `uvx mcp-server-fetch` on the default image, as UID 10001, with a read-only root filesystem. The session counts were measured with swap off. `npx`, the `sse` transport and a real cluster were not tested, and other servers need different amounts of memory.
 
 The MCP endpoint inside the cluster is `http://fetch-mcp-server.<namespace>.svc.cluster.local:8000/mcp`. To try it from your machine:
 
@@ -66,6 +70,9 @@ server:
     - "300000"
     - --logLevel
     - info
+resources:
+  limits:
+    memory: 2Gi
 ```
 
 ```bash
@@ -86,8 +93,8 @@ Things to know:
 - `uvx` and `npx` download the package when they run it, so the pod needs network access to the package registry. A package name without a version gets the newest release.
 - A Ready pod does not prove the server works. `/health` answers without talking to your command, and with `streamableHttp` the command starts only when a request arrives. Make a real tool call and read `kubectl logs`.
 - `/tmp` is the only writable path, which is why `HOME` points there. If the logs still show a write error elsewhere, point that tool at `/tmp` through `env`.
-- Each open session runs its own copy of the server. With `mcp-server-fetch`, three open sessions used nearly all of the default 512Mi. Set `resources.limits.memory` for your server and for the number of sessions you expect to be open at once.
-- Keep `replicaCount` at `1` in session mode. A session exists only in the pod that opened it, and supergateway answers a session it does not know with HTTP 400. A pod restart ends every open session.
+- With `sse`, all clients share one server process, and supergateway sends every response to every connected client. Use it for a single client.
+- Keep `replicaCount` at `1` in session mode. A session exists only in the pod that opened it, and supergateway answers a session it does not know with HTTP 400. A pod restart ends every open session. With `sse`, a request that reaches another pod gets HTTP 503.
 
 `nativeCommand` and `nativeArgs` are ignored in this mode.
 

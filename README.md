@@ -24,10 +24,25 @@ The charts are also listed on [Artifact Hub](https://artifacthub.io/packages/sea
 
 ### Deploy a stdio MCP server (supergateway mode)
 
-Wraps any stdio-based MCP server and exposes it over Streamable HTTP:
+Wraps any stdio-based MCP server and exposes it over Streamable HTTP. The chart's defaults do not give a working server yet, so save these settings first. The [chart README](charts/mcp-server/README.md#install) explains each one.
+
+```yaml
+# supergateway-values.yaml
+env:
+  HOME: /tmp
+server:
+  extraArgs:
+    - --stateful
+    - --sessionTimeout
+    - "300000"
+resources:
+  limits:
+    memory: 2Gi
+```
 
 ```bash
 helm install aws-docs mcp-helm-charts/mcp-server \
+  -f supergateway-values.yaml \
   --set command="uvx awslabs.aws-documentation-mcp-server@latest"
 ```
 
