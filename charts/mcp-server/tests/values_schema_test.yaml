@@ -1,0 +1,241 @@
+suite: values schema
+templates:
+  - deployment.yaml
+  # Loaded so the checksum annotations can include them.
+  - configmap.yaml
+  - secret.yaml
+release:
+  name: test-release
+  namespace: test-ns
+set:
+  command: "uvx test-server"
+# Each render validates the chart's own values.yaml too, so a key added there
+# without a schema entry fails every case here.
+tests:
+  - it: should accept the default values
+    template: deployment.yaml
+    asserts:
+      - isKind:
+          of: Deployment
+
+  - it: should accept every key in values.yaml, with the user's own keys in open objects
+    template: deployment.yaml
+    set:
+      mode: supergateway
+      nativeCommand: [my-server]
+      nativeArgs: [--verbose]
+      image:
+        repository: registry.example.com/server
+        tag: "1.0.0"
+        pullPolicy: Always
+      imagePullSecrets:
+        - name: registry
+      server:
+        transport: streamableHttp
+        port: 9000
+        healthEndpoint: /healthz
+        healthCheck: gateway
+        stateful: true
+        sessionTimeout: 60000
+        extraArgs: [--logLevel, none]
+      replicaCount: 1
+      resources:
+        limits:
+          example.com/device: 1
+      service:
+        type: NodePort
+        port: 9001
+      extraPorts:
+        - name: second
+          containerPort: 9002
+          servicePort: 9003
+      env:
+        ANY_NAME: "value"
+      secrets:
+        OTHER_NAME: "replace-me"
+      existingSecret: my-secret
+      startupProbe:
+        successThreshold: 1
+      livenessProbe:
+        initialDelaySeconds: 5
+      readinessProbe:
+        terminationGracePeriodSeconds: 5
+      serviceAccount:
+        create: false
+        name: my-account
+        annotations:
+          example.com/any: "value"
+        automount: true
+      nameOverride: other
+      fullnameOverride: whole
+      podAnnotations:
+        example.com/any: "value"
+      podLabels:
+        example.com/any: "value"
+      enableServiceLinks: true
+      podSecurityContext:
+        fsGroup: 10001
+      securityContext:
+        privileged: false
+      terminationGracePeriodSeconds: 30
+      nodeSelector:
+        disktype: ssd
+      tolerations:
+        - key: dedicated
+          operator: Exists
+      affinity:
+        nodeAffinity: {}
+    asserts:
+      - equal:
+          path: spec.template.spec.nodeSelector.disktype
+          value: ssd
+
+  - it: should accept the global and enabled keys a parent chart sets
+    template: deployment.yaml
+    set:
+      global:
+        imageRegistry: registry.example.com
+      enabled: true
+    asserts:
+      - isKind:
+          of: Deployment
+
+  - it: should still let null remove a default
+    template: deployment.yaml
+    set:
+      imagePullSecrets: null
+      resources: null
+      podAnnotations: null
+      podLabels: null
+      podSecurityContext: null
+      securityContext: null
+      nodeSelector: null
+      tolerations: null
+      affinity: null
+    asserts:
+      - isKind:
+          of: Deployment
+      - notExists:
+          path: spec.template.spec.containers[0].resources.limits
+
+  - it: should reject an unknown key at the root
+    set:
+      comand: x
+    asserts:
+      - failedTemplate:
+          errorPattern: "(\\(root\\): Additional property comand is not allowed|at '': additional properties 'comand' not allowed)"
+
+  - it: should reject an unknown key in image
+    set:
+      image.digest: x
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- image: Additional property digest is not allowed|at '/image': additional properties 'digest' not allowed)"
+
+  - it: should reject an unknown key in server
+    set:
+      server.statefull: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- server: Additional property statefull is not allowed|at '/server': additional properties 'statefull' not allowed)"
+
+  - it: should reject an unknown key in service
+    set:
+      service.nodePort: 30000
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- service: Additional property nodePort is not allowed|at '/service': additional properties 'nodePort' not allowed)"
+
+  - it: should reject an unknown key in serviceAccount
+    set:
+      serviceAccount.automont: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- serviceAccount: Additional property automont is not allowed|at '/serviceAccount': additional properties 'automont' not allowed)"
+
+  - it: should reject an unknown key in an extraPorts entry
+    set:
+      extraPorts:
+        - name: second
+          containerPort: 8001
+          protocol: UDP
+    asserts:
+      - failedTemplate:
+          errorPattern: "(extraPorts[./]0: Additional property protocol is not allowed|at '/extraPorts/0': additional properties 'protocol' not allowed)"
+
+  - it: should reject imagePullSecrets that is not an array
+    set:
+      imagePullSecrets: nope
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)imagePullSecrets\\b"
+
+  - it: should reject startupProbe that is not an object
+    set:
+      startupProbe: nope
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)startupProbe\\b"
+
+  - it: should reject livenessProbe that is not an object
+    set:
+      livenessProbe: nope
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)livenessProbe\\b"
+
+  - it: should reject readinessProbe that is not an object
+    set:
+      readinessProbe: nope
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)readinessProbe\\b"
+
+  - it: should reject podAnnotations that is not an object
+    set:
+      podAnnotations: nope
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)podAnnotations\\b"
+
+  - it: should reject podLabels that is not an object
+    set:
+      podLabels: nope
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)podLabels\\b"
+
+  - it: should reject podSecurityContext that is not an object
+    set:
+      podSecurityContext: nope
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)podSecurityContext\\b"
+
+  - it: should reject securityContext that is not an object
+    set:
+      securityContext: nope
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)securityContext\\b"
+
+  - it: should reject nodeSelector that is not an object
+    set:
+      nodeSelector: nope
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)nodeSelector\\b"
+
+  - it: should reject tolerations that is not an array
+    set:
+      tolerations: nope
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)tolerations\\b"
+
+  - it: should reject affinity that is not an object
+    set:
+      affinity: nope
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)affinity\\b"

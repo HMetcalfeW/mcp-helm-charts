@@ -1,7 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
+  "additionalProperties": false,
   "properties": {
+    "global": {
+      "description": "Set by Helm when this chart is a dependency of another chart; this chart does not read it"
+    },
+    "enabled": {
+      "description": "For a parent chart's dependency condition (mcp-server.enabled); this chart does not read it"
+    },
     "mode": {
       "type": "string",
       "enum": ["supergateway", "native"],
@@ -23,6 +30,7 @@
     },
     "image": {
       "type": "object",
+      "additionalProperties": false,
       "properties": {
         "repository": { "type": "string" },
         "tag": { "type": "string" },
@@ -31,6 +39,7 @@
     },
     "server": {
       "type": "object",
+      "additionalProperties": false,
       "properties": {
         "transport": {
           "type": "string",
@@ -72,6 +81,7 @@
     },
     "service": {
       "type": "object",
+      "additionalProperties": false,
       "properties": {
         "type": { "type": "string", "enum": ["ClusterIP", "NodePort", "LoadBalancer"] },
         "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
@@ -107,11 +117,23 @@
       "type": "string"
     },
     "resources": { "type": "object" },
+    "imagePullSecrets": { "type": "array" },
+    "startupProbe": { "type": "object" },
+    "livenessProbe": { "type": "object" },
+    "readinessProbe": { "type": "object" },
+    "podAnnotations": { "type": "object" },
+    "podLabels": { "type": "object" },
+    "podSecurityContext": { "type": "object" },
+    "securityContext": { "type": "object" },
+    "nodeSelector": { "type": "object" },
+    "tolerations": { "type": "array" },
+    "affinity": { "type": "object" },
     "nameOverride": { "type": "string" },
     "fullnameOverride": { "type": "string" },
     "terminationGracePeriodSeconds": { "type": "integer", "minimum": 0 },
     "serviceAccount": {
       "type": "object",
+      "additionalProperties": false,
       "properties": {
         "create": { "type": "boolean" },
         "name": { "type": "string" },

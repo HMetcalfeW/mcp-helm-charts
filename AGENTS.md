@@ -71,10 +71,10 @@ scripts/tests/  regression tests for the scripts
 - Use TCP probes on a named port unless upstream documents an HTTP health path.
 - Defaults are a single replica, a `ClusterIP` Service and no ingress.
 - `values.schema.json` must cover every new or changed value, and new objects are closed
-  (`additionalProperties: false`). The `mcp-server` schema does not meet this yet: it does
-  not close its root object and has no entries for `imagePullSecrets`, the three probes,
-  `podAnnotations`, `podLabels`, `podSecurityContext`, `securityContext`, `nodeSelector`,
-  `tolerations` or `affinity`. Do not close those gaps in an unrelated change.
+  (`additionalProperties: false`). The `mcp-server` schema closes its root and the objects
+  the chart defines. Objects that hold Kubernetes' or the user's own keys, such as `env`,
+  `resources` and the probes, stay open. Its root also allows `global` and `enabled`, so the
+  chart works as a dependency.
 - Name chart-specific scripts and workflows by chart, never generically.
 - The full scaffold for a new chart is in [CONTRIBUTING.md](CONTRIBUTING.md).
 

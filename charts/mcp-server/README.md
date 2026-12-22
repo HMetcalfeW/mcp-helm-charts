@@ -202,7 +202,7 @@ secrets:
 
 ## Parameters
 
-The schema does not reject most unknown keys, so check your spelling.
+A value the chart does not know, such as `comand` or `server.statefull`, fails the install or upgrade. The chart does not check the keys inside `env`, `secrets`, `resources`, annotations, labels, the probes, the security contexts, `nodeSelector`, `tolerations` or `affinity`, so check your spelling there. `global` and `enabled` are accepted for [parent charts](https://helm.sh/docs/chart_template_guide/subcharts_and_globals/) and ignored by this chart.
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
@@ -243,6 +243,7 @@ Upgrade with your values file, or with `--reset-then-reuse-values` (Helm 3.14 or
 
 Before you upgrade, check these:
 
+- **Unknown values.** A misspelled or unknown value, which 0.3.x ignored, now fails the upgrade. Correct or remove each key the error names, including top-level keys you added for your own use, such as YAML anchors. `--reset-then-reuse-values` carries such a key over, so upgrade with your corrected values file instead.
 - **Image pin.** If you set `image.tag: 3.4.1-uvx`, remove it. The pod would start, but keep that process leak and ignore `server.healthCheck`.
 - **Old workarounds.** `env.HOME: /tmp` and `--stateful --sessionTimeout` in `server.extraArgs` still work and are not doubled. Remove them unless you want sessions.
 - **Probes.** An `httpGet`, `exec` or `grpc` handler on the startup or liveness probe is now ignored unless `tcpSocket` is `null`.

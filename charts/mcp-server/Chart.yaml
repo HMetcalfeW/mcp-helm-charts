@@ -52,3 +52,5 @@ annotations:
       description: replicaCount above 1 now fails with server.stateful or the sse transport
     - kind: changed
       description: appVersion is the supergateway version, 4.5.0
+    - kind: changed
+      description: Unknown or misspelled values now fail the install or upgrade
