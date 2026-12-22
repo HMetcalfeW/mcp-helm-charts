@@ -49,6 +49,17 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
 {{/*
+The path MCP clients connect to. Supergateway serves SSE on /sse.
+*/}}
+{{- define "mcp-server.path" -}}
+{{- if and (eq .Values.mode "supergateway") (eq .Values.server.transport "sse") -}}
+/sse
+{{- else -}}
+{{- .Values.server.path | default "/mcp" -}}
+{{- end -}}
+{{- end }}
+
+{{/*
 What server.extraArgs says about one supergateway flag, read as the parser of
 supergateway 4.5.0 (yargs-parser) reads it: --flag, --flag=value, --flag false
 and --no-flag, the last one winning. Empty when the flag is not there. "true"

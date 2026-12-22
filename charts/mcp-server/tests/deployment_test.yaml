@@ -142,6 +142,8 @@ tests:
             - "/health"
             - "--healthCheck"
             - "server"
+            - "--streamableHttpPath"
+            - "/mcp"
       - notExists:
           path: spec.template.spec.containers[0].command
 
@@ -1708,6 +1710,8 @@ tests:
             - "/health"
             - "--healthCheck"
             - "server"
+            - "--streamableHttpPath"
+            - "/mcp"
 
   - it: should turn on sessions with the default timeout written as an integer
     template: deployment.yaml
@@ -1727,6 +1731,8 @@ tests:
             - "/health"
             - "--healthCheck"
             - "server"
+            - "--streamableHttpPath"
+            - "/mcp"
             - "--stateful"
             - "--sessionTimeout"
             - "1800000"
@@ -1750,6 +1756,8 @@ tests:
             - "/health"
             - "--healthCheck"
             - "server"
+            - "--streamableHttpPath"
+            - "/mcp"
             - "--stateful"
             - "--sessionTimeout"
             - "300000"
@@ -1773,6 +1781,8 @@ tests:
             - "/health"
             - "--healthCheck"
             - "server"
+            - "--streamableHttpPath"
+            - "/mcp"
             - "--stateful"
             - "--sessionTimeout"
             - "1000"
@@ -1798,6 +1808,8 @@ tests:
             - "/health"
             - "--healthCheck"
             - "server"
+            - "--streamableHttpPath"
+            - "/mcp"
             - "--stateful"
             - "--sessionTimeout"
             - "5000"
@@ -1822,6 +1834,8 @@ tests:
             - "/health"
             - "--healthCheck"
             - "server"
+            - "--streamableHttpPath"
+            - "/mcp"
             - "--sessionTimeout"
             - "1800000"
             - "--stateful"
@@ -1847,6 +1861,8 @@ tests:
             - "/health"
             - "--healthCheck"
             - "server"
+            - "--streamableHttpPath"
+            - "/mcp"
             - "--stateful"
             - "--sessionTimeout"
             - "300000"
@@ -1894,6 +1910,8 @@ tests:
             - '/health'
             - '--healthCheck'
             - 'server'
+            - '--streamableHttpPath'
+            - '/mcp'
             - '--stateful'
             - '--sessionTimeout=5000'
 
@@ -1917,6 +1935,8 @@ tests:
             - '/health'
             - '--healthCheck'
             - 'server'
+            - '--streamableHttpPath'
+            - '/mcp'
             - '--stateful'
             - '--session-timeout=5000'
 
@@ -1941,6 +1961,8 @@ tests:
             - '/health'
             - '--healthCheck'
             - 'server'
+            - '--streamableHttpPath'
+            - '/mcp'
             - '--stateful'
             - '--session-timeout'
             - '5000'
@@ -1965,6 +1987,8 @@ tests:
             - '/health'
             - '--healthCheck'
             - 'server'
+            - '--streamableHttpPath'
+            - '/mcp'
             - '--sessionTimeout'
             - '1800000'
             - '--stateful=true'
@@ -1989,6 +2013,8 @@ tests:
             - '/health'
             - '--healthCheck'
             - 'server'
+            - '--streamableHttpPath'
+            - '/mcp'
             - '--sessionTimeout'
             - '1800000'
             - '--stateful=false'
@@ -2014,6 +2040,8 @@ tests:
             - '/health'
             - '--healthCheck'
             - 'server'
+            - '--streamableHttpPath'
+            - '/mcp'
             - '--stateful'
             - '--sessionTimeout'
             - '1800000'
@@ -2039,6 +2067,8 @@ tests:
             - '/health'
             - '--healthCheck'
             - 'server'
+            - '--streamableHttpPath'
+            - '/mcp'
             - '--stateful'
             - '--sessionTimeout'
             - '1800000'
@@ -2218,6 +2248,84 @@ tests:
             - "streamableHttp"
             - "--healthEndpoint"
             - "/health"
+            - "--streamableHttpPath"
+            - "/mcp"
+
+  # ── Endpoint path ───────────────────────────────────────────────────────────
+  - it: should pass a custom server.path as --streamableHttpPath
+    template: deployment.yaml
+    set:
+      server.path: /tools/mcp
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --streamableHttpPath
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: /tools/mcp
+      - notContains:
+          path: spec.template.spec.containers[0].args
+          content: /mcp
+
+  - it: should pass no path flag with the sse transport
+    template: deployment.yaml
+    set:
+      server.transport: sse
+      server.path: /tools/mcp
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].args
+          content: --streamableHttpPath
+
+  - it: should pass no path flag when server.path is absent
+    template: deployment.yaml
+    set:
+      server.path: null
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].args
+          content: --streamableHttpPath
+
+  - it: should leave the path to --streamableHttpPath in extraArgs
+    template: deployment.yaml
+    set:
+      server.extraArgs: [--streamableHttpPath, /other]
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - "--stdio"
+            - "uvx test-server"
+            - "--port"
+            - "8000"
+            - "--outputTransport"
+            - "streamableHttp"
+            - "--healthEndpoint"
+            - "/health"
+            - "--healthCheck"
+            - "server"
+            - "--streamableHttpPath"
+            - "/other"
+
+  - it: should leave the path to --streamable-http-path=/other in extraArgs
+    template: deployment.yaml
+    set:
+      server.extraArgs: [--streamable-http-path=/other]
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - "--stdio"
+            - "uvx test-server"
+            - "--port"
+            - "8000"
+            - "--outputTransport"
+            - "streamableHttp"
+            - "--healthEndpoint"
+            - "/health"
+            - "--healthCheck"
+            - "server"
+            - "--streamable-http-path=/other"
 
   # ── HOME ────────────────────────────────────────────────────────────────────
   - it: should set HOME to /tmp by default
@@ -2338,12 +2446,14 @@ tests:
 
   # ── Values from an older release ────────────────────────────────────────────
   # `helm upgrade --reuse-values` from 0.3.x renders without the newer keys.
-  - it: should render without the keys added in 0.4.0
+  - it: should render without the keys added since 0.3.x
     template: deployment.yaml
     set:
       server.healthCheck: null
       server.stateful: null
       server.sessionTimeout: null
+      server.path: null
+      helmTest: null
       serviceAccount.automount: null
       enableServiceLinks: null
     asserts:
@@ -2384,6 +2494,8 @@ tests:
             - "/health"
             - "--healthCheck"
             - "server"
+            - "--streamableHttpPath"
+            - "/mcp"
             - "--stateful"
 
   # ── Schema rejections ───────────────────────────────────────────────────────

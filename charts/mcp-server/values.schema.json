@@ -51,6 +51,11 @@
           "minimum": 1,
           "maximum": 65535
         },
+        "path": {
+          "type": "string",
+          "pattern": "^/",
+          "description": "The path MCP clients connect to; ignored with the sse transport"
+        },
         "healthEndpoint": {
           "type": "string",
           "description": "Health check endpoint path"
@@ -72,6 +77,28 @@
           "type": "integer",
           "minimum": 1000,
           "description": "Idle session timeout in milliseconds, used only when stateful is true"
+        }
+      }
+    },
+    "helmTest": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The helm test hook",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "expect": {
+          "type": "string",
+          "enum": ["tools", "unauthorized"],
+          "description": "'tools': the server must list a tool; 'unauthorized': a request without a token must be answered 401"
+        },
+        "image": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Image that runs the check; it must have node",
+          "properties": {
+            "repository": { "type": "string", "minLength": 1 },
+            "tag": { "type": "string", "minLength": 1 }
+          }
         }
       }
     },

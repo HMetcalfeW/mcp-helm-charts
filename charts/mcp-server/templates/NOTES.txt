@@ -1,34 +1,23 @@
-{{- if eq .Values.mode "supergateway" }}
-{{- if not .Values.command }}
-WARNING: No command specified. Set `command` to the stdio MCP server command.
+{{ .Release.Name }} is installed ({{ .Values.mode }} mode{{ if eq .Values.mode "supergateway" }}: {{ .Values.command }}{{ end }}).
 
-    helm upgrade {{ .Release.Name }} mcp-helm-charts/mcp-server \
-      --set command="uvx mcp-server-fetch"
+MCP endpoint, from inside the cluster:
 
-{{- else }}
-
-{{ .Release.Name }} is running (supergateway): {{ .Values.command }}
-
-Transport: {{ .Values.server.transport }} on port {{ .Values.server.port }}
-
-{{- end }}
-{{- else }}
-
-{{ .Release.Name }} is running (native) on port {{ .Values.server.port }}
-
-{{- end }}
-
-Get the service endpoint:
-
-    kubectl get svc {{ include "mcp-server.fullname" . }} -n {{ .Release.Namespace }}
-
-Connect from within the cluster:
-
-    {{ include "mcp-server.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.port }}/mcp
+    http://{{ include "mcp-server.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.port }}{{ include "mcp-server.path" . }}
 {{- range .Values.extraPorts }}
-    {{ include "mcp-server.fullname" $ }}.{{ $.Release.Namespace }}.svc.cluster.local:{{ .servicePort | default .containerPort }}/mcp  ({{ .name }})
+    http://{{ include "mcp-server.fullname" $ }}.{{ $.Release.Namespace }}.svc.cluster.local:{{ .servicePort | default .containerPort }}  ({{ .name }}: the path is the server's own)
 {{- end }}
 
-Port-forward for local testing:
+From your machine:
 
     kubectl port-forward svc/{{ include "mcp-server.fullname" . }} {{ .Values.service.port }}:{{ .Values.service.port }} -n {{ .Release.Namespace }}
+    # then connect to http://localhost:{{ .Values.service.port }}{{ include "mcp-server.path" . }}
+{{- if and (.Values.helmTest | default dict).enabled (ne (include "mcp-server.path" .) "/sse") }}
+
+Once the pod is Ready, check that it answers MCP requests:
+
+    helm test {{ .Release.Name }} -n {{ .Release.Namespace }}
+{{- end }}
+{{- if include "mcp-server.sticky" . }}
+
+Connections and sessions live in the pod's memory: keep replicaCount at 1.
+{{- end }}
