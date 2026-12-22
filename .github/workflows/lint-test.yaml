@@ -1,50 +1,48 @@
 name: Lint and Test Charts
 
+# No path filters: `ci-ok` is meant to be a required check, so it must report on every PR.
 on:
-  push:
-    paths:
-      - "charts/**"
-      - "scripts/**"
-      - ".agents/**"
-      - ".claude/skills/**"
-      - "AGENTS.md"
-      - "CLAUDE.md"
-      - "Makefile"
-      - ".gitattributes"
-      - ".github/workflows/lint-test.yaml"
   pull_request:
-    paths:
-      - "charts/**"
-      - "scripts/**"
-      - ".agents/**"
-      - ".claude/skills/**"
-      - "AGENTS.md"
-      - "CLAUDE.md"
-      - "Makefile"
-      - ".gitattributes"
-      - ".github/workflows/lint-test.yaml"
+  push:
+    branches:
+      - main
+  workflow_call:
+    inputs:
+      all-charts:
+        description: Install every chart, not only the changed ones
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Only a newer push to the same PR cancels a run. Runs on main and runs called by a
+# release get a group of their own, so nothing cancels or queues behind them.
+concurrency:
+  group: lint-test-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
 
       - name: Set up Helm
-        uses: azure/setup-helm@v4
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
         with:
           version: v3.17.1
 
       - name: Set up Python (for chart-testing)
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
 
       - name: Set up chart-testing
-        uses: helm/chart-testing-action@v2
+        uses: helm/chart-testing-action@720270857a28afd41e2426521a7801db09e9b510  # v2.9.0
 
       - name: List changed charts
         id: list-changed
@@ -58,109 +56,132 @@ jobs:
         if: steps.list-changed.outputs.changed == 'true'
         run: ct lint --config ct.yaml
 
-  trivy:
-    name: Trivy security scan
+  make-ci:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Set up Helm
-        uses: azure/setup-helm@v4
-        with:
-          version: v3.17.1
-
-      - name: Install Trivy
-        run: |
-          sudo apt-get install -y wget apt-transport-https gnupg
-          wget -qO - https://aquasecurity.github.io/trivy-repo/deb/public.key | gpg --dearmor | sudo tee /usr/share/keyrings/trivy.gpg > /dev/null
-          echo "deb [signed-by=/usr/share/keyrings/trivy.gpg] https://aquasecurity.github.io/trivy-repo/deb generic main" | sudo tee /etc/apt/sources.list.d/trivy.list
-          sudo apt-get update && sudo apt-get install -y trivy
-
-      - name: Render charts for scanning
-        run: |
-          helm template test charts/mcp-server -f charts/mcp-server/ci/install-values.yaml --output-dir /tmp/rendered/supergateway
-          helm template test charts/mcp-server -f charts/mcp-server/ci/native-values.yaml --output-dir /tmp/rendered/native
-
-      - name: Scan rendered templates (misconfig)
-        run: trivy fs --severity MEDIUM,HIGH,CRITICAL --scanners misconfig --ignorefile .trivyignore --exit-code 1 /tmp/rendered
-
-      - name: Scan filesystem (vulns + secrets)
-        run: trivy fs --severity MEDIUM,HIGH,CRITICAL --scanners vuln,secret --exit-code 1 .
-
-  shellcheck:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Run shellcheck
-        run: make lint-scripts
-
-      - name: Check skills
-        if: always()
-        run: make check-skills
-
-  unit-test:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Helm
-        uses: azure/setup-helm@v4
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
         with:
           version: v3.17.1
 
       - name: Install helm-unittest plugin
         run: helm plugin install https://github.com/helm-unittest/helm-unittest.git --version 0.7.2
 
-      - name: Run unit tests
+      - name: Run the local gate
+        run: make ci
+
+  trivy:
+    name: Trivy security scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Set up Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
+        with:
+          version: v3.17.1
+
+      - name: Install Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567  # v0.3.1
+        with:
+          version: v0.77.0
+
+      - name: Render charts for scanning
         run: |
-          for chart in charts/*/; do
-            if [ -d "${chart}tests" ]; then
-              echo "==> Testing ${chart}"
-              helm unittest "${chart}"
+          set -euo pipefail
+          shopt -s nullglob
+          charts=(charts/*/)
+          if [[ ${#charts[@]} -eq 0 ]]; then
+            echo "::error::no charts found under charts/"
+            exit 1
+          fi
+          for chart in "${charts[@]}"; do
+            chart=${chart%/}
+            values_files=("$chart"/ci/*-values.yaml)
+            if [[ ${#values_files[@]} -eq 0 ]]; then
+              echo "::error::$chart has no ci/*-values.yaml, so it cannot be scanned"
+              exit 1
             fi
+            for values in "${values_files[@]}"; do
+              helm template test "$chart" -f "$values" \
+                --output-dir "$RUNNER_TEMP/rendered/${chart##*/}/$(basename "$values" .yaml)"
+            done
           done
 
-      - name: Check presets
-        run: make check-presets
+      - name: Scan rendered templates (misconfig)
+        run: trivy fs --severity MEDIUM,HIGH,CRITICAL --scanners misconfig --ignorefile .trivyignore --exit-code 1 "$RUNNER_TEMP/rendered"
+
+      - name: Scan filesystem (vulns + secrets)
+        run: trivy fs --severity MEDIUM,HIGH,CRITICAL --scanners vuln,secret --exit-code 1 .
 
   install-test:
     runs-on: ubuntu-latest
-    needs: [lint, shellcheck, unit-test]
+    needs: [lint, make-ci]
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
 
       - name: Set up Helm
-        uses: azure/setup-helm@v4
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
         with:
           version: v3.17.1
 
       - name: Set up Python (for chart-testing)
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
 
       - name: Set up chart-testing
-        uses: helm/chart-testing-action@v2
+        uses: helm/chart-testing-action@720270857a28afd41e2426521a7801db09e9b510  # v2.9.0
 
-      - name: List changed charts
-        id: list-changed
+      - name: Decide whether to install
+        id: decide
+        env:
+          ALL_CHARTS: ${{ inputs.all-charts }}
         run: |
-          changed=$(ct list-changed --config ct.yaml)
-          if [[ -n "$changed" ]]; then
-            echo "changed=true" >> "$GITHUB_OUTPUT"
+          if [[ "$ALL_CHARTS" == "true" ]]; then
+            echo "install=true" >> "$GITHUB_OUTPUT"
+          else
+            changed=$(ct list-changed --config ct.yaml)
+            if [[ -n "$changed" ]]; then
+              echo "install=true" >> "$GITHUB_OUTPUT"
+            fi
           fi
 
       - name: Create kind cluster
-        if: steps.list-changed.outputs.changed == 'true'
-        uses: helm/kind-action@v1
+        if: steps.decide.outputs.install == 'true'
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376  # v1.15.2
 
-      - name: Install changed charts
-        if: steps.list-changed.outputs.changed == 'true'
-        run: ct install --config ct.yaml
+      - name: Install charts
+        if: steps.decide.outputs.install == 'true'
+        env:
+          ALL_CHARTS: ${{ inputs.all-charts }}
+        run: |
+          if [[ "$ALL_CHARTS" == "true" ]]; then
+            ct install --config ct.yaml --all
+          else
+            ct install --config ct.yaml
+          fi
+
+  # The one check to require on main. It must list every other job in `needs`.
+  ci-ok:
+    name: ci-ok
+    runs-on: ubuntu-latest
+    if: always()
+    needs: [lint, make-ci, trivy, install-test]
+    steps:
+      - name: Require every job to succeed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          if ! jq -e 'length > 0 and all(.[]; .result == "success")' <<<"$NEEDS" >/dev/null; then
+            echo "::error::not every job succeeded (skipped and cancelled count as failure)"
+            exit 1
+          fi

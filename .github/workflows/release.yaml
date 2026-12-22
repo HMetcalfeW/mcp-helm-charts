@@ -1,22 +1,47 @@
 name: Release Charts
 
+# Started by hand only: a merge to main publishes nothing.
 on:
-  push:
-    branches:
-      - main
+  workflow_dispatch:
 
 permissions:
-  contents: write
-  pages: write
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
-  release:
+  # A job of its own, so another ref fails loudly instead of showing as skipped.
+  main-only:
     runs-on: ubuntu-latest
     steps:
+      - name: Require the main branch
+        run: |
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "::error::Release Charts runs only on refs/heads/main, not on $GITHUB_REF"
+            exit 1
+          fi
+
+  test:
+    needs: main-only
+    uses: ./.github/workflows/lint-test.yaml
+    with:
+      all-charts: true
+
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
+          # chart-releaser pushes the index to gh-pages with these credentials.
+          persist-credentials: true
 
       - name: Configure Git
         run: |
@@ -24,11 +49,29 @@ jobs:
           git config user.email "$GITHUB_ACTOR@users.noreply.github.com"
 
       - name: Set up Helm
-        uses: azure/setup-helm@v4
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
         with:
           version: v3.17.1
 
       - name: Run chart-releaser
-        uses: helm/chart-releaser-action@v1
+        uses: helm/chart-releaser-action@92c6b97fa9f664492a2592e0d1d80bc6bf378957  # v1.9.0
+        with:
+          # Without this, a re-run fails on the release that the first run already made.
+          skip_existing: true
         env:
           CR_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+
+      - name: Check that the index lists every chart version
+        run: |
+          git fetch origin gh-pages
+          git show FETCH_HEAD:index.yaml > "$RUNNER_TEMP/index.yaml"
+          missing=0
+          for chart in charts/*/Chart.yaml; do  # with no charts the literal glob makes yq fail
+            name=$(yq -e '.name' "$chart")
+            version=$(yq -e '.version' "$chart")
+            if ! n="$name" v="$version" yq -e '.entries[strenv(n)][] | select(.version == strenv(v))' "$RUNNER_TEMP/index.yaml" > /dev/null; then
+              echo "::error::$name $version is not in the published index: re-run the failed jobs of its first release run, or bump the version"
+              missing=1
+            fi
+          done
+          exit "$missing"
