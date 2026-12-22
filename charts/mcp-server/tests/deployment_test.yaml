@@ -1509,6 +1509,88 @@ tests:
       - notExists:
           path: spec.template.spec.containers[0].readinessProbe.httpGet
 
+  - it: should take httpGet overrides in native mode without a health path
+    template: deployment.yaml
+    set:
+      mode: native
+      startupProbe.httpGet.path: /startupz
+      livenessProbe.httpGet: {}
+      readinessProbe.httpGet.path: /readyz
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.httpGet
+          value:
+            path: /startupz
+            port: http
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
+          value:
+            port: http
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+          value:
+            path: /readyz
+            port: http
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe.tcpSocket
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.tcpSocket
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe.tcpSocket
+
+  - it: should keep the health path in a readiness httpGet without one in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      server.healthEndpoint: /healthz
+      readinessProbe.httpGet.port: 9090
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+          value:
+            path: /healthz
+            port: 9090
+
+  - it: should replace each handler in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      server.healthEndpoint: /healthz
+      startupProbe.exec.command: [startup-check]
+      livenessProbe.grpc.port: 8202
+      readinessProbe.exec.command: [readiness-check]
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.exec.command
+          value: [startup-check]
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.grpc.port
+          value: 8202
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.exec.command
+          value: [readiness-check]
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe.tcpSocket
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.tcpSocket
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+
+  - it: should leave out probes set to null in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      startupProbe: null
+      livenessProbe: null
+      readinessProbe: null
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe
+
   # ── The whole pod ───────────────────────────────────────────────────────────
   # Any field added, dropped or changed in either mode fails one of these two.
   # The checksums are the ones pinned in configmap_test.yaml and secret_test.yaml,

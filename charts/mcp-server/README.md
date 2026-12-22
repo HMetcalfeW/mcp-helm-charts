@@ -240,6 +240,8 @@ extraVolumeMounts:
 
 `strategy` is the Deployment's strategy, and `lifecycle` holds the container's hooks. A `preStop` hook runs within `terminationGracePeriodSeconds`. In supergateway mode, leave more than 5 seconds after the hook: supergateway gives a server process that long to stop.
 
+If you need `strategy.type: Recreate`, set it at the first install. On a release first installed with Helm 4, a later change to it is likely to be rejected (not tested on a cluster); uninstalling and installing again avoids that.
+
 ## Security
 
 - **MCP traffic reaches the pod logs.** In supergateway mode, at the default `info` level, requests, responses and `command` are logged in full. Treat `kubectl logs` output as sensitive. `--logLevel` `none` in `server.extraArgs` stops this, but hides errors too.

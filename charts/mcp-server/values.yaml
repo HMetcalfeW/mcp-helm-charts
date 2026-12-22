@@ -10,6 +10,7 @@ mode: supergateway
 #
 # Example:
 #   command: "uvx mcp-server-fetch"
+# It is readable in the pod spec, so never put a credential in it.
 command: ""
 
 # ── Native Mode ───────────────────────────────────────────────────────────────
@@ -56,6 +57,7 @@ server:
   # Idle session timeout in milliseconds. Used only when stateful is true.
   sessionTimeout: 1800000
   # Extra CLI flags passed to supergateway (supergateway mode only).
+  # They are readable in the pod spec, so never put a credential in them.
   extraArgs: []
 
 # ── Replica / Scaling ──────────────────────────────────────────────────────────
@@ -63,7 +65,8 @@ server:
 # stateful sessions: a client is then tied to one pod.
 replicaCount: 1
 
-# Deployment strategy, for example {type: Recreate}.
+# Deployment strategy, for example {type: Recreate}. Set Recreate at the first
+# install: see "Service and rollout" in README.md.
 strategy: {}
 
 # ── Resources ──────────────────────────────────────────────────────────────────

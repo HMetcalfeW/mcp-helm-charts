@@ -83,6 +83,33 @@ tests:
       - notExists:
           path: spec.loadBalancerSourceRanges
 
+  - it: should render annotations and source ranges in native mode
+    set:
+      mode: native
+      service.type: LoadBalancer
+      service.annotations:
+        example.com/owner: platform
+      service.loadBalancerSourceRanges:
+        - 10.0.0.0/8
+    asserts:
+      - equal:
+          path: metadata.annotations
+          value:
+            example.com/owner: platform
+      - equal:
+          path: spec.loadBalancerSourceRanges
+          value:
+            - 10.0.0.0/8
+
+  - it: should fail on source ranges without a LoadBalancer in native mode
+    set:
+      mode: native
+      service.loadBalancerSourceRanges:
+        - 10.0.0.0/8
+    asserts:
+      - failedTemplate:
+          errorPattern: "service.loadBalancerSourceRanges needs service.type LoadBalancer"
+
   - it: should set service.port apart from server.port
     set:
       service.type: NodePort
