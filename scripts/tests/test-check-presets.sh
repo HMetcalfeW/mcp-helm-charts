@@ -152,6 +152,10 @@ items:
         - name: listed
           image: {{ . | quote }}
 {{- end }}
+{{- with .Values.extraManifest }}
+---
+{{ . }}
+{{- end }}
 YAML
 }
 
@@ -311,6 +315,112 @@ new_case "pinned ephemeralContainer and image volume, beside an emptyDir"
 make_chart demo
 make_preset demo server.yaml "image: \"${PINNED}\"" "ephemeralImage: \"${PINNED}\"" "volumeImage: \"${PINNED}\""
 expect_pass "pinned ephemeralContainer and image volume" "1 of 1 presets passed"
+
+# ── YAML in the rendered manifests ─────────────────────────────────────────────
+# helm lint --strict wants a name on every document
+HEAD="kind: Fixture"$'\n'"  metadata: {name: extra}"
+
+# manifest_preset CHART LINE...: a pinned app container, then LINEs rendered as further YAML
+manifest_preset() {
+  local chart="$1"
+  shift
+  make_preset "$chart" server.yaml "image: \"${PINNED}\"" "extraManifest: |" "${@/#/  }"
+}
+
+# bad_tag WHAT TAG LINE...: rendered YAML that must be refused for its tag, with no backtrace
+bad_tag() {
+  local what="$1" tag="$2"
+  shift 2
+  new_case "$what"
+  make_chart demo
+  manifest_preset demo "$HEAD" "$@"
+  expect_fail "$what" "demo/presets/server.yaml: rendered manifests use the YAML tag \"${tag}\"" \
+    "0 of 1 presets passed"
+  assert_not_contains "$OUT" "exited with status" "${what}: no backtrace"
+}
+
+HIDDEN_LIST="  containers: [{name: hidden, image: \"busybox:latest\"}]"
+STD="tag:yaml.org,2002:"
+
+# tags on the mapping that holds the containers
+for tag in '!ruby/object' '!ruby/object:Object' '!ruby/object:Probe' '!ruby/object:Date' \
+  '!ruby/object:Time' '!ruby/hash:Foo' '!ruby/hash-with-ivars' '!ruby/struct:Foo' \
+  '!ruby/array:Foo' '!ruby/regexp' '!foo'; do
+  bad_tag "${tag} on a mapping" "$tag" "spec: ${tag}" "$HIDDEN_LIST"
+done
+bad_tag "!!set on a mapping" "${STD}set" "spec: !!set" "$HIDDEN_LIST"
+bad_tag "!!omap on a mapping" "${STD}omap" "spec: !!omap" "$HIDDEN_LIST"
+bad_tag "!!str on a mapping" "${STD}str" "spec: !!str" "  str: text" "$HIDDEN_LIST"
+
+# tags on the containers list itself
+for tag in '!omap' '!ruby/object:Object' '!ruby/hash:Foo' '!ruby/struct:Foo' '!ruby/array:Foo' \
+  '!ruby/regexp' '!foo'; do
+  bad_tag "${tag} on a sequence" "$tag" "spec:" "  containers: ${tag}" \
+    "    - {name: hidden, image: \"busybox:latest\"}"
+done
+for name in omap set; do
+  bad_tag "!!${name} on a sequence" "${STD}${name}" "spec:" "  containers: !!${name}" \
+    "    - {name: hidden, image: \"busybox:latest\"}"
+done
+
+bad_tag "!ruby/object on a scalar" '!ruby/object:Probe' "note: !ruby/object:Probe text"
+bad_tag "!!str on a scalar" "${STD}str" "a: !!str 1"
+bad_tag "!!map on an ordinary mapping" "${STD}map" "e: !!map {f: g}"
+bad_tag "tag in a later document" '!foo' "a: 1" "---" "$HEAD" "b: !foo 2"
+# the line is counted over all the rendered manifests, from 1
+line="$(helm template "${CHARTS}/demo" -f "${CHARTS}/demo/presets/server.yaml" | grep -n 'b: !foo 2')"
+assert_contains "$OUT" "\"!foo\" on line ${line%%:*}; tags are not allowed" "tag in a later document: line"
+bad_tag "tag with an escaped newline" '!a\nb' "note: !a%0Ab text"
+# newline, escape, right-to-left override and é; é stays raw with inspect on every ruby
+bad_tag "tag with control and non-ASCII characters" '!a\n\e\u202E\u00E9b' \
+  "note: !a%0A%1B%E2%80%AE%C3%A9b text"
+assert_not_contains "$OUT" $'\xe2\x80\xae' "tag with control and non-ASCII characters: no raw override"
+bad_tag "bare ! tag" '!' "spec: !" "$HIDDEN_LIST"
+bad_tag "tag on a mapping key" '!foo' "!foo key: v"
+bad_tag "tag on an anchored node" '!foo' "spec: &anchor !foo" "$HIDDEN_LIST"
+
+UNREADABLE="demo/presets/server.yaml: rendered manifests cannot be read as YAML: "
+
+# Helm renders both of these: it turns a float key into a string, and stops reading at "..."
+new_case "+.inf in the rendered manifests"
+make_chart demo
+manifest_preset demo "$HEAD" "+.inf: v"
+# Psych 3.1 cannot convert +.inf and later versions can
+if ruby -ryaml -e 'YAML.parse("+.inf: v").to_ruby' >/dev/null 2>&1; then
+  expect_pass "+.inf" "1 of 1 presets passed"
+else
+  expect_fail "+.inf" "${UNREADABLE}invalid value for Float(): \"+.inf\"" "0 of 1 presets passed"
+  assert_not_contains "$OUT" "exited with status" "+.inf: no backtrace"
+fi
+
+new_case "YAML syntax error after a document end marker"
+make_chart demo
+manifest_preset demo "$HEAD" "a: 1" "..." 'b: "open'
+expect_fail "syntax error" "$UNREADABLE" "0 of 1 presets passed"
+assert_not_contains "$OUT" "exited with status" "syntax error: no backtrace"
+assert_not_contains "$OUT" "helm template failed" "syntax error: the render passed"
+
+new_case "dates, symbols, anchors, merge keys, empty documents, quoted and block strings"
+make_chart demo
+manifest_preset demo "$HEAD" "date: 2026-12-21" "time: 2026-12-21T10:00:00Z" \
+  "local: 2026-12-21 10:00:00 +01:00" "symbol: :sym" \
+  "base: &base {name: aliased, image: \"${PINNED}\"}" \
+  "spec:" "  containers:" "    - *base" "    - <<: *base" "      name: merged" \
+  "---" "---" "# only a comment" "---" "$HEAD" \
+  'a: "!!str 1"' "b: '!ruby/object:Probe'" "c: |" "  !foo" "  d: !!map {}" "e: >-" "  !!seq [g]"
+expect_pass "ordinary YAML" "1 of 1 presets passed"
+
+new_case "unpinned image in the last of several documents"
+make_chart demo
+manifest_preset demo "$HEAD" "date: 2026-12-21" "---" "# only a comment" "---" \
+  "$HEAD" "spec:" "  containers: [{name: last, image: \"busybox:latest\"}]"
+expect_fail "last document" "container 'last': image \"busybox:latest\" uses the latest tag"
+
+new_case "unpinned image reached through an alias and a merge key"
+make_chart demo
+manifest_preset demo "$HEAD" 'base: &base {image: "busybox:latest"}' \
+  "spec:" "  containers:" "    - <<: *base" "      name: merged"
+expect_fail "merge key" "container 'merged': image \"busybox:latest\" uses the latest tag"
 
 # ── One plain YAML document ────────────────────────────────────────────────────
 IMAGE_LINE="image: \"${PINNED}\""

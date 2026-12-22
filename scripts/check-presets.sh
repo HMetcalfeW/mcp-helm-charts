@@ -9,7 +9,7 @@
 # final newline, and a non-empty mapping. It must pass `helm lint --strict` and `helm template`,
 # and every rendered container, initContainer, ephemeralContainer and image volume must name a
 # well-formed repository with a version tag (with a digit, not starting with `latest`) and an
-# `@sha256:` digest.
+# `@sha256:` digest. The rendered manifests may not use YAML tags, such as !!str or !foo.
 #
 # Usage:
 #   scripts/check-presets.sh [CHARTS]      CHARTS defaults to ./charts
@@ -116,9 +116,29 @@ def walk(node)
   end
 end
 
-@count = 0
-YAML.load_stream($stdin.read) { |document| walk(document) }
-puts "rendered no container images" if @count.zero?
+# For parsing and conversion only, so that a bug in the checks above still shows as a crash.
+# to_ruby raises more than Psych's own errors: Psych 3.1 gives ArgumentError for +.inf.
+def read_yaml
+  yield
+rescue StandardError => e
+  puts "rendered manifests cannot be read as YAML: #{e.message.tr("\r\n", " ")}"
+  exit
+end
+
+# No tag may reach to_ruby, which is as unsafe as load_stream: a tag can make it build any
+# object, or keep containers where walk() cannot see them. Without tags it builds plain values.
+documents = read_yaml { YAML.parse_stream($stdin.read).children }
+tagged = documents.flat_map(&:to_a).find(&:tag)
+if tagged
+  # nodes have a position from Psych 3.1; it counts lines from 0
+  line = " on line #{tagged.start_line + 1}" if tagged.respond_to?(:start_line)
+  # dump escapes control and non-ASCII characters: a tag can spell a newline as %0A
+  puts "rendered manifests use the YAML tag #{tagged.tag.dump}#{line}; tags are not allowed"
+else
+  @count = 0
+  read_yaml { documents.map(&:to_ruby) }.each { |value| walk(value) }
+  puts "rendered no container images" if @count.zero?
+end
 RUBY
 
 # report PATH REASON [DETAIL]
