@@ -318,5 +318,3 @@ Before you upgrade, check these:
 - **Labels.** `app.kubernetes.io/version` changes from `latest` to `4.5.0`. It is not in the selector.
 
 On any upgrade, with `env`, or with `secrets` and no `existingSecret`, the pod restarts when the chart version changes. Changing `nameOverride` on a release changes the Deployment's selector, which cannot be changed: the upgrade fails, or resources are replaced under new names.
-
-From an unreleased 0.4.x checkout, the same applies. In addition, an `httpGet`, `exec` or `grpc` on the startup or liveness probe, which 0.4.x ignored unless `tcpSocket` was `null`, now applies.
