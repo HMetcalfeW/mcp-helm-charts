@@ -69,6 +69,8 @@ row 1 'printf "\033[2J\n" >>"$md"' "${md}: line 7: hidden character U+001B"
 row 1 'printf "a\r\n" >>AGENTS.md' 'AGENTS.md: line 2: hidden character U+000D'
 row 1 'ln -s ../../../AGENTS.md "${skill}/linked.md"' "${skill}/linked.md: not a regular file"
 row 1 'rm "$link"; front other x' "${md}: name must be" "${link}: must be a symlink"
+row 1 'printf "a\342\200\250b\n" >>AGENTS.md; git add AGENTS.md' 'AGENTS.md: line 2: hidden character U+2028'
+row 1 'rm -rf .git' 'git ls-files failed'
 mkdir "$tmp/empty"
 run_path="$tmp/empty"
 row 1 ':' 'ruby not found'
