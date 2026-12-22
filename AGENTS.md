@@ -15,11 +15,12 @@ Artifact Hub lists it.
 ## 2. Commands
 
 ```bash
-make ci                              # local gate: lint + helm-unittest + script tests + skill check. Run before saying done.
+make ci                              # local gate: lint + helm-unittest + script tests + skill and preset checks. Run before saying done.
 make lint                            # helm lint + shellcheck
 make test CHART=<chart>              # helm-unittest for one chart (omit CHART for all)
 make test-scripts                    # stubbed regression tests for scripts/
 make check-skills                    # test the skill checker, then check .agents/skills and .claude/skills
+make check-presets                   # test the preset checker, then lint, render and check every chart preset (needs ruby)
 make template CHART=atlassian        # render a chart (fails for mcp-server, see below)
 make ct-lint                         # chart-testing lint; enforces the version increment (needs ct)
 make kind-test CHART=<chart>         # creates a local kind cluster and installs the chart
