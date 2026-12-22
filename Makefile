@@ -1,11 +1,14 @@
 CHART ?=
 
+# Values that chart-testing installs with. Some charts need them to render.
+CI_VALUES = $(if $(wildcard charts/$(CHART)/ci/install-values.yaml),-f charts/$(CHART)/ci/install-values.yaml)
+
 # ── Lint ─────────────────────────────────────────────────────────────────────
 .PHONY: lint
 lint: lint-charts lint-scripts ## Lint charts and scripts
 
 .PHONY: lint-charts
-lint-charts: ## Lint all Helm charts (or one: make lint-charts CHART=atlassian)
+lint-charts: ## Lint all Helm charts (or one: make lint-charts CHART=mcp-server)
 ifdef CHART
 	helm lint charts/$(CHART)
 else
@@ -18,19 +21,19 @@ endif
 .PHONY: lint-scripts
 lint-scripts: ## Lint shell scripts with shellcheck
 	@echo "==> Running shellcheck..."
-	shellcheck -x -P scripts scripts/*.sh scripts/tests/*.sh scripts/tests/stubs/*
+	shellcheck -x -P scripts scripts/*.sh scripts/tests/*.sh
 
 # ── Template ─────────────────────────────────────────────────────────────────
 .PHONY: template
-template: ## Render templates (make template CHART=atlassian)
+template: ## Render templates (make template CHART=mcp-server)
 ifndef CHART
-	$(error CHART is required. Usage: make template CHART=atlassian)
+	$(error CHART is required. Usage: make template CHART=mcp-server)
 endif
-	helm template test charts/$(CHART)
+	helm template test charts/$(CHART) $(CI_VALUES)
 
 # ── Unit Tests ───────────────────────────────────────────────────────────────
 .PHONY: test
-test: ## Run helm-unittest (all charts or one: make test CHART=atlassian)
+test: ## Run helm-unittest (all charts or one: make test CHART=mcp-server)
 ifdef CHART
 	helm unittest charts/$(CHART)
 else
@@ -47,11 +50,6 @@ endif
 ct-lint: ## Run chart-testing lint against changed charts
 	ct lint --config ct.yaml
 
-# ── Script Tests ─────────────────────────────────────────────────────────────
-.PHONY: test-scripts
-test-scripts: ## Run stubbed regression tests for the shell test tooling
-	bash scripts/tests/test-smoke-helpers.sh
-
 # ── Skill Check ──────────────────────────────────────────────────────────────
 .PHONY: check-skills
 check-skills: ## Test the skill checker, then check .agents/skills and .claude/skills
@@ -66,16 +64,17 @@ check-presets: ## Test the preset checker, then lint, render and check every cha
 
 # ── Kind Test ────────────────────────────────────────────────────────────────
 .PHONY: kind-test
-kind-test: ## Install chart into kind cluster (make kind-test CHART=atlassian)
+kind-test: ## Install chart into kind cluster (make kind-test CHART=mcp-server)
 ifndef CHART
-	$(error CHART is required. Usage: make kind-test CHART=atlassian)
+	$(error CHART is required. Usage: make kind-test CHART=mcp-server)
 endif
 	@clusters="$$(kind get clusters 2>/dev/null || true)"; \
 	if ! printf '%s\n' "$$clusters" | grep -qx mcp-helm-test; then \
 		echo "==> Creating kind cluster..."; \
 		kind create cluster --name mcp-helm-test; \
 	fi
-	helm upgrade --install test-$(CHART) charts/$(CHART) \
+	helm upgrade --install test-$(CHART) charts/$(CHART) $(CI_VALUES) \
+		--kube-context kind-mcp-helm-test \
 		--namespace mcp-test --create-namespace \
 		--wait --timeout 120s
 	@echo "==> Chart $(CHART) installed successfully"
@@ -84,19 +83,9 @@ endif
 kind-teardown: ## Delete kind test cluster
 	kind delete cluster --name mcp-helm-test
 
-# ── Smoke Test ───────────────────────────────────────────────────────────────
-.PHONY: smoke-test
-smoke-test: ## Smoke test with real credentials (make smoke-test CHART=atlassian)
-ifndef CHART
-	$(error CHART is required. Usage: make smoke-test CHART=atlassian)
-endif
-	@test -x scripts/smoke-test-$(CHART).sh || \
-		{ echo "Error: scripts/smoke-test-$(CHART).sh not found"; exit 1; }
-	./scripts/smoke-test-$(CHART).sh
-
 # ── CI ───────────────────────────────────────────────────────────────────────
 .PHONY: ci
-ci: lint test test-scripts check-skills check-presets ## Run lint + unit + script tests + skill + preset checks (CI shortcut)
+ci: lint test check-skills check-presets ## Run lint + unit + skill + preset checks (CI shortcut)
 
 # ── Help ─────────────────────────────────────────────────────────────────────
 .PHONY: help

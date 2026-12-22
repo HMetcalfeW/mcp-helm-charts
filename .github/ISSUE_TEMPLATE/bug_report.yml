@@ -17,7 +17,6 @@ body:
       description: Which part of the repository is affected?
       options:
         - mcp-server
-        - atlassian
         - repository tooling
     validations:
       required: true

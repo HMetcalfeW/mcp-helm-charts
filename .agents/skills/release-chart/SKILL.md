@@ -49,7 +49,7 @@ commands and git rules. Do the work in a git worktree of its own.
    root `README.md` chart table when the change alters what they say. A patch bump with no
    status change leaves `ROADMAP.md` and the README table alone.
 6. **Verify**: `make ci`; `make ct-lint` if `ct` is installed. Report anything not run.
-   Do not run `make kind-test` or `make smoke-test` unless the maintainer asked.
+   Do not run `make kind-test` unless the maintainer asked.
 7. **Hand off** per `AGENTS.md`: stage and give the commit commands, or, when a PR was
    requested, commit signed on your own branch and open a draft PR. The PR body states the
    old and new version, the bump reason, and the `verify-upstream` block if the image
@@ -61,7 +61,8 @@ commands and git rules. Do the work in a git worktree of its own.
 
 The maintainer merges the PR. `release.yaml` then publishes `<chart>-<version>` to GitHub
 Pages with chart-releaser, and Artifact Hub picks it up from the repository. Agents never
-tag, merge, publish, approve a PR or edit the workflows to speed this up.
+tag, merge, publish, approve a PR or edit the workflows to speed this up. Releases are paused
+for now, so a merge does not publish until they resume.
 
 ## Stop and ask when
 

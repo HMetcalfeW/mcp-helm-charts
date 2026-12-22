@@ -2,16 +2,23 @@
 
 [![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/mcp-helm-charts)](https://artifacthub.io/packages/search?repo=mcp-helm-charts)
 
-Production-ready Helm charts for deploying [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) servers on Kubernetes.
+Helm charts for deploying [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) servers on Kubernetes.
+
+The chart adds no login of its own, so anything that can reach the Service can use the tools, unless a native server does its own authentication. See [No authentication](charts/mcp-server/README.md#no-authentication).
 
 ## Available Charts
 
 | Chart | Description | Mode |
 |-------|-------------|------|
 | [mcp-server](charts/mcp-server/) | Generic chart for any MCP server | Supergateway (stdio) or Native (HTTP) |
-| [atlassian](charts/atlassian/) | Jira, Confluence, and Teamwork Graph | Native |
 
 See [ROADMAP.md](ROADMAP.md) for upcoming charts.
+
+## The `atlassian` chart was removed
+
+Do not use its versions 0.1.0 to 0.1.2. Their `mcp/atlassian:latest` image lacks the v0.22.0 fixes, so anyone reaching the server can use your account with no login ([GHSA-vc8m-84rp-53hx](https://github.com/sooperset/mcp-atlassian/security/advisories/GHSA-vc8m-84rp-53hx)) or a made-up token ([GHSA-wrhw-j3f9-8vc6](https://github.com/sooperset/mcp-atlassian/security/advisories/GHSA-wrhw-j3f9-8vc6)).
+
+If you installed it, uninstall it with `helm uninstall <release>`. Rotate the API token if untrusted workloads could reach the Service.
 
 ## Quick Start
 
@@ -50,18 +57,38 @@ helm install aws-docs mcp-helm-charts/mcp-server \
 
 For servers that speak HTTP directly (FastMCP, Go SDK, etc.):
 
-```bash
-helm install my-server mcp-helm-charts/mcp-server \
-  --set mode=native \
-  --set image.repository=my-org/my-mcp-server \
-  --set image.tag=latest \
-  --set 'nativeCommand[0]=mcp' \
-  --set 'nativeArgs[0]=run' \
-  --set 'nativeArgs[1]=--port' \
-  --set-string 'nativeArgs[2]=8000'
+```yaml
+# native-values.yaml
+mode: native
+image:
+  repository: registry.example.com/my-mcp-server
+  tag: "1.0.0"
+nativeCommand:
+  - python
+  - -m
+nativeArgs:
+  - my_mcp_server
+  - --host
+  - "0.0.0.0"
+  - --port
+  - "8000"
+# For a server with no HTTP /health path, probe the TCP port instead.
+startupProbe:
+  tcpSocket:
+    port: http
+livenessProbe:
+  tcpSocket:
+    port: http
+readinessProbe:
+  tcpSocket:
+    port: http
 ```
 
-Replace the image, command and arguments with your server's own. The server must listen on `0.0.0.0`. The chart probes `/health` by default; if your server has no such path, use the TCP probes shown in the [chart README](charts/mcp-server/README.md#native-mode).
+```bash
+helm install my-server mcp-helm-charts/mcp-server -f native-values.yaml
+```
+
+Replace the image, command and arguments with your server's own. The server must listen on `0.0.0.0` and on `server.port`. The chart probes `/health` by default; the TCP probes above are for a server with no such path. See the [chart README](charts/mcp-server/README.md#native-mode).
 
 A native server that serves more than one MCP endpoint from one process, one per port, adds the extra ports with `extraPorts`. Each entry becomes a named container port and a Service port targeting it, so a gateway can register each endpoint as its own upstream. Probes stay on `server.port`.
 
@@ -71,20 +98,12 @@ extraPorts:
     containerPort: 8001
 ```
 
-### Deploy Atlassian MCP
-
-```bash
-helm install atlassian mcp-helm-charts/atlassian \
-  --set secrets.atlassianApiKey=<your-key>
-```
-
 ## Chart Conventions
 
 All charts in this repo follow a consistent structure:
 
 - **Security first** — non-root, drop all capabilities, read-only root filesystem
-- **Read-only by default** — write operations disabled unless explicitly enabled
-- **Health probes** — HTTP health checks on configurable endpoints
+- **Health probes** — HTTP `GET /health` by default; TCP, exec or gRPC can replace it
 - **Secrets via k8s Secret** — credentials are never baked into ConfigMaps
 - **Configurable transport** — Streamable HTTP or SSE where supported
 - **Minimal footprint** — single replica, ClusterIP service, no ingress by default
@@ -105,7 +124,7 @@ make lint
 make template CHART=mcp-server
 
 # Run integration tests (requires kind)
-make kind-test CHART=atlassian
+make kind-test CHART=mcp-server
 ```
 
 ## License

@@ -31,7 +31,7 @@
 
 ## Testing performed
 
-<!-- Describe what you tested and how. Include kind/smoke test results if applicable. -->
+<!-- Describe what you tested and how. Include kind test results if applicable. -->
 
 ## Breaking changes
 

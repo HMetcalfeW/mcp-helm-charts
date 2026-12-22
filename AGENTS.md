@@ -6,33 +6,29 @@ directly. Section 9 says which git rules apply to whom.
 
 ## 1. Overview
 
-This repository holds Helm charts for Model Context Protocol (MCP) servers: `mcp-server`, a
-generic chart that wraps a stdio server with supergateway or runs a native HTTP server, and
-`atlassian`, a chart for the Atlassian MCP server. Charts are published when a change merges
-to `main`: chart-releaser builds each chart version, serves it from GitHub Pages, and
-Artifact Hub lists it.
+This repository holds Helm charts for Model Context Protocol (MCP) servers. It has one chart,
+`mcp-server`, a generic chart that wraps a stdio server with supergateway or runs a native HTTP
+server. Charts are published when a change merges to `main`: chart-releaser builds each chart
+version, serves it from GitHub Pages, and Artifact Hub lists it. Releases are paused for now.
 
 ## 2. Commands
 
 ```bash
-make ci                              # local gate: lint + helm-unittest + script tests + skill and preset checks. Run before saying done.
+make ci                              # local gate: lint + helm-unittest + skill and preset checks. Run before saying done.
 make lint                            # helm lint + shellcheck
 make test CHART=<chart>              # helm-unittest for one chart (omit CHART for all)
-make test-scripts                    # stubbed regression tests for scripts/
 make check-skills                    # test the skill checker, then check .agents/skills and .claude/skills
 make check-presets                   # test the preset checker, then lint, render and check every chart preset (needs ruby)
-make template CHART=atlassian        # render a chart (fails for mcp-server, see below)
+make template CHART=mcp-server       # render a chart, with its ci/install-values.yaml if present
 make ct-lint                         # chart-testing lint; enforces the version increment (needs ct)
 make kind-test CHART=<chart>         # creates a local kind cluster and installs the chart
 make kind-teardown                   # deletes that kind cluster
-make smoke-test CHART=atlassian      # end-to-end with real credentials from .env
 ```
 
 - `mcp-server` fails on defaults by design (`command` is required), so `make template` and
-  `make kind-test` fail for it, because neither passes a values file. Render it with
-  `helm template test charts/mcp-server -f charts/mcp-server/ci/install-values.yaml`.
-- Run `make kind-test`, `make kind-teardown` and `make smoke-test` only when the maintainer
-  asks. `make smoke-test` uses real credentials: never read, print or commit `.env`.
+  `make kind-test` pass the chart's `ci/install-values.yaml`. Render native mode with
+  `helm template test charts/mcp-server -f charts/mcp-server/ci/native-values.yaml`.
+- Run `make kind-test` and `make kind-teardown` only when the maintainer asks.
 - `.github/workflows/lint-test.yaml` is the authority on tool versions. It pins Helm and
   helm-unittest; chart-testing follows the default of `helm/chart-testing-action@v2`. Local
   versions can differ. A missing tool is a stop: name it and its install command; do not
@@ -42,12 +38,12 @@ make smoke-test CHART=atlassian      # end-to-end with real credentials from .en
   secrets across the tree) and `ct install` on kind. For any change under `charts/`, also
   run `make ct-lint`; it needs `ct` and a fetched `origin/main` to compare against. Say
   which of these you could not run.
-- If `README.md` or `CONTRIBUTING.md` disagree with this file about a command (for example
-  `make template CHART=mcp-server`, which fails), this file reflects the current tree.
+- If `README.md` or `CONTRIBUTING.md` disagree with this file about a command, this file
+  reflects the current tree.
 
 ## 3. Repo layout
 
-This is the target layout for a chart. `atlassian` and `mcp-server` both match it.
+This is the target layout for a chart. `mcp-server` matches it.
 
 ```
 charts/<chart>/
@@ -55,8 +51,8 @@ charts/<chart>/
   templates/    chart templates and NOTES.txt
   tests/        helm-unittest suites, one per template
   ci/           install-values.yaml for ct lint and ct install
-scripts/        shared helpers and scripts/smoke-test-<chart>.sh
-scripts/tests/  regression tests for the scripts, with stubs
+scripts/        repository check scripts
+scripts/tests/  regression tests for the scripts
 .github/        workflows, PR template, CODEOWNERS
 ```
 
@@ -70,13 +66,11 @@ scripts/tests/  regression tests for the scripts, with stubs
 - Use TCP probes on a named port unless upstream documents an HTTP health path.
 - Defaults are a single replica, a `ClusterIP` Service and no ingress.
 - `values.schema.json` must cover every new or changed value, and new objects are closed
-  (`additionalProperties: false`). Existing schemas do not meet this yet: neither chart
-  closes its root object, `mcp-server` has no entries for `imagePullSecrets`, the three
-  probes, `podAnnotations`, `podLabels`, `podSecurityContext`, `securityContext`,
-  `nodeSelector`, `tolerations` or `affinity`. Do not close those gaps in an unrelated change.
-  `atlassian` does not support `podLabels`, `nodeSelector`, `tolerations` or `affinity` yet;
-  adding one means `values.yaml`, the template, the schema and tests together.
-- Name scripts and workflows by chart (`scripts/smoke-test-<chart>.sh`), never generically.
+  (`additionalProperties: false`). The `mcp-server` schema does not meet this yet: it does
+  not close its root object and has no entries for `imagePullSecrets`, the three probes,
+  `podAnnotations`, `podLabels`, `podSecurityContext`, `securityContext`, `nodeSelector`,
+  `tolerations` or `affinity`. Do not close those gaps in an unrelated change.
+- Name chart-specific scripts and workflows by chart, never generically.
 - The full scaffold for a new chart is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## 5. Testing
@@ -87,8 +81,7 @@ scripts/tests/  regression tests for the scripts, with stubs
   that `deployment_test.yaml` overrides suite-wide, and `extra_ports_test.yaml`, for
   `extraPorts` across the Deployment and Service.
 - For new and changed tests, negative cases use `failedTemplate`: one for each `required`
-  or `fail` path and one for each schema rejection. `mcp-server`'s suites use it;
-  `atlassian`'s do not yet. Do not backfill them in an unrelated change.
+  or `fail` path and one for each schema rejection. `mcp-server`'s suites use it.
 - `mcp-server` has two modes, supergateway and native. They are separate output paths; test both.
 - A script change gets a case under `scripts/tests/`.
 - Test credentials are obvious dummies, never real or token-shaped values.
@@ -133,7 +126,7 @@ and tell the maintainer.
   `gh pr edit <n> --base main` and merge `origin/main` into the child branch (merge, not
   rebase), so its diff shrinks to its own files.
 - Never push to `main`, force-push, tag, merge a PR or approve one.
-- Use conventional commits with a scope, such as `fix(atlassian): ...`, with a first line
+- Use conventional commits with a scope, such as `fix(mcp-server): ...`, with a first line
   under 72 characters.
 - No `Co-Authored-By` trailers and no "Generated with" lines.
 - Use one git worktree per task.

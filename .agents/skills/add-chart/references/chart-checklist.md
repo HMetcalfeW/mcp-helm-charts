@@ -8,7 +8,7 @@ name; `<port-name>` is the named container port.
 - [ ] `apiVersion: v2`, `type: application`, `version: 0.1.0`
 - [ ] `appVersion` equals the verified tag (or `latest`, said plainly in the PR)
 - [ ] `home` and `sources` are real URLs taken from the `verify-upstream` block
-- [ ] `maintainers` entry matches the existing charts
+- [ ] `maintainers` entry matches `mcp-server`
 - [ ] annotations: `artifacthub.io/category`, `artifacthub.io/license`, `artifacthub.io/links`,
       `artifacthub.io/images` (fixed image), and `artifacthub.io/changes` with exactly one
       `kind: added` entry
@@ -86,10 +86,6 @@ name; `<port-name>` is the named container port.
       `released` in the fitting priority table
 - [ ] root `README.md` chart table row added
 - [ ] `.github/ISSUE_TEMPLATE/bug_report.yml` chart dropdown option added
-- [ ] `scripts/smoke-test-<chart>.sh` (executable, chart-scoped) reusing `scripts/test-helpers.sh`
-- [ ] `.github/workflows/smoke-test-<chart>.yaml` (`workflow_dispatch`, secrets from Actions)
-- [ ] a script that only composes `scripts/test-helpers.sh` functions needs no new test; any
-      new logic gets a case under `scripts/tests/`
 
 ## Gate
 
