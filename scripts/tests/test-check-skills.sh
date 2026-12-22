@@ -45,11 +45,13 @@ row() {
 
 row 0 ':' '1 skills OK'
 row 0 'front demo "$(long 1024)"' '1 skills OK'
+row 0 'front demo "$(printf "x\nlicense: x\ncompatibility: x\nmetadata: {}")"' '1 skills OK'
 row 1 'rm "$md"' "${skill}: SKILL.md is missing"
 row 1 'mv "$md" "${skill}/skill.md"' "${skill}: SKILL.md is missing"
 row 1 'rm "$link"' "${link}: must be a symlink"
 row 1 'rm "$link"; cp -R "$skill" "$link"' "${link}: must be a symlink"
 row 1 'rm "$link"; ln -s "$PWD/$skill" "$link"' "${link}: must be a symlink"
+row 1 'mkdir -p "$tmp/other/$skill"; mv .claude "$tmp/other"; ln -s "$tmp/other/.claude" .claude' "${link}: must be a symlink"
 row 1 'ln -s ../../.agents/skills/ghost .claude/skills/ghost' '.claude/skills/ghost: has no skill'
 row 1 'rm -r .agents .claude' '.agents/skills: no skills found'
 row 1 'printf "# no frontmatter\n" >"$md"' "${md}: frontmatter is missing"
@@ -57,6 +59,7 @@ row 1 'front demo "["' "${md}: frontmatter is not valid YAML"
 row 1 'printf -- "---\n- a\n---\n" >"$md"' "${md}: frontmatter is not a map"
 row 1 'front other x' "${md}: name must be \"demo\""
 row 1 'front demo "\" \""' "${md}: description must be"
+row 1 'front demo "$(printf "x\nhooks: {}\nallowed-tools: Bash")"' 'field "hooks"' 'field "allowed-tools"'
 row 1 'front demo "$(long 1025)"' "${md}: description must be"
 row 1 'printf "ok\ncaf\351\n" >>AGENTS.md' 'AGENTS.md: line 3: invalid UTF-8'
 row 1 'printf "a\342\200\256b\n" >>CLAUDE.md' 'CLAUDE.md: line 2: hidden character U+202E'

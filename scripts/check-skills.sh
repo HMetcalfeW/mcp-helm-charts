@@ -12,6 +12,8 @@ exec ruby -Eutf-8:utf-8 -ryaml - "${1:-$(dirname "${BASH_SOURCE[0]}")/..}" <<'RU
 # encoding: utf-8
 # control, format (bidi, zero-width, tag), line separator, private-use and invisible characters
 HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Default_Ignorable_Code_Point}]/
+# others, such as hooks or allowed-tools, can run commands or widen permissions
+FIELDS = %w[name description license compatibility metadata].freeze
 
 Dir.chdir(ARGV.fetch(0))
 @failures = 0
@@ -32,6 +34,7 @@ def check_frontmatter(path, name)
   data = YAML.safe_load(front)
   return report(path, 'frontmatter is not a map') unless data.is_a?(Hash)
 
+  (data.keys - FIELDS).each { |key| report(path, "unsupported frontmatter field #{key.inspect}") }
   report(path, "name must be #{name.inspect}") unless data['name'] == name
   text = data['description']
   return if text.is_a?(String) && !text.strip.empty? && text.length <= 1024
@@ -52,9 +55,11 @@ skills.each do |name|
     report(dir, 'SKILL.md is missing')
   end
   link = ".claude/skills/#{name}"
-  next if File.symlink?(link) && File.readlink(link) == "../../#{dir}"
+  # the text alone is not enough: a symlinked parent can lead the same text elsewhere
+  real = File.realpath(link) if File.symlink?(link) && File.exist?(link)
+  next if real == "#{File.realpath('.')}/#{dir}" && File.readlink(link) == "../../#{dir}"
 
-  report(link, "must be a symlink to ../../#{dir}")
+  report(link, "must be a symlink to ../../#{dir} that resolves inside this repository")
 end
 (entries('.claude/skills') - skills).each do |name|
   report(".claude/skills/#{name}", "has no skill in .agents/skills/#{name}")

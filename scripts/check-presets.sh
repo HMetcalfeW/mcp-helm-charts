@@ -34,24 +34,28 @@ def helm(preset, *args)
   nil
 end
 
+# Every value under a repeated key, not only the first: Kubernetes uses the last.
 def lookup(mapping, wanted)
-  pair = mapping.children.each_slice(2).find { |key, _| key.respond_to?(:value) && key.value == wanted }
-  pair && pair.last
+  mapping.children.each_slice(2).select { |key, _| key.respond_to?(:value) && key.value == wanted }.map(&:last)
 end
 
 # Walks the parse tree of every rendered document, so no YAML tag can build an object.
 def check_images(preset, manifest)
   found = 0
   YAML.parse_stream(manifest).each do |node|
-    next unless node.is_a?(Psych::Nodes::Mapping) && (value = lookup(node, 'image'))
+    next unless node.is_a?(Psych::Nodes::Mapping)
 
-    # an image volume names its image in `reference`
-    value = lookup(value, 'reference') if value.is_a?(Psych::Nodes::Mapping)
-    image = value.value if value.respond_to?(:value)
-    found += 1
-    next if image.to_s =~ PINNED
+    lookup(node, 'image').each do |value|
+      # an image volume names its image in `reference`; a mapping without one fails below
+      refs = value.is_a?(Psych::Nodes::Mapping) ? lookup(value, 'reference') : []
+      (refs.empty? ? [value] : refs).each do |ref|
+        image = ref.value if ref.respond_to?(:value)
+        found += 1
+        next if image.to_s =~ PINNED
 
-    report(preset, "image #{image.inspect} needs a version tag and an @sha256: digest")
+        report(preset, "image #{image.inspect} needs a version tag and an @sha256: digest")
+      end
+    end
   end
   report(preset, 'rendered no image') if found.zero?
 end

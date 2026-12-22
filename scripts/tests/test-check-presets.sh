@@ -26,10 +26,10 @@ spec:
     metadata: {labels: {app: demo}}
     spec:
       {{- with .Values.image }}
-      containers: [{name: app, image: {{ . | quote }}}]
+      containers: [{name: app, image: {{ . | quote }}{{ with $.Values.lastImage }}, image: {{ . | quote }}{{ end }}}]
       {{- end }}
       {{- with .Values.volumeImage }}
-      volumes: [{name: data, image: {reference: {{ . | quote }}}}]
+      volumes: [{name: data, image: {reference: {{ . | quote }}{{ with $.Values.lastRef }}, reference: {{ . | quote }}{{ end }}}}]
       {{- end }}
 {{ with .Values.hookImage }}
 ---
@@ -83,6 +83,7 @@ for image in "app:latest@sha256:$hex" "app:latest-3@sha256:$hex" "app:stable@sha
 done
 row 1 'native "image: $pinned" "hookImage: busybox:1.0"' "${good}: image \"busybox:1.0\""
 row 1 'native "image: $pinned" "volumeImage: busybox:1.0"' "${good}: image \"busybox:1.0\""
+row 1 'native "image: $pinned" "lastImage: app:2" "volumeImage: $pinned" "lastRef: app:3"' 'image "app:2"' 'image "app:3"'
 row 1 'native' "${good}: rendered no image"
 row 1 'native "image: app"; cp "$good" "$presets/two.yaml"' "${good}: image \"app\"" "${presets}/two.yaml: image"
 row 1 'rm -r charts' 'charts: not a directory'
