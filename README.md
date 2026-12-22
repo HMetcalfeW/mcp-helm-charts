@@ -55,11 +55,13 @@ helm install my-server mcp-helm-charts/mcp-server \
   --set mode=native \
   --set image.repository=my-org/my-mcp-server \
   --set image.tag=latest \
-  --set nativeCommand[0]=mcp \
-  --set nativeArgs[0]=run \
-  --set nativeArgs[1]=--port \
-  --set nativeArgs[2]=8000
+  --set 'nativeCommand[0]=mcp' \
+  --set 'nativeArgs[0]=run' \
+  --set 'nativeArgs[1]=--port' \
+  --set-string 'nativeArgs[2]=8000'
 ```
+
+Replace the image, command and arguments with your server's own. The server must listen on `0.0.0.0`. The chart probes `/health` by default; if your server has no such path, use the TCP probes shown in the [chart README](charts/mcp-server/README.md#native-mode).
 
 A native server that serves more than one MCP endpoint from one process, one per port, adds the extra ports with `extraPorts`. Each entry becomes a named container port and a Service port targeting it, so a gateway can register each endpoint as its own upstream. Probes stay on `server.port`.
 
