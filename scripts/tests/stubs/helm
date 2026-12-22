@@ -1,7 +1,0 @@
-#!/usr/bin/env bash
-#
-# Stub helm for scripts/tests/test-smoke-helpers.sh. Installs nothing.
-#
-set -euo pipefail
-
-echo "helm $*" >>"${STUB_LOG_DIR:?}/helm.log"

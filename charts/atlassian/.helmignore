@@ -1,8 +1,0 @@
-# Patterns to ignore when building packages
-.DS_Store
-*.swp
-*.swo
-*.tmp
-.git
-.gitignore
-tests/

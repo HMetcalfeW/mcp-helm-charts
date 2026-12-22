@@ -1,6 +1,6 @@
 ---
 name: add-chart
-description: "Add a new per-server Helm chart under charts/ for an MCP server image. Use when the maintainer asks to add, create, scaffold or implement a chart for a named server such as mcp/<name> or a ROADMAP.md entry. Runs verify-upstream first, scaffolds the chart with closed schema, secure defaults and negative tests, and wires README, ROADMAP, smoke test and workflow. Stops if the upstream is stdio-only or the maintainer did not ask for this chart."
+description: "Add a new per-server Helm chart under charts/ for an MCP server image. Use when the maintainer asks to add, create, scaffold or implement a chart for a named server such as mcp/<name> or a ROADMAP.md entry. Runs verify-upstream first, scaffolds the chart with closed schema, secure defaults and negative tests, and wires README, ROADMAP and the bug report form. Stops if the upstream is stdio-only or the maintainer did not ask for this chart."
 license: Apache-2.0
 compatibility: "Needs helm, helm-unittest and shellcheck on PATH, plus the network access verify-upstream needs (hub.docker.com, raw.githubusercontent.com, github.com). ct is optional. Works in Claude Code and Codex."
 ---
@@ -39,15 +39,15 @@ Check these before any file is written. Each is a stop: report it and ask.
    (`<repo>/tree/<commit>/<directory>`), or the repo URL when the source directory is the
    repository root. `sources` lists the image page from the "CHART.YAML" line, then that
    `home` URL, then the repo URL if it differs. If any of these is `UNVERIFIED`, stop.
-3. **Scaffold** per `CONTRIBUTING.md` section 1. From `charts/atlassian` you may reuse
+3. **Scaffold** per `CONTRIBUTING.md` section 1. From `charts/mcp-server` you may reuse
    the `_helpers.tpl` patterns, the checksum annotation pattern, the test layout and the
    security contexts. Everything specific to the server (ports, flags, env vars, transport,
-   paths, probes) comes from the `verify-upstream` block, never from atlassian. It does not
+   paths, probes) comes from the `verify-upstream` block, never from `mcp-server`. It does not
    yet follow every rule below, so do not copy a pattern you have not checked against them.
 4. **`Chart.yaml`**: `version: 0.1.0`. `appVersion` and the default `image.tag` come from
    the verified tag; if upstream publishes only `latest`, use `latest` and say so in the PR.
    Set `home` and `sources` as in step 2, and `maintainers`. Add the Artifact Hub
-   annotations the other charts carry (`category`, `license`, `links`, and `images` when the
+   annotations `mcp-server` carries (`category`, `license`, `links`, and `images` when the
    image is fixed), with `artifacthub.io/changes` as one entry: `kind: added`.
 5. **`values.yaml` and `values.schema.json`.** Close the schema: `additionalProperties: false`
    at the root and on every object the chart defines, `minLength: 1` on image fields, an
@@ -66,15 +66,11 @@ Check these before any file is written. Each is a stop: report it and ask.
    parameters table that matches `values.yaml`; the server's egress destinations; links to
    the image and upstream repo.
 10. **Repo wiring**: set the chart's `ROADMAP.md` status to `released` (the merge is the
-    release). If `ROADMAP.md` has no row for it, add one with status `released` in the
+    release; releases are paused for now). If `ROADMAP.md` has no row for it, add one with status `released` in the
     fitting priority table. Add the chart to the root `README.md` chart table and to the
-    chart dropdown in `.github/ISSUE_TEMPLATE/bug_report.yml`. Add
-    `scripts/smoke-test-<chart>.sh` and `.github/workflows/smoke-test-<chart>.yaml` per
-    `CONTRIBUTING.md` sections 4 and 5; read the atlassian smoke script and workflow first.
-    A smoke script that only composes functions from `scripts/test-helpers.sh` needs no new
-    test under `scripts/tests/`; any new logic in a script does.
+    chart dropdown in `.github/ISSUE_TEMPLATE/bug_report.yml`.
 11. **Verify**: `make ci`; `make ct-lint` if `ct` is installed. Do not run `make kind-test`
-    or `make smoke-test` unless the maintainer asked. Then hand off or open a draft PR per
+    unless the maintainer asked. Then hand off or open a draft PR per
     `AGENTS.md`. Agents never merge, tag or publish.
 
 ## Template rules
@@ -109,7 +105,7 @@ These apply to every new chart from the first commit.
 
 - `make ci` passes with the new chart present.
 - The PR body holds the `verify-upstream` block, and no secret appears anywhere.
-- The handoff lists what was not run (`ct`, kind, smoke) and every `UNVERIFIED` fact.
+- The handoff lists what was not run (`ct`, kind) and every `UNVERIFIED` fact.
 - The PR flags for kind-install confirmation: the container user and writable paths (the
   chart assumes UID/GID 10001 and a `/tmp` `emptyDir` when upstream does not say), and any
   `httpGet` probe.

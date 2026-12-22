@@ -9,7 +9,6 @@ Status: planned / in-progress / released.
 
 | Chart | Docker Image | Pulls | Stars | Status |
 |-------|-------------|-------|-------|--------|
-| atlassian | `mcp/atlassian` | 78k | 23 | in-progress |
 | fetch | `mcp/fetch` | 1.3M | 54 | planned |
 | slack | `mcp/slack` | 294k | 24 | planned |
 | notion | `mcp/notion` | 131k | 34 | planned |

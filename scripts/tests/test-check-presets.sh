@@ -3,8 +3,7 @@
 # test-check-presets.sh — Regression tests for scripts/check-presets.sh.
 #
 # Small fixture charts are built at run time under a mktemp directory and rendered with the
-# real helm, not the stub in scripts/tests/stubs/. Helm and ruby are required, as they are
-# for the checker itself.
+# real helm. Helm and ruby are required, as they are for the checker itself.
 #
 # Usage:
 #   ./scripts/tests/test-check-presets.sh

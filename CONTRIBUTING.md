@@ -4,7 +4,7 @@ Thank you for your interest in contributing to MCP Helm Charts.
 
 ## Publishing
 
-Charts are published automatically via [chart-releaser-action](https://github.com/helm/chart-releaser-action) on merge to `main`. The Helm repository is hosted on GitHub Pages:
+Charts are published automatically via [chart-releaser-action](https://github.com/helm/chart-releaser-action) on merge to `main`. Releases are paused for now. The Helm repository is hosted on GitHub Pages:
 
 ```bash
 helm repo add mcp-helm-charts https://hmetcalfew.github.io/mcp-helm-charts
@@ -42,7 +42,7 @@ charts/<chart-name>/
     └── notes_test.yaml
 ```
 
-Use an existing chart (e.g., `charts/atlassian/`) as a reference.
+Use an existing chart (e.g., `charts/mcp-server/`) as a reference.
 
 Also add the new chart to the `chart` dropdown in `.github/ISSUE_TEMPLATE/bug_report.yml`.
 
@@ -64,43 +64,21 @@ Every chart must have:
 | Lint | `helm lint`, `shellcheck` | Template syntax, script correctness |
 | Unit | `helm-unittest` | Template rendering for all value combinations |
 | Install | `ct install` with `ci/install-values.yaml` | Deploys into kind with no real credentials |
-| Smoke | `scripts/smoke-test-<chart>.sh` | End-to-end with real upstream credentials |
 
 Run locally:
 
 ```bash
-make ci                            # Lint + helm-unittest + script tests + skill and preset checks (the gate)
+make ci                            # Lint + helm-unittest + skill and preset checks (the gate)
 make lint                          # Helm lint + shellcheck
 make test CHART=<chart-name>       # Unit tests
 make kind-test CHART=<chart-name>  # Install into kind
-make smoke-test CHART=<chart-name> # E2E with real credentials (requires .env)
 ```
 
 ### 4. Naming conventions
 
-This repo will hold many charts. All names must be **chart-scoped** so it's clear what each file belongs to:
+This repo will hold many charts. Chart-specific scripts and CI workflows must be **chart-scoped**: put the chart name in the file name, so it's clear what each file belongs to.
 
-- Scripts: `scripts/smoke-test-<chart>.sh` (not `smoke-test.sh`)
-- CI workflows: `.github/workflows/smoke-test-<chart>.yaml` (not `smoke-test.yaml`)
-- Shared helpers: `scripts/test-helpers.sh` (truly shared logic only)
-
-### 5. CI workflows
-
-When adding a chart, create a chart-specific smoke test workflow:
-
-```
-.github/workflows/smoke-test-<chart>.yaml
-```
-
-The generic workflows (`lint-test.yaml`, `release.yaml`) apply to all charts automatically.
-
-### 6. Smoke test credentials
-
-For local smoke testing, create a `.env` file (git-ignored) with the required environment variables. See `.env.example` for the template.
-
-Do **not** commit credentials. CI smoke tests pull secrets from GitHub Actions secrets.
-
-### 7. Pull request checklist
+### 5. Pull request checklist
 
 See the [PR template](.github/PULL_REQUEST_TEMPLATE.md) for the full checklist. At minimum:
 
@@ -143,7 +121,7 @@ Skill files under `.agents/skills/` must use LF line endings, because the Ruby v
 - [helm-unittest](https://github.com/helm-unittest/helm-unittest) plugin
 - [shellcheck](https://www.shellcheck.net/)
 - [Ruby](https://www.ruby-lang.org/) (ships with macOS; `apt install ruby` on Debian and Ubuntu), for `make check-skills` and `make check-presets`
-- [kind](https://kind.sigs.k8s.io/) (for install and smoke tests)
+- [kind](https://kind.sigs.k8s.io/) (for install tests)
 - [chart-testing (ct)](https://github.com/helm/chart-testing) (optional, used in CI)
 
 ## Code of Conduct

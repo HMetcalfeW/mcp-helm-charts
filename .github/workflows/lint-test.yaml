@@ -79,14 +79,8 @@ jobs:
 
       - name: Render charts for scanning
         run: |
-          mkdir -p /tmp/rendered
-          for chart in charts/*/; do
-            name=$(basename "$chart")
-            case "$name" in
-              mcp-server) helm template test "$chart" --set command="uvx test-server" --output-dir /tmp/rendered ;;
-              *)          helm template test "$chart" --output-dir /tmp/rendered 2>/dev/null || true ;;
-            esac
-          done
+          helm template test charts/mcp-server -f charts/mcp-server/ci/install-values.yaml --output-dir /tmp/rendered/supergateway
+          helm template test charts/mcp-server -f charts/mcp-server/ci/native-values.yaml --output-dir /tmp/rendered/native
 
       - name: Scan rendered templates (misconfig)
         run: trivy fs --severity MEDIUM,HIGH,CRITICAL --scanners misconfig --ignorefile .trivyignore --exit-code 1 /tmp/rendered
@@ -102,9 +96,6 @@ jobs:
 
       - name: Run shellcheck
         run: make lint-scripts
-
-      - name: Run script regression tests
-        run: make test-scripts
 
       - name: Check skills
         if: always()

@@ -2,10 +2,6 @@
 # Real deployments specify namespace via helm install -n.
 KSV-0110
 
-# KSV-0125: supercorp/supergateway and ghcr.io/metcalfc/mcp-atlassian flagged
-# as "untrusted" registries. These are the canonical upstream images.
+# KSV-0125: supercorp/supergateway is flagged as from an "untrusted" registry.
+# It is the canonical upstream image.
 KSV-0125
-
-# KSV-0013: atlassian chart defaults to tag "latest" — the upstream project
-# does not publish stable semver tags yet. Pin when available.
-KSV-0013
