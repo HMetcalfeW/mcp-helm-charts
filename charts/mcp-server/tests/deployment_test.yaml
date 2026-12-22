@@ -1,0 +1,1450 @@
+suite: deployment
+templates:
+  - deployment.yaml
+  # Loaded so the checksum annotations can include them.
+  - configmap.yaml
+  - secret.yaml
+release:
+  name: test-release
+  namespace: test-ns
+set:
+  command: "uvx test-server"
+tests:
+  # ── Basics ──────────────────────────────────────────────────────────────────
+  - it: should render a Deployment with the release-prefixed name and labels
+    template: deployment.yaml
+    chart:
+      version: 0.0.0
+      appVersion: test
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: metadata.name
+          value: test-release-mcp-server
+      - equal:
+          path: metadata.labels
+          value:
+            helm.sh/chart: mcp-server-0.0.0
+            app.kubernetes.io/name: mcp-server
+            app.kubernetes.io/instance: test-release
+            app.kubernetes.io/version: test
+            app.kubernetes.io/managed-by: Helm
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            app.kubernetes.io/name: mcp-server
+            app.kubernetes.io/instance: test-release
+      - equal:
+          path: spec.template.spec.containers[0].name
+          value: mcp-server
+
+  - it: should set no Deployment annotations or strategy by default
+    template: deployment.yaml
+    asserts:
+      - notExists:
+          path: metadata.annotations
+      - notExists:
+          path: spec.strategy
+
+  - it: should default to 1 replica and a 15 second grace period
+    template: deployment.yaml
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 1
+      - equal:
+          path: spec.template.spec.terminationGracePeriodSeconds
+          value: 15
+
+  - it: should respect replica count and grace period overrides
+    template: deployment.yaml
+    set:
+      replicaCount: 3
+      terminationGracePeriodSeconds: 60
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 3
+      - equal:
+          path: spec.template.spec.terminationGracePeriodSeconds
+          value: 60
+
+  - it: should accept zero replicas and a zero grace period
+    template: deployment.yaml
+    set:
+      replicaCount: 0
+      terminationGracePeriodSeconds: 0
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 0
+      - equal:
+          path: spec.template.spec.terminationGracePeriodSeconds
+          value: 0
+
+  # ── Image ───────────────────────────────────────────────────────────────────
+  - it: should use the default supergateway image without pull secrets
+    template: deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: "supercorp/supergateway:3.4.1-uvx"
+      - equal:
+          path: spec.template.spec.containers[0].imagePullPolicy
+          value: IfNotPresent
+      - notExists:
+          path: spec.template.spec.imagePullSecrets
+
+  - it: should use a custom image, pull policy and pull secrets
+    template: deployment.yaml
+    set:
+      image.repository: registry.example.com/my-server
+      image.tag: "1.2.3"
+      image.pullPolicy: Always
+      imagePullSecrets:
+        - name: my-registry-secret
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: "registry.example.com/my-server:1.2.3"
+      - equal:
+          path: spec.template.spec.containers[0].imagePullPolicy
+          value: Always
+      - equal:
+          path: spec.template.spec.imagePullSecrets
+          value:
+            - name: my-registry-secret
+
+  - it: should accept pullPolicy Never
+    template: deployment.yaml
+    set:
+      image.pullPolicy: Never
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].imagePullPolicy
+          value: Never
+
+  # ── Supergateway mode ───────────────────────────────────────────────────────
+  - it: should pass the stdio command to supergateway through args only
+    template: deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - "--stdio"
+            - "uvx test-server"
+            - "--port"
+            - "8000"
+            - "--outputTransport"
+            - "streamableHttp"
+            - "--healthEndpoint"
+            - "/health"
+      - notExists:
+          path: spec.template.spec.containers[0].command
+
+  - it: should render port, transport, health endpoint and extra args
+    template: deployment.yaml
+    set:
+      server.port: 9000
+      server.transport: sse
+      server.healthEndpoint: /healthz
+      server.extraArgs:
+        - "--cors"
+        - "--logLevel"
+        - "none"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - "--stdio"
+            - "uvx test-server"
+            - "--port"
+            - "9000"
+            - "--outputTransport"
+            - "sse"
+            - "--healthEndpoint"
+            - "/healthz"
+            - "--cors"
+            - "--logLevel"
+            - "none"
+      - equal:
+          path: spec.template.spec.containers[0].ports[0].containerPort
+          value: 9000
+
+  - it: should pass a command containing YAML syntax as one string
+    template: deployment.yaml
+    set:
+      command: 'uvx test-server --header "X-Test: a" # not a comment'
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args[1]
+          value: 'uvx test-server --header "X-Test: a" # not a comment'
+
+  - it: should ignore nativeCommand and nativeArgs in supergateway mode
+    template: deployment.yaml
+    set:
+      nativeCommand:
+        - ignored
+      nativeArgs:
+        - also-ignored
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].command
+      - notContains:
+          path: spec.template.spec.containers[0].args
+          content: also-ignored
+
+  - it: should fail in supergateway mode without a command
+    template: deployment.yaml
+    set:
+      command: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: "command is required in supergateway mode"
+
+  # ── Native mode ─────────────────────────────────────────────────────────────
+  - it: should render nativeCommand and nativeArgs in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      command: ""
+      nativeCommand:
+        - mcp
+      nativeArgs:
+        - run
+        - "--port"
+        - "8000"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].command
+          value:
+            - mcp
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - run
+            - "--port"
+            - "8000"
+
+  - it: should omit args in native mode without nativeArgs, ignoring supergateway values
+    template: deployment.yaml
+    set:
+      mode: native
+      nativeCommand:
+        - my-server
+      server.transport: sse
+      server.extraArgs:
+        - "--ignored"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].command
+          value:
+            - my-server
+      - notExists:
+          path: spec.template.spec.containers[0].args
+
+  - it: should fail in native mode without a nativeCommand
+    template: deployment.yaml
+    set:
+      mode: native
+    asserts:
+      - failedTemplate:
+          errorPattern: "nativeCommand is required in native mode"
+
+  - it: should fail in native mode with nativeArgs but no nativeCommand
+    template: deployment.yaml
+    set:
+      mode: native
+      nativeArgs:
+        - "--port"
+        - "8000"
+    asserts:
+      - failedTemplate:
+          errorPattern: "nativeCommand is required in native mode"
+
+  # ── Ports ───────────────────────────────────────────────────────────────────
+  - it: should expose server.port as the http container port, not service.port
+    template: deployment.yaml
+    set:
+      server.port: 9000
+      service.port: 80
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].ports
+          value:
+            - name: http
+              containerPort: 9000
+              protocol: TCP
+
+  - it: should set the container port from server.port in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      nativeCommand:
+        - my-server
+      server.port: 9000
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].ports[0].containerPort
+          value: 9000
+
+  - it: should accept server.port 1
+    template: deployment.yaml
+    set:
+      server.port: 1
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].ports[0].containerPort
+          value: 1
+
+  - it: should accept server.port 65535
+    template: deployment.yaml
+    set:
+      server.port: 65535
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].ports[0].containerPort
+          value: 65535
+
+  - it: S2 should accept an extra port named http and render the name twice
+    template: deployment.yaml
+    set:
+      extraPorts:
+        - name: http
+          containerPort: 8001
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].ports[0].name
+          value: http
+      - equal:
+          path: spec.template.spec.containers[0].ports[1].name
+          value: http
+
+  # ── Env and secret wiring ───────────────────────────────────────────────────
+  - it: should render no envFrom or annotations without env or secrets
+    template: deployment.yaml
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].envFrom
+      - notExists:
+          path: spec.template.metadata.annotations
+
+  - it: should load env from the ConfigMap
+    template: deployment.yaml
+    set:
+      env:
+        LOG_LEVEL: debug
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value:
+            - configMapRef:
+                name: test-release-mcp-server-config
+
+  - it: should load secrets from the chart Secret
+    template: deployment.yaml
+    set:
+      secrets:
+        API_TOKEN: dummy-value
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value:
+            - secretRef:
+                name: test-release-mcp-server-secrets
+
+  - it: should load env before secrets so secret keys win
+    template: deployment.yaml
+    set:
+      env:
+        LOG_LEVEL: debug
+      secrets:
+        API_TOKEN: dummy-value
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value:
+            - configMapRef:
+                name: test-release-mcp-server-config
+            - secretRef:
+                name: test-release-mcp-server-secrets
+
+  - it: should load secrets from existingSecret without a secret checksum
+    template: deployment.yaml
+    set:
+      existingSecret: my-external-secret
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value:
+            - secretRef:
+                name: my-external-secret
+      - notExists:
+          path: spec.template.metadata.annotations
+
+  - it: S7 should use only existingSecret when inline secrets are also set
+    template: deployment.yaml
+    set:
+      existingSecret: my-external-secret
+      secrets:
+        API_TOKEN: dummy-value
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value:
+            - secretRef:
+                name: my-external-secret
+      - notExists:
+          path: spec.template.metadata.annotations
+
+  - it: should wire env and secrets the same way in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      nativeCommand:
+        - my-server
+      env:
+        LOG_LEVEL: debug
+      existingSecret: my-external-secret
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value:
+            - configMapRef:
+                name: test-release-mcp-server-config
+            - secretRef:
+                name: my-external-secret
+      - exists:
+          path: spec.template.metadata.annotations["checksum/config"]
+
+  # ── Pod labels and annotations ──────────────────────────────────────────────
+  - it: should add pod labels to the pod but not to the selector
+    template: deployment.yaml
+    set:
+      podLabels:
+        team: platform
+    asserts:
+      - equal:
+          path: spec.template.metadata.labels
+          value:
+            app.kubernetes.io/name: mcp-server
+            app.kubernetes.io/instance: test-release
+            team: platform
+      - notExists:
+          path: spec.selector.matchLabels.team
+
+  - it: should merge pod annotations with the checksums
+    template: deployment.yaml
+    set:
+      env:
+        LOG_LEVEL: debug
+      secrets:
+        API_TOKEN: dummy-value
+      podAnnotations:
+        example.com/owner: platform
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations["example.com/owner"]
+          value: platform
+      - exists:
+          path: spec.template.metadata.annotations["checksum/config"]
+      - exists:
+          path: spec.template.metadata.annotations["checksum/secret"]
+
+  - it: should render pod annotations without any checksum
+    template: deployment.yaml
+    set:
+      podAnnotations:
+        example.com/owner: platform
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations
+          value:
+            example.com/owner: platform
+
+  - it: should let a user annotation replace the chart checksum
+    template: deployment.yaml
+    set:
+      env:
+        LOG_LEVEL: debug
+      secrets:
+        API_TOKEN: dummy-value
+      podAnnotations:
+        checksum/config: user-config
+        checksum/secret: user-secret
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations
+          value:
+            checksum/config: user-config
+            checksum/secret: user-secret
+
+  # ── Service account ─────────────────────────────────────────────────────────
+  - it: should run as the chart ServiceAccount by default
+    template: deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: test-release-mcp-server
+
+  - it: should run as a named ServiceAccount
+    template: deployment.yaml
+    set:
+      serviceAccount.name: custom-sa
+    asserts:
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: custom-sa
+
+  - it: should run as the default ServiceAccount when creation is off
+    template: deployment.yaml
+    set:
+      serviceAccount.create: false
+    asserts:
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: default
+
+  - it: should run as an existing ServiceAccount when creation is off and named
+    template: deployment.yaml
+    set:
+      serviceAccount.create: false
+      serviceAccount.name: existing-sa
+    asserts:
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: existing-sa
+
+  - it: X4 should leave token automount unset on the pod
+    template: deployment.yaml
+    asserts:
+      - notExists:
+          path: spec.template.spec.automountServiceAccountToken
+
+  - it: X4 should leave token automount unset on the pod in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      nativeCommand:
+        - my-server
+    asserts:
+      - notExists:
+          path: spec.template.spec.automountServiceAccountToken
+
+  # ── Security contexts ───────────────────────────────────────────────────────
+  - it: should harden the pod and container by default
+    template: deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+
+  - it: should keep the hardening in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      nativeCommand:
+        - my-server
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.runAsUser
+          value: 10001
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: true
+
+  - it: should merge security context overrides with the defaults
+    template: deployment.yaml
+    set:
+      podSecurityContext.runAsUser: 20000
+      securityContext.readOnlyRootFilesystem: false
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.runAsUser
+          value: 20000
+      - equal:
+          path: spec.template.spec.securityContext.runAsNonRoot
+          value: true
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: false
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation
+          value: false
+
+  # ── Volumes and resources ───────────────────────────────────────────────────
+  - it: S4 should mount a memory-backed 512Mi tmp volume in supergateway mode
+    template: deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: tmp
+              emptyDir:
+                medium: Memory
+                sizeLimit: 512Mi
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - name: tmp
+              mountPath: /tmp
+
+  - it: S4 should mount a disk-backed 128Mi tmp volume in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      nativeCommand:
+        - my-server
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 128Mi
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - name: tmp
+              mountPath: /tmp
+
+  - it: should set the default resources without a CPU limit
+    template: deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].resources
+          value:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+
+  - it: should merge resource overrides
+    template: deployment.yaml
+    set:
+      resources.limits.memory: 2Gi
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].resources.limits.memory
+          value: 2Gi
+      - equal:
+          path: spec.template.spec.containers[0].resources.requests.cpu
+          value: 50m
+
+  # ── Scheduling ──────────────────────────────────────────────────────────────
+  - it: should omit scheduling fields by default
+    template: deployment.yaml
+    asserts:
+      - notExists:
+          path: spec.template.spec.nodeSelector
+      - notExists:
+          path: spec.template.spec.affinity
+      - notExists:
+          path: spec.template.spec.tolerations
+
+  - it: should render nodeSelector, affinity and tolerations
+    template: deployment.yaml
+    set:
+      nodeSelector:
+        kubernetes.io/arch: arm64
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: example.com/pool
+                    operator: In
+                    values:
+                      - mcp
+      tolerations:
+        - key: dedicated
+          operator: Equal
+          value: mcp
+          effect: NoSchedule
+    asserts:
+      - equal:
+          path: spec.template.spec.nodeSelector
+          value:
+            kubernetes.io/arch: arm64
+      - equal:
+          path: spec.template.spec.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[0].matchExpressions[0].key
+          value: example.com/pool
+      - equal:
+          path: spec.template.spec.tolerations
+          value:
+            - key: dedicated
+              operator: Equal
+              value: mcp
+              effect: NoSchedule
+
+  # ── Probes ──────────────────────────────────────────────────────────────────
+  - it: should probe /health on the http port by default
+    template: deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe
+          value:
+            failureThreshold: 30
+            periodSeconds: 2
+            httpGet:
+              path: /health
+              port: http
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe
+          value:
+            periodSeconds: 30
+            timeoutSeconds: 2
+            failureThreshold: 3
+            httpGet:
+              path: /health
+              port: http
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe
+          value:
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 2
+            httpGet:
+              path: /health
+              port: http
+
+  - it: S1 should keep probing /health when server.healthEndpoint changes in supergateway mode
+    template: deployment.yaml
+    set:
+      server.healthEndpoint: /healthz
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: /healthz
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.httpGet.path
+          value: /health
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.path
+          value: /health
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /health
+
+  - it: S1 should probe HTTP /health in native mode whatever server.healthEndpoint says
+    template: deployment.yaml
+    set:
+      mode: native
+      nativeCommand:
+        - my-server
+      server.healthEndpoint: /ready
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.httpGet.path
+          value: /health
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.path
+          value: /health
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /health
+
+  - it: should change an httpGet path and keep the port
+    template: deployment.yaml
+    set:
+      readinessProbe.httpGet.path: /ready
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+          value:
+            path: /ready
+            port: http
+
+  - it: should replace httpGet with a tcpSocket override and keep the timing
+    template: deployment.yaml
+    set:
+      startupProbe.tcpSocket.port: http
+      livenessProbe.tcpSocket.port: http
+      readinessProbe.tcpSocket.port: http
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe
+          value:
+            failureThreshold: 30
+            periodSeconds: 2
+            tcpSocket:
+              port: http
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe
+          value:
+            periodSeconds: 30
+            timeoutSeconds: 2
+            failureThreshold: 3
+            tcpSocket:
+              port: http
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe
+          value:
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 2
+            tcpSocket:
+              port: http
+
+  - it: should replace httpGet with an exec override
+    template: deployment.yaml
+    set:
+      startupProbe.exec.command:
+        - "true"
+      livenessProbe.exec.command:
+        - "true"
+      readinessProbe.exec.command:
+        - "true"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.exec.command
+          value:
+            - "true"
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe.httpGet
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.exec.command
+          value:
+            - "true"
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.exec.command
+          value:
+            - "true"
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+
+  - it: should replace httpGet with a grpc override
+    template: deployment.yaml
+    set:
+      startupProbe.grpc.port: 8000
+      livenessProbe.grpc.port: 8000
+      readinessProbe.grpc.port: 8000
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.grpc.port
+          value: 8000
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe.httpGet
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.grpc.port
+          value: 8000
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.grpc.port
+          value: 8000
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+
+  - it: should render only tcpSocket when tcpSocket, exec and grpc are all set
+    template: deployment.yaml
+    set:
+      startupProbe.tcpSocket.port: http
+      startupProbe.exec.command:
+        - "true"
+      startupProbe.grpc.port: 8000
+      livenessProbe.tcpSocket.port: http
+      livenessProbe.exec.command:
+        - "true"
+      livenessProbe.grpc.port: 8000
+      readinessProbe.tcpSocket.port: http
+      readinessProbe.exec.command:
+        - "true"
+      readinessProbe.grpc.port: 8000
+    asserts:
+      - exists:
+          path: spec.template.spec.containers[0].startupProbe.tcpSocket
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe.exec
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe.grpc
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe.httpGet
+      - exists:
+          path: spec.template.spec.containers[0].livenessProbe.tcpSocket
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.exec
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.grpc
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
+      - exists:
+          path: spec.template.spec.containers[0].readinessProbe.tcpSocket
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe.exec
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe.grpc
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+
+  - it: should render only exec when exec and grpc are both set
+    template: deployment.yaml
+    set:
+      startupProbe.exec.command:
+        - "true"
+      startupProbe.grpc.port: 8000
+      livenessProbe.exec.command:
+        - "true"
+      livenessProbe.grpc.port: 8000
+      readinessProbe.exec.command:
+        - "true"
+      readinessProbe.grpc.port: 8000
+    asserts:
+      - exists:
+          path: spec.template.spec.containers[0].startupProbe.exec
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe.grpc
+      - exists:
+          path: spec.template.spec.containers[0].livenessProbe.exec
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.grpc
+      - exists:
+          path: spec.template.spec.containers[0].readinessProbe.exec
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe.grpc
+
+  - it: S6 should fail when the startup probe is set to null
+    template: deployment.yaml
+    set:
+      startupProbe: null
+    asserts:
+      - failedTemplate:
+          errorPattern: "wrong type for value"
+
+  - it: S6 should fail when the liveness probe is set to null
+    template: deployment.yaml
+    set:
+      livenessProbe: null
+    asserts:
+      - failedTemplate:
+          errorPattern: "wrong type for value"
+
+  - it: S6 should fail when the readiness probe is set to null
+    template: deployment.yaml
+    set:
+      readinessProbe: null
+    asserts:
+      - failedTemplate:
+          errorPattern: "wrong type for value"
+
+  # ── The whole pod ───────────────────────────────────────────────────────────
+  # Any field added, dropped or changed in either mode fails one of these two.
+  # The checksums are the ones pinned in configmap_test.yaml and secret_test.yaml,
+  # which say how to regenerate them.
+  - it: should render exactly this pod in supergateway mode
+    template: deployment.yaml
+    chart:
+      version: 0.0.0
+      appVersion: test
+    set:
+      server.transport: sse
+      server.healthEndpoint: /healthz
+      server.extraArgs:
+        - "--logLevel"
+        - "none"
+      image.repository: registry.example.com/my-server
+      image.tag: "1.2.3"
+      image.pullPolicy: Always
+      imagePullSecrets:
+        - name: my-registry-secret
+      server.port: 9000
+      env:
+        LOG_LEVEL: debug
+      secrets:
+        API_TOKEN: dummy-value
+      extraPorts:
+        - name: second
+          containerPort: 8001
+      resources.limits.memory: 2Gi
+      livenessProbe.tcpSocket.port: http
+      serviceAccount.name: custom-sa
+      terminationGracePeriodSeconds: 45
+      podAnnotations:
+        example.com/owner: platform
+      podLabels:
+        team: platform
+      nodeSelector:
+        kubernetes.io/arch: arm64
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 1
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+      tolerations:
+        - key: dedicated
+          operator: Exists
+    asserts:
+      - equal:
+          path: spec.template.metadata
+          value:
+            annotations:
+              checksum/config: 01cd655b65e5ea2adff42a3a315bbde96c07dbf6a2c2e04feb88e42e70594cf6
+              checksum/secret: 16ea8af94b4682f0f84661638a9dd80bd9d12875c458e6455b88e93db7ce03ad
+              example.com/owner: platform
+            labels:
+              app.kubernetes.io/name: mcp-server
+              app.kubernetes.io/instance: test-release
+              team: platform
+      - equal:
+          path: spec.template.spec
+          value:
+            terminationGracePeriodSeconds: 45
+            serviceAccountName: custom-sa
+            imagePullSecrets:
+              - name: my-registry-secret
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 10001
+              runAsGroup: 10001
+              seccompProfile:
+                type: RuntimeDefault
+            containers:
+              - name: mcp-server
+                securityContext:
+                  allowPrivilegeEscalation: false
+                  readOnlyRootFilesystem: true
+                  capabilities:
+                    drop:
+                      - ALL
+                  seccompProfile:
+                    type: RuntimeDefault
+                image: registry.example.com/my-server:1.2.3
+                imagePullPolicy: Always
+                args:
+                  - "--stdio"
+                  - "uvx test-server"
+                  - "--port"
+                  - "9000"
+                  - "--outputTransport"
+                  - "sse"
+                  - "--healthEndpoint"
+                  - "/healthz"
+                  - "--logLevel"
+                  - "none"
+                ports:
+                  - name: http
+                    containerPort: 9000
+                    protocol: TCP
+                  - name: second
+                    containerPort: 8001
+                    protocol: TCP
+                envFrom:
+                  - configMapRef:
+                      name: test-release-mcp-server-config
+                  - secretRef:
+                      name: test-release-mcp-server-secrets
+                startupProbe:
+                  failureThreshold: 30
+                  periodSeconds: 2
+                  httpGet:
+                    path: /health
+                    port: http
+                livenessProbe:
+                  periodSeconds: 30
+                  timeoutSeconds: 2
+                  failureThreshold: 3
+                  tcpSocket:
+                    port: http
+                readinessProbe:
+                  periodSeconds: 10
+                  timeoutSeconds: 3
+                  failureThreshold: 2
+                  httpGet:
+                    path: /health
+                    port: http
+                resources:
+                  requests:
+                    cpu: 50m
+                    memory: 128Mi
+                  limits:
+                    memory: 2Gi
+                volumeMounts:
+                  - name: tmp
+                    mountPath: /tmp
+            volumes:
+              - name: tmp
+                emptyDir:
+                  medium: Memory
+                  sizeLimit: 512Mi
+            nodeSelector:
+              kubernetes.io/arch: arm64
+            affinity:
+              podAntiAffinity:
+                preferredDuringSchedulingIgnoredDuringExecution:
+                  - weight: 1
+                    podAffinityTerm:
+                      topologyKey: kubernetes.io/hostname
+            tolerations:
+              - key: dedicated
+                operator: Exists
+
+  - it: should render exactly this pod in native mode
+    template: deployment.yaml
+    chart:
+      version: 0.0.0
+      appVersion: test
+    set:
+      mode: native
+      command: ""
+      nativeCommand:
+        - mcp
+      nativeArgs:
+        - run
+        - "--port"
+        - "9000"
+      image.repository: registry.example.com/my-server
+      image.tag: "1.2.3"
+      image.pullPolicy: Always
+      imagePullSecrets:
+        - name: my-registry-secret
+      server.port: 9000
+      env:
+        LOG_LEVEL: debug
+      secrets:
+        API_TOKEN: dummy-value
+      extraPorts:
+        - name: second
+          containerPort: 8001
+      resources.limits.memory: 2Gi
+      livenessProbe.tcpSocket.port: http
+      serviceAccount.name: custom-sa
+      terminationGracePeriodSeconds: 45
+      podAnnotations:
+        example.com/owner: platform
+      podLabels:
+        team: platform
+      nodeSelector:
+        kubernetes.io/arch: arm64
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 1
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+      tolerations:
+        - key: dedicated
+          operator: Exists
+    asserts:
+      - equal:
+          path: spec.template.metadata
+          value:
+            annotations:
+              checksum/config: 01cd655b65e5ea2adff42a3a315bbde96c07dbf6a2c2e04feb88e42e70594cf6
+              checksum/secret: 16ea8af94b4682f0f84661638a9dd80bd9d12875c458e6455b88e93db7ce03ad
+              example.com/owner: platform
+            labels:
+              app.kubernetes.io/name: mcp-server
+              app.kubernetes.io/instance: test-release
+              team: platform
+      - equal:
+          path: spec.template.spec
+          value:
+            terminationGracePeriodSeconds: 45
+            serviceAccountName: custom-sa
+            imagePullSecrets:
+              - name: my-registry-secret
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 10001
+              runAsGroup: 10001
+              seccompProfile:
+                type: RuntimeDefault
+            containers:
+              - name: mcp-server
+                securityContext:
+                  allowPrivilegeEscalation: false
+                  readOnlyRootFilesystem: true
+                  capabilities:
+                    drop:
+                      - ALL
+                  seccompProfile:
+                    type: RuntimeDefault
+                image: registry.example.com/my-server:1.2.3
+                imagePullPolicy: Always
+                command:
+                  - mcp
+                args:
+                  - run
+                  - "--port"
+                  - "9000"
+                ports:
+                  - name: http
+                    containerPort: 9000
+                    protocol: TCP
+                  - name: second
+                    containerPort: 8001
+                    protocol: TCP
+                envFrom:
+                  - configMapRef:
+                      name: test-release-mcp-server-config
+                  - secretRef:
+                      name: test-release-mcp-server-secrets
+                startupProbe:
+                  failureThreshold: 30
+                  periodSeconds: 2
+                  httpGet:
+                    path: /health
+                    port: http
+                livenessProbe:
+                  periodSeconds: 30
+                  timeoutSeconds: 2
+                  failureThreshold: 3
+                  tcpSocket:
+                    port: http
+                readinessProbe:
+                  periodSeconds: 10
+                  timeoutSeconds: 3
+                  failureThreshold: 2
+                  httpGet:
+                    path: /health
+                    port: http
+                resources:
+                  requests:
+                    cpu: 50m
+                    memory: 128Mi
+                  limits:
+                    memory: 2Gi
+                volumeMounts:
+                  - name: tmp
+                    mountPath: /tmp
+            volumes:
+              - name: tmp
+                emptyDir:
+                  sizeLimit: 128Mi
+            nodeSelector:
+              kubernetes.io/arch: arm64
+            affinity:
+              podAntiAffinity:
+                preferredDuringSchedulingIgnoredDuringExecution:
+                  - weight: 1
+                    podAffinityTerm:
+                      topologyKey: kubernetes.io/hostname
+            tolerations:
+              - key: dedicated
+                operator: Exists
+
+  # ── Schema rejections ───────────────────────────────────────────────────────
+  # The schema error wording differs between Helm and helm-unittest versions, so
+  # each pattern matches only the path of the rejected key.
+  - it: should reject an unknown mode
+    template: deployment.yaml
+    set:
+      mode: sidecar
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)mode\\b"
+
+  - it: should reject a non-string command
+    template: deployment.yaml
+    set:
+      command: 5
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)command\\b"
+
+  - it: should reject a nativeCommand that is not an array
+    template: deployment.yaml
+    set:
+      nativeCommand: mcp
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)nativeCommand\\b"
+
+  - it: should reject a non-string nativeCommand item
+    template: deployment.yaml
+    set:
+      nativeCommand:
+        - 5
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)nativeCommand[./]0\\b"
+
+  - it: should reject nativeArgs that is not an array
+    template: deployment.yaml
+    set:
+      nativeArgs: run
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)nativeArgs\\b"
+
+  - it: should reject a non-string nativeArgs item
+    template: deployment.yaml
+    set:
+      nativeArgs:
+        - 8000
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)nativeArgs[./]0\\b"
+
+  - it: should reject an image that is not an object
+    template: deployment.yaml
+    set:
+      image: broken
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)image\\b"
+
+  - it: should reject a non-string image.repository
+    template: deployment.yaml
+    set:
+      image.repository: 5
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)image[./]repository\\b"
+
+  - it: should reject a non-string image.tag
+    template: deployment.yaml
+    set:
+      image.tag: 5
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)image[./]tag\\b"
+
+  - it: should reject an unknown image.pullPolicy
+    template: deployment.yaml
+    set:
+      image.pullPolicy: Sometimes
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)image[./]pullPolicy\\b"
+
+  - it: should reject a server that is not an object
+    template: deployment.yaml
+    set:
+      server: broken
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)server\\b"
+
+  - it: should reject an unknown server.transport
+    template: deployment.yaml
+    set:
+      server.transport: stdio
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)server[./]transport\\b"
+
+  - it: should reject a non-integer server.port
+    template: deployment.yaml
+    set:
+      server.port: "8000"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)server[./]port\\b"
+
+  - it: should reject server.port below 1
+    template: deployment.yaml
+    set:
+      server.port: 0
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)server[./]port\\b"
+
+  - it: should reject server.port above 65535
+    template: deployment.yaml
+    set:
+      server.port: 65536
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)server[./]port\\b"
+
+  - it: should reject a non-string server.healthEndpoint
+    template: deployment.yaml
+    set:
+      server.healthEndpoint: 5
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)server[./]healthEndpoint\\b"
+
+  - it: should reject server.extraArgs that is not an array
+    template: deployment.yaml
+    set:
+      server.extraArgs: "--cors"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)server[./]extraArgs\\b"
+
+  - it: should reject a non-string server.extraArgs item
+    template: deployment.yaml
+    set:
+      server.extraArgs:
+        - 5
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)server[./]extraArgs[./]0\\b"
+
+  - it: should reject a negative replicaCount
+    template: deployment.yaml
+    set:
+      replicaCount: -1
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)replicaCount\\b"
+
+  - it: should reject a non-integer replicaCount
+    template: deployment.yaml
+    set:
+      replicaCount: two
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)replicaCount\\b"
+
+  - it: should reject resources that is not an object
+    template: deployment.yaml
+    set:
+      resources: broken
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)resources\\b"
+
+  - it: should reject a non-string nameOverride
+    template: deployment.yaml
+    set:
+      nameOverride: 5
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)nameOverride\\b"
+
+  - it: should reject a non-string fullnameOverride
+    template: deployment.yaml
+    set:
+      fullnameOverride: 5
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)fullnameOverride\\b"
+
+  - it: should reject a negative terminationGracePeriodSeconds
+    template: deployment.yaml
+    set:
+      terminationGracePeriodSeconds: -1
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)terminationGracePeriodSeconds\\b"
+
+  - it: should reject a non-integer terminationGracePeriodSeconds
+    template: deployment.yaml
+    set:
+      terminationGracePeriodSeconds: 15s
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)terminationGracePeriodSeconds\\b"
