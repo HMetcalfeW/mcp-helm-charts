@@ -250,15 +250,17 @@ tests:
       - notExists:
           path: spec.template.spec.containers[0].args
 
-  - it: should fail in native mode without a nativeCommand
+  - it: should run the image's own entrypoint in native mode without a nativeCommand
     template: deployment.yaml
     set:
       mode: native
     asserts:
-      - failedTemplate:
-          errorPattern: "nativeCommand is required in native mode"
+      - notExists:
+          path: spec.template.spec.containers[0].command
+      - notExists:
+          path: spec.template.spec.containers[0].args
 
-  - it: should fail in native mode with nativeArgs but no nativeCommand
+  - it: should pass nativeArgs to the image's own entrypoint
     template: deployment.yaml
     set:
       mode: native
@@ -266,8 +268,13 @@ tests:
         - "--port"
         - "8000"
     asserts:
-      - failedTemplate:
-          errorPattern: "nativeCommand is required in native mode"
+      - notExists:
+          path: spec.template.spec.containers[0].command
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - "--port"
+            - "8000"
 
   # ── Ports ───────────────────────────────────────────────────────────────────
   - it: should expose server.port as the http container port, not service.port
@@ -312,20 +319,6 @@ tests:
       - equal:
           path: spec.template.spec.containers[0].ports[0].containerPort
           value: 65535
-
-  - it: S2 should accept an extra port named http and render the name twice
-    template: deployment.yaml
-    set:
-      extraPorts:
-        - name: http
-          containerPort: 8001
-    asserts:
-      - equal:
-          path: spec.template.spec.containers[0].ports[0].name
-          value: http
-      - equal:
-          path: spec.template.spec.containers[0].ports[1].name
-          value: http
 
   # ── Env and secret wiring ───────────────────────────────────────────────────
   - it: should render no envFrom or annotations without env or secrets
@@ -389,20 +382,26 @@ tests:
       - notExists:
           path: spec.template.metadata.annotations
 
-  - it: S7 should use only existingSecret when inline secrets are also set
+  - it: should fail when existingSecret and secrets are both set
     template: deployment.yaml
     set:
       existingSecret: my-external-secret
       secrets:
         API_TOKEN: dummy-value
     asserts:
-      - equal:
-          path: spec.template.spec.containers[0].envFrom
-          value:
-            - secretRef:
-                name: my-external-secret
-      - notExists:
-          path: spec.template.metadata.annotations
+      - failedTemplate:
+          errorPattern: "set existingSecret or secrets, not both"
+
+  - it: should fail when existingSecret and secrets are both set in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      existingSecret: my-external-secret
+      secrets:
+        API_TOKEN: dummy-value
+    asserts:
+      - failedTemplate:
+          errorPattern: "set existingSecret or secrets, not both"
 
   - it: should wire env and secrets the same way in native mode
     template: deployment.yaml
@@ -725,7 +724,7 @@ tests:
               effect: NoSchedule
 
   # ── Probes ──────────────────────────────────────────────────────────────────
-  - it: should check the port for startup and liveness and /health for readiness
+  - it: should check the port for startup and liveness and /health for readiness by default
     template: deployment.yaml
     asserts:
       - equal:
@@ -753,7 +752,7 @@ tests:
               path: /health
               port: http
 
-  - it: should use the same probes in native mode
+  - it: should check the port with all three probes in native mode
     template: deployment.yaml
     set:
       mode: native
@@ -781,55 +780,78 @@ tests:
             periodSeconds: 30
             timeoutSeconds: 15
             failureThreshold: 2
-            httpGet:
-              path: /health
+            tcpSocket:
               port: http
 
-  - it: S1 should keep probing /health when server.healthEndpoint changes in supergateway mode
+  - it: should move the flag and the readiness probe with server.healthEndpoint
     template: deployment.yaml
     set:
-      server.healthEndpoint: /healthz
-    asserts:
-      - contains:
-          path: spec.template.spec.containers[0].args
-          content: /healthz
-      - equal:
-          path: spec.template.spec.containers[0].readinessProbe.httpGet
-          value:
-            path: /health
-            port: http
-      - notExists:
-          path: spec.template.spec.containers[0].startupProbe.httpGet
-      - notExists:
-          path: spec.template.spec.containers[0].livenessProbe.httpGet
-
-  - it: S1 should probe HTTP /health in native mode whatever server.healthEndpoint says
-    template: deployment.yaml
-    set:
-      mode: native
-      nativeCommand:
-        - my-server
       server.healthEndpoint: /ready
     asserts:
       - equal:
+          path: spec.template.spec.containers[0].args[7]
+          value: /ready
+      - equal:
           path: spec.template.spec.containers[0].readinessProbe.httpGet
           value:
-            path: /health
+            path: /ready
             port: http
       - notExists:
           path: spec.template.spec.containers[0].startupProbe.httpGet
       - notExists:
           path: spec.template.spec.containers[0].livenessProbe.httpGet
+
+  - it: should request server.healthEndpoint for readiness in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      server.healthEndpoint: /healthz
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+          value:
+            path: /healthz
+            port: http
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe.tcpSocket
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe.httpGet
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
+
+  # --healthEndpoint is repeatable in supergateway 4.5.0, so one in extraArgs
+  # adds a path and the chart's own stays.
+  - it: should keep its health endpoint beside one in extraArgs
+    template: deployment.yaml
+    set:
+      server.extraArgs: [--healthEndpoint, /extra]
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - "--stdio"
+            - "uvx test-server"
+            - "--port"
+            - "8000"
+            - "--outputTransport"
+            - "streamableHttp"
+            - "--healthEndpoint"
+            - "/health"
+            - "--healthCheck"
+            - "server"
+            - "--streamableHttpPath"
+            - "/mcp"
+            - "--healthEndpoint"
+            - "/extra"
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /health
 
   - it: should change each probe to its own httpGet path
     template: deployment.yaml
     set:
-      startupProbe.tcpSocket: null
       startupProbe.httpGet.path: /startupz
-      startupProbe.httpGet.port: http
-      livenessProbe.tcpSocket: null
       livenessProbe.httpGet.path: /livez
-      livenessProbe.httpGet.port: http
       readinessProbe.httpGet.path: /readyz
     asserts:
       - equal:
@@ -854,66 +876,22 @@ tests:
       - notExists:
           path: spec.template.spec.containers[0].readinessProbe.tcpSocket
 
-  - it: should ignore a httpGet override on startup and liveness while tcpSocket is set
+  - it: should keep the health path in a readiness httpGet without one
     template: deployment.yaml
     set:
-      startupProbe.httpGet.path: /x
-      startupProbe.httpGet.port: http
-      livenessProbe.httpGet.path: /x
-      livenessProbe.httpGet.port: http
+      server.healthEndpoint: /healthz
+      readinessProbe.httpGet.port: 9090
+      livenessProbe.httpGet.port: 9090
     asserts:
       - equal:
-          path: spec.template.spec.containers[0].startupProbe.tcpSocket
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
           value:
-            port: http
-      - notExists:
-          path: spec.template.spec.containers[0].startupProbe.httpGet
+            path: /healthz
+            port: 9090
       - equal:
-          path: spec.template.spec.containers[0].livenessProbe.tcpSocket
-          value:
-            port: http
-      - notExists:
           path: spec.template.spec.containers[0].livenessProbe.httpGet
-
-  - it: should ignore an exec override on startup and liveness while tcpSocket is set
-    template: deployment.yaml
-    set:
-      startupProbe.exec.command:
-        - "check"
-      livenessProbe.exec.command:
-        - "check"
-    asserts:
-      - equal:
-          path: spec.template.spec.containers[0].startupProbe.tcpSocket
           value:
-            port: http
-      - notExists:
-          path: spec.template.spec.containers[0].startupProbe.exec
-      - equal:
-          path: spec.template.spec.containers[0].livenessProbe.tcpSocket
-          value:
-            port: http
-      - notExists:
-          path: spec.template.spec.containers[0].livenessProbe.exec
-
-  - it: should ignore a grpc override on startup and liveness while tcpSocket is set
-    template: deployment.yaml
-    set:
-      startupProbe.grpc.port: 8201
-      livenessProbe.grpc.port: 8201
-    asserts:
-      - equal:
-          path: spec.template.spec.containers[0].startupProbe.tcpSocket
-          value:
-            port: http
-      - notExists:
-          path: spec.template.spec.containers[0].startupProbe.grpc
-      - equal:
-          path: spec.template.spec.containers[0].livenessProbe.tcpSocket
-          value:
-            port: http
-      - notExists:
-          path: spec.template.spec.containers[0].livenessProbe.grpc
+            port: 9090
 
   - it: should replace the handler with a tcpSocket override and keep the timing
     template: deployment.yaml
@@ -949,10 +927,8 @@ tests:
   - it: should replace the handler with an exec override
     template: deployment.yaml
     set:
-      startupProbe.tcpSocket: null
       startupProbe.exec.command:
         - "startup-check"
-      livenessProbe.tcpSocket: null
       livenessProbe.exec.command:
         - "liveness-check"
       readinessProbe.exec.command:
@@ -989,9 +965,7 @@ tests:
   - it: should replace the handler with a grpc override
     template: deployment.yaml
     set:
-      startupProbe.tcpSocket: null
       startupProbe.grpc.port: 8201
-      livenessProbe.tcpSocket: null
       livenessProbe.grpc.port: 8202
       readinessProbe.grpc.port: 8203
     asserts:
@@ -1035,6 +1009,9 @@ tests:
       readinessProbe.exec.command:
         - "readiness-check"
       readinessProbe.grpc.port: 8203
+      startupProbe.httpGet.path: /x
+      livenessProbe.httpGet.path: /x
+      readinessProbe.httpGet.path: /x
     asserts:
       - equal:
           path: spec.template.spec.containers[0].startupProbe.tcpSocket
@@ -1067,14 +1044,15 @@ tests:
       - notExists:
           path: spec.template.spec.containers[0].readinessProbe.httpGet
 
-  - it: should render only exec when exec and grpc are both set
+  - it: should render only exec when exec, grpc and httpGet are set
     template: deployment.yaml
     set:
-      startupProbe.tcpSocket: null
+      startupProbe.httpGet.path: /x
+      livenessProbe.httpGet.path: /x
+      readinessProbe.httpGet.path: /x
       startupProbe.exec.command:
         - "startup-check"
       startupProbe.grpc.port: 8201
-      livenessProbe.tcpSocket: null
       livenessProbe.exec.command:
         - "liveness-check"
       livenessProbe.grpc.port: 8202
@@ -1103,15 +1081,27 @@ tests:
               - "readiness-check"
       - notExists:
           path: spec.template.spec.containers[0].readinessProbe.grpc
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+
+  - it: should render only grpc when grpc and httpGet are set
+    template: deployment.yaml
+    set:
+      readinessProbe.grpc.port: 8203
+      readinessProbe.httpGet.path: /x
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.grpc.port
+          value: 8203
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
 
   # One probe at a time. The cases above set all three, so they cannot see a
   # probe whose condition reads another probe's handler.
   - it: should change the httpGet path on the startup probe alone
     template: deployment.yaml
     set:
-      startupProbe.tcpSocket: null
       startupProbe.httpGet.path: /startupz
-      startupProbe.httpGet.port: http
     asserts:
       - equal:
           path: spec.template.spec.containers[0].startupProbe.httpGet
@@ -1131,9 +1121,7 @@ tests:
   - it: should change the httpGet path on the liveness probe alone
     template: deployment.yaml
     set:
-      livenessProbe.tcpSocket: null
       livenessProbe.httpGet.path: /livez
-      livenessProbe.httpGet.port: http
     asserts:
       - equal:
           path: spec.template.spec.containers[0].livenessProbe.httpGet
@@ -1234,7 +1222,6 @@ tests:
   - it: should override exec on the startup probe alone
     template: deployment.yaml
     set:
-      startupProbe.tcpSocket: null
       startupProbe.exec.command:
         - "startup-check"
     asserts:
@@ -1258,7 +1245,6 @@ tests:
   - it: should override exec on the liveness probe alone
     template: deployment.yaml
     set:
-      livenessProbe.tcpSocket: null
       livenessProbe.exec.command:
         - "liveness-check"
     asserts:
@@ -1304,7 +1290,6 @@ tests:
   - it: should override grpc on the startup probe alone
     template: deployment.yaml
     set:
-      startupProbe.tcpSocket: null
       startupProbe.grpc.port: 8201
     asserts:
       - equal:
@@ -1326,7 +1311,6 @@ tests:
   - it: should override grpc on the liveness probe alone
     template: deployment.yaml
     set:
-      livenessProbe.tcpSocket: null
       livenessProbe.grpc.port: 8202
     asserts:
       - equal:
@@ -1365,29 +1349,247 @@ tests:
           value:
             port: http
 
-  - it: S6 should fail when the startup probe is set to null
+  - it: should leave out a startup probe set to null
     template: deployment.yaml
     set:
       startupProbe: null
     asserts:
-      - failedTemplate:
-          errorPattern: "wrong type for value"
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe
+      - exists:
+          path: spec.template.spec.containers[0].livenessProbe
+      - exists:
+          path: spec.template.spec.containers[0].readinessProbe
 
-  - it: S6 should fail when the liveness probe is set to null
+  - it: should leave out a liveness probe set to null
     template: deployment.yaml
     set:
       livenessProbe: null
     asserts:
-      - failedTemplate:
-          errorPattern: "wrong type for value"
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe
+      - exists:
+          path: spec.template.spec.containers[0].startupProbe
+      - exists:
+          path: spec.template.spec.containers[0].readinessProbe
 
-  - it: S6 should fail when the readiness probe is set to null
+  - it: should leave out a readiness probe set to null
     template: deployment.yaml
     set:
       readinessProbe: null
     asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe
+      - exists:
+          path: spec.template.spec.containers[0].startupProbe
+      - exists:
+          path: spec.template.spec.containers[0].livenessProbe
+
+  - it: should render the default handler for a probe without timings
+    template: deployment.yaml
+    set:
+      startupProbe.failureThreshold: null
+      startupProbe.periodSeconds: null
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe
+          value:
+            tcpSocket:
+              port: http
+
+  - it: should render the default check for an empty liveness and readiness probe
+    template: deployment.yaml
+    set:
+      livenessProbe: {}
+      livenessProbe.periodSeconds: null
+      livenessProbe.timeoutSeconds: null
+      livenessProbe.failureThreshold: null
+      readinessProbe: {}
+      readinessProbe.periodSeconds: null
+      readinessProbe.timeoutSeconds: null
+      readinessProbe.failureThreshold: null
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe
+          value:
+            tcpSocket:
+              port: http
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe
+          value:
+            httpGet:
+              path: /health
+              port: http
+
+  - it: should render a TCP check on http for an empty tcpSocket
+    template: deployment.yaml
+    set:
+      readinessProbe.tcpSocket: {}
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.tcpSocket
+          value:
+            port: http
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+
+  - it: should give an empty httpGet the usual port and readiness path
+    template: deployment.yaml
+    set:
+      livenessProbe.httpGet: {}
+      readinessProbe.httpGet: {}
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
+          value:
+            port: http
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.tcpSocket
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+          value:
+            path: /health
+            port: http
+
+  - it: should reject an exec without a command
+    template: deployment.yaml
+    set:
+      livenessProbe.exec: {}
+    asserts:
       - failedTemplate:
-          errorPattern: "wrong type for value"
+          errorPattern: "(- |at '/)livenessProbe[./]exec\\b.*\\bcommand\\b"
+
+  - it: should reject a grpc without a port
+    template: deployment.yaml
+    set:
+      readinessProbe.grpc.service: my-service
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)readinessProbe[./]grpc\\b.*\\bport\\b"
+
+  - it: should fill in the port of a tcpSocket without one
+    template: deployment.yaml
+    set:
+      livenessProbe.tcpSocket.host: example.com
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.tcpSocket
+          value:
+            host: example.com
+            port: http
+
+  # 0.4.x needed tcpSocket: null to change a handler, so values files hold it.
+  - it: should accept the null handlers an older values file holds
+    template: deployment.yaml
+    set:
+      startupProbe.tcpSocket: null
+      startupProbe.httpGet: null
+      livenessProbe.tcpSocket: null
+      livenessProbe.exec: null
+      livenessProbe.grpc: null
+      livenessProbe.httpGet.path: /livez
+      readinessProbe.httpGet: null
+      readinessProbe.tcpSocket.port: 9
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.tcpSocket
+          value:
+            port: http
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
+          value:
+            path: /livez
+            port: http
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.tcpSocket
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.tcpSocket
+          value:
+            port: 9
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+
+  - it: should take httpGet overrides in native mode without a health path
+    template: deployment.yaml
+    set:
+      mode: native
+      startupProbe.httpGet.path: /startupz
+      livenessProbe.httpGet: {}
+      readinessProbe.httpGet.path: /readyz
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.httpGet
+          value:
+            path: /startupz
+            port: http
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
+          value:
+            port: http
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+          value:
+            path: /readyz
+            port: http
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe.tcpSocket
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.tcpSocket
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe.tcpSocket
+
+  - it: should keep the health path in a readiness httpGet without one in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      server.healthEndpoint: /healthz
+      readinessProbe.httpGet.port: 9090
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+          value:
+            path: /healthz
+            port: 9090
+
+  - it: should replace each handler in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      server.healthEndpoint: /healthz
+      startupProbe.exec.command: [startup-check]
+      livenessProbe.grpc.port: 8202
+      readinessProbe.exec.command: [readiness-check]
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.exec.command
+          value: [startup-check]
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.grpc.port
+          value: 8202
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.exec.command
+          value: [readiness-check]
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe.tcpSocket
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.tcpSocket
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+
+  - it: should leave out probes set to null in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      startupProbe: null
+      livenessProbe: null
+      readinessProbe: null
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe
 
   # ── The whole pod ───────────────────────────────────────────────────────────
   # Any field added, dropped or changed in either mode fails one of these two.
@@ -1441,8 +1643,8 @@ tests:
           path: spec.template.metadata
           value:
             annotations:
-              checksum/config: 01cd655b65e5ea2adff42a3a315bbde96c07dbf6a2c2e04feb88e42e70594cf6
-              checksum/secret: 16ea8af94b4682f0f84661638a9dd80bd9d12875c458e6455b88e93db7ce03ad
+              checksum/config: 80538d117e71026630f74f2f94d1fdaf230831ad7cf14b5a66a5bd07b98f22a5
+              checksum/secret: 87c82a2b88023817a2f3f2e7a4544d222f721efc5c96d43a81c3369bdd393f9d
               example.com/owner: platform
             labels:
               app.kubernetes.io/name: mcp-server
@@ -1519,7 +1721,7 @@ tests:
                   timeoutSeconds: 15
                   failureThreshold: 2
                   httpGet:
-                    path: /health
+                    path: /healthz
                     port: http
                 resources:
                   requests:
@@ -1598,8 +1800,8 @@ tests:
           path: spec.template.metadata
           value:
             annotations:
-              checksum/config: 01cd655b65e5ea2adff42a3a315bbde96c07dbf6a2c2e04feb88e42e70594cf6
-              checksum/secret: 16ea8af94b4682f0f84661638a9dd80bd9d12875c458e6455b88e93db7ce03ad
+              checksum/config: 80538d117e71026630f74f2f94d1fdaf230831ad7cf14b5a66a5bd07b98f22a5
+              checksum/secret: 87c82a2b88023817a2f3f2e7a4544d222f721efc5c96d43a81c3369bdd393f9d
               example.com/owner: platform
             labels:
               app.kubernetes.io/name: mcp-server
@@ -1665,8 +1867,7 @@ tests:
                   periodSeconds: 30
                   timeoutSeconds: 15
                   failureThreshold: 2
-                  httpGet:
-                    path: /health
+                  tcpSocket:
                     port: http
                 resources:
                   requests:
@@ -2497,6 +2698,264 @@ tests:
             - "--streamableHttpPath"
             - "/mcp"
             - "--stateful"
+
+  - it: should render without the keys added since 0.4.x
+    template: deployment.yaml
+    set:
+      server.healthEndpoint: null
+      nativeCommand: null
+      strategy: null
+      extraEnv: null
+      extraEnvFrom: null
+      extraVolumes: null
+      extraVolumeMounts: null
+      lifecycle: null
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args[7]
+          value: /health
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - name: HOME
+              value: /tmp
+      - notExists:
+          path: spec.strategy
+      - notExists:
+          path: spec.template.spec.containers[0].envFrom
+      - notExists:
+          path: spec.template.spec.containers[0].lifecycle
+      - lengthEqual:
+          path: spec.template.spec.volumes
+          count: 1
+
+  # ── Pass-through values ─────────────────────────────────────────────────────
+  - it: should list extraEnv after HOME
+    template: deployment.yaml
+    set:
+      extraEnv:
+        - name: API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: my-secret
+              key: api-key
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - name: HOME
+              value: /tmp
+            - name: API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: my-secret
+                  key: api-key
+
+  - it: should leave HOME to extraEnv when it sets it
+    template: deployment.yaml
+    set:
+      extraEnv:
+        - name: HOME
+          value: /data
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - name: HOME
+              value: /data
+
+  - it: should render the pod options in native mode, without HOME
+    template: deployment.yaml
+    set:
+      mode: native
+      strategy:
+        type: Recreate
+      lifecycle:
+        preStop:
+          exec:
+            command: [sleep, "5"]
+      extraEnv:
+        - name: EXAMPLE_SETTING
+          value: "on"
+      extraEnvFrom:
+        - configMapRef:
+            name: shared
+      extraVolumes:
+        - name: data
+          emptyDir: {}
+      extraVolumeMounts:
+        - name: data
+          mountPath: /data
+    asserts:
+      - equal:
+          path: spec.strategy
+          value:
+            type: Recreate
+      - equal:
+          path: spec.template.spec.containers[0].lifecycle
+          value:
+            preStop:
+              exec:
+                command: [sleep, "5"]
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - name: EXAMPLE_SETTING
+              value: "on"
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value:
+            - configMapRef:
+                name: shared
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: data
+            emptyDir: {}
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: data
+            mountPath: /data
+
+  - it: should load extraEnvFrom after the chart's own sources
+    template: deployment.yaml
+    set:
+      env:
+        LOG_LEVEL: debug
+      existingSecret: my-external-secret
+      extraEnvFrom:
+        - configMapRef:
+            name: shared
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value:
+            - configMapRef:
+                name: test-release-mcp-server-config
+            - secretRef:
+                name: my-external-secret
+            - configMapRef:
+                name: shared
+
+  - it: should render envFrom for extraEnvFrom alone
+    template: deployment.yaml
+    set:
+      extraEnvFrom:
+        - secretRef:
+            name: shared
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value:
+            - secretRef:
+                name: shared
+
+  - it: should add extra volumes and mounts after tmp
+    template: deployment.yaml
+    set:
+      extraVolumes:
+        - name: data
+          emptyDir: {}
+      extraVolumeMounts:
+        - name: data
+          mountPath: /tmpdata
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: tmp
+              emptyDir:
+                medium: Memory
+                sizeLimit: 512Mi
+            - name: data
+              emptyDir: {}
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - name: tmp
+              mountPath: /tmp
+            - name: data
+              mountPath: /tmpdata
+
+  - it: should fail on an extra volume named tmp
+    template: deployment.yaml
+    set:
+      extraVolumes:
+        - name: tmp
+          emptyDir: {}
+    asserts:
+      - failedTemplate:
+          errorPattern: "extraVolumes: the name tmp is taken"
+
+  - it: should fail on an extra volume named tmp in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      extraVolumes:
+        - name: tmp
+          emptyDir: {}
+    asserts:
+      - failedTemplate:
+          errorPattern: "extraVolumes: the name tmp is taken"
+
+  - it: should fail on an extra mount at /tmp
+    template: deployment.yaml
+    set:
+      extraVolumeMounts:
+        - name: data
+          mountPath: /tmp
+    asserts:
+      - failedTemplate:
+          errorPattern: "extraVolumeMounts: /tmp is already mounted"
+
+  - it: should fail on an extra mount at /tmp in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      extraVolumeMounts:
+        - name: data
+          mountPath: /tmp
+    asserts:
+      - failedTemplate:
+          errorPattern: "extraVolumeMounts: /tmp is already mounted"
+
+  - it: should fail on an extra mount at /tmp/
+    template: deployment.yaml
+    set:
+      extraVolumeMounts:
+        - name: data
+          mountPath: /tmp/
+    asserts:
+      - failedTemplate:
+          errorPattern: "extraVolumeMounts: /tmp is already mounted"
+
+  - it: should render strategy and lifecycle
+    template: deployment.yaml
+    set:
+      strategy:
+        type: Recreate
+      lifecycle:
+        preStop:
+          exec:
+            command: [sleep, "5"]
+    asserts:
+      - equal:
+          path: spec.strategy
+          value:
+            type: Recreate
+      - equal:
+          path: spec.template.spec.containers[0].lifecycle
+          value:
+            preStop:
+              exec:
+                command: [sleep, "5"]
+
+  - it: should render no lifecycle by default
+    template: deployment.yaml
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].lifecycle
 
   # ── Schema rejections ───────────────────────────────────────────────────────
   # The schema error wording differs between Helm and helm-unittest versions, so

@@ -7,6 +7,6 @@ metadata:
     {{- include "mcp-server.labels" . | nindent 4 }}
 data:
   {{- range $key, $value := .Values.env }}
-  {{ $key }}: {{ $value | quote }}
+  {{ $key | quote }}: {{ $value | quote }}
   {{- end }}
 {{- end }}

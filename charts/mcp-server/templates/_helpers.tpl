@@ -109,6 +109,30 @@ true
 {{- end }}
 
 {{/*
+One probe: the timings from values, plus the handler set there (tcpSocket,
+exec, grpc, then httpGet; {} counts, null does not) or else the chart's default
+for the mode. A httpGet keeps the default's path when it has none and the default
+is a httpGet too.
+Takes (dict "probe" <values> "handler" <default handler>).
+*/}}
+{{- define "mcp-server.probe" -}}
+{{- $probe := .probe -}}
+{{- $out := omit $probe "httpGet" "tcpSocket" "grpc" "exec" -}}
+{{- if not (kindIs "invalid" $probe.tcpSocket) -}}
+{{- $_ := set $out "tcpSocket" (merge (dict) $probe.tcpSocket (dict "port" "http")) -}}
+{{- else if not (kindIs "invalid" $probe.exec) -}}
+{{- $_ := set $out "exec" $probe.exec -}}
+{{- else if not (kindIs "invalid" $probe.grpc) -}}
+{{- $_ := set $out "grpc" $probe.grpc -}}
+{{- else if not (kindIs "invalid" $probe.httpGet) -}}
+{{- $_ := set $out "httpGet" (merge (dict) $probe.httpGet (.handler.httpGet | default (dict "port" "http"))) -}}
+{{- else -}}
+{{- $out = merge $out .handler -}}
+{{- end -}}
+{{- toYaml $out -}}
+{{- end }}
+
+{{/*
 Service account name.
 */}}
 {{- define "mcp-server.serviceAccountName" -}}

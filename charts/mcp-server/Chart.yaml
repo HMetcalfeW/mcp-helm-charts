@@ -2,7 +2,7 @@ apiVersion: v2
 name: mcp-server
 description: Generic Helm chart for deploying MCP servers on Kubernetes — supergateway (stdio wrapper) or native (server speaks HTTP directly)
 type: application
-version: 0.4.1
+version: 0.5.0
 appVersion: "4.5.0"
 home: https://github.com/HMetcalfeW/mcp-helm-charts
 sources:
@@ -32,9 +32,21 @@ annotations:
     - name: supergateway
       image: supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
   artifacthub.io/changes: |
+    - kind: changed
+      description: Probes follow server.healthEndpoint, which must start with a slash. Native mode defaults to TCP probes; set server.healthEndpoint for an HTTP readiness check
+    - kind: changed
+      description: An httpGet, exec or grpc set on the startup or liveness probe now replaces the TCP check
     - kind: added
-      description: helm test sends initialize and tools/list and fails unless the server lists a tool. helmTest.expect unauthorized checks for a 401 instead
+      description: A probe set to null is not rendered
+    - kind: changed
+      description: nativeCommand is optional; when empty the image's own entrypoint runs
     - kind: added
-      description: server.path is the MCP endpoint path, passed to supergateway and used by the notes and the test
+      description: extraEnv, extraEnvFrom, extraVolumes and extraVolumeMounts
+    - kind: added
+      description: service.annotations and service.loadBalancerSourceRanges
+    - kind: added
+      description: strategy and lifecycle
+    - kind: changed
+      description: Setting both existingSecret and secrets, or reusing an extraPorts name, now fails instead of rendering a broken release
     - kind: fixed
-      description: Install notes print the real endpoint URL and no longer say the server is running
+      description: ConfigMap and Secret keys are quoted

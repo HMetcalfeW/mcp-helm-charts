@@ -71,3 +71,49 @@ tests:
           path: spec.template.spec.containers[0].readinessProbe.httpGet.port
           value: http
         template: deployment.yaml
+
+  - it: should reject an extra port named http
+    set:
+      extraPorts:
+        - name: http
+          containerPort: 8001
+    asserts:
+      - failedTemplate:
+          errorPattern: 'the port name "http" is already in use\. Each extra port needs its own name, and http is the main port''s'
+        template: deployment.yaml
+
+  - it: should reject an extra port named http in native mode
+    set:
+      mode: native
+      extraPorts:
+        - name: http
+          containerPort: 8001
+    asserts:
+      - failedTemplate:
+          errorPattern: 'the port name "http" is already in use'
+        template: deployment.yaml
+
+  - it: should fail when two extra ports share a name
+    set:
+      extraPorts:
+        - name: second
+          containerPort: 8001
+        - name: second
+          containerPort: 8002
+    asserts:
+      - failedTemplate:
+          errorPattern: 'the port name "second" is already in use'
+        template: deployment.yaml
+
+  - it: should fail when two extra ports share a name in native mode
+    set:
+      mode: native
+      extraPorts:
+        - name: second
+          containerPort: 8001
+        - name: second
+          containerPort: 8002
+    asserts:
+      - failedTemplate:
+          errorPattern: 'the port name "second" is already in use'
+        template: deployment.yaml

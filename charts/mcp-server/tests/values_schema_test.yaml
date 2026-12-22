@@ -50,8 +50,11 @@ tests:
         limits:
           example.com/device: 1
       service:
-        type: NodePort
+        type: LoadBalancer
         port: 9001
+        annotations:
+          example.com/any: "value"
+        loadBalancerSourceRanges: [10.0.0.0/8]
       extraPorts:
         - name: second
           containerPort: 9002
@@ -60,7 +63,23 @@ tests:
         ANY_NAME: "value"
       secrets:
         OTHER_NAME: "replace-me"
-      existingSecret: my-secret
+      existingSecret: ""
+      extraEnv:
+        - name: ANY_NAME
+          value: "value"
+      extraEnvFrom:
+        - configMapRef:
+            name: any
+      extraVolumes:
+        - name: data
+          emptyDir: {}
+      extraVolumeMounts:
+        - name: data
+          mountPath: /data
+      strategy:
+        type: Recreate
+      lifecycle:
+        preStop: {}
       startupProbe:
         successThreshold: 1
       livenessProbe:
@@ -261,6 +280,203 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "(- |at '/)affinity\\b"
+
+  - it: should reject a server.healthEndpoint without a leading slash
+    set:
+      server.healthEndpoint: ready
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)server[./]healthEndpoint\\b"
+
+  - it: should reject a probe httpGet that is not an object
+    set:
+      readinessProbe.httpGet: /x
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)readinessProbe[./]httpGet\\b"
+
+  - it: should reject a probe tcpSocket that is not an object
+    set:
+      readinessProbe.tcpSocket: http
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)readinessProbe[./]tcpSocket\\b"
+
+  - it: should reject a probe exec that is not an object
+    set:
+      readinessProbe.exec: check
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)readinessProbe[./]exec\\b"
+
+  - it: should reject a probe grpc that is not an object
+    set:
+      readinessProbe.grpc: 9000
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)readinessProbe[./]grpc\\b"
+
+  - it: should reject a Service annotation that is not a string
+    set:
+      service.annotations:
+        example.com/any: 5
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)service[./]annotations\\b"
+
+  - it: should reject source ranges that are not an array
+    set:
+      service.loadBalancerSourceRanges: 10.0.0.0/8
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)service[./]loadBalancerSourceRanges\\b"
+
+  - it: should reject a source range that is not a string
+    set:
+      service.loadBalancerSourceRanges: [5]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)service[./]loadBalancerSourceRanges[./]0\\b"
+
+  - it: should reject extraEnv that is not an array
+    set:
+      extraEnv:
+        name: x
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraEnv\\b"
+
+  - it: should reject an extraEnv entry that is not an object
+    set:
+      extraEnv: [x]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraEnv[./]0\\b"
+
+  - it: should reject an extraEnv entry without a name
+    set:
+      extraEnv:
+        - value: x
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraEnv[./]0\\b.*\\bname\\b"
+
+  - it: should reject an empty extraEnv name
+    set:
+      extraEnv:
+        - name: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraEnv[./]0[./]name\\b"
+
+  - it: should reject extraEnvFrom that is not an array
+    set:
+      extraEnvFrom:
+        configMapRef: x
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraEnvFrom\\b"
+
+  - it: should reject an extraEnvFrom entry that is not an object
+    set:
+      extraEnvFrom: [x]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraEnvFrom[./]0\\b"
+
+  - it: should reject extraVolumes that is not an array
+    set:
+      extraVolumes:
+        name: x
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraVolumes\\b"
+
+  - it: should reject an extra volume that is not an object
+    set:
+      extraVolumes: [x]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraVolumes[./]0\\b"
+
+  - it: should reject an extra volume without a name
+    set:
+      extraVolumes:
+        - emptyDir: {}
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraVolumes[./]0\\b.*\\bname\\b"
+
+  - it: should reject an empty extra volume name
+    set:
+      extraVolumes:
+        - name: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraVolumes[./]0[./]name\\b"
+
+  - it: should reject extraVolumeMounts that is not an array
+    set:
+      extraVolumeMounts:
+        name: x
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraVolumeMounts\\b"
+
+  - it: should reject an extra mount that is not an object
+    set:
+      extraVolumeMounts: [x]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraVolumeMounts[./]0\\b"
+
+  - it: should reject an extra mount without a name
+    set:
+      extraVolumeMounts:
+        - mountPath: /data
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraVolumeMounts[./]0\\b.*\\bname\\b"
+
+  - it: should reject an extra mount without a mountPath
+    set:
+      extraVolumeMounts:
+        - name: data
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraVolumeMounts[./]0\\b.*\\bmountPath\\b"
+
+  - it: should reject a relative mountPath
+    set:
+      extraVolumeMounts:
+        - name: data
+          mountPath: rel
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraVolumeMounts[./]0[./]mountPath\\b"
+
+  - it: should reject a mountPath that is not a string
+    set:
+      extraVolumeMounts:
+        - name: data
+          mountPath: 5
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraVolumeMounts[./]0[./]mountPath\\b"
+
+  - it: should reject strategy that is not an object
+    set:
+      strategy: Recreate
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)strategy\\b"
+
+  - it: should reject lifecycle that is not an object
+    set:
+      lifecycle: preStop
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)lifecycle\\b"
 
   - it: should accept the root server.path
     template: deployment.yaml

@@ -75,8 +75,8 @@ scripts/tests/  regression tests for the scripts
 - `values.schema.json` must cover every new or changed value, and new objects are closed
   (`additionalProperties: false`). The `mcp-server` schema closes its root and the objects
   the chart defines. Objects that hold Kubernetes' or the user's own keys, such as `env`,
-  `resources` and the probes, stay open. Its root also allows `global` and `enabled`, so the
-  chart works as a dependency.
+  `resources` and the probe handlers, stay open. Its root also allows `global` and `enabled`,
+  so the chart works as a dependency.
 - Name chart-specific scripts and workflows by chart, never generically.
 - The full scaffold for a new chart is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
