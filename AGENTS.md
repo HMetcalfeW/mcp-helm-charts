@@ -18,7 +18,7 @@ chart version, GitHub Pages serves it, and Artifact Hub lists it. Releases are o
 make ci                              # local gate: lint + helm-unittest + skill and preset checks. Run before saying done.
 make lint                            # helm lint + shellcheck
 make test CHART=<chart>              # helm-unittest for one chart (omit CHART for all)
-make check-skills                    # test the skill checker, then check .agents/skills and .claude/skills
+make check-skills                    # test the skill checker, then check the skills and agent instructions (needs ruby)
 make check-presets                   # test the preset checker, then lint, render and check every chart preset (needs ruby)
 make template CHART=mcp-server       # render a chart, with its ci/install-values.yaml if present
 make ct-lint                         # chart-testing lint; enforces the version increment (needs ct)
@@ -154,10 +154,11 @@ See [ROADMAP.md](ROADMAP.md) for the charts planned next.
 
 Skills live in `.agents/skills/<name>/`, where Codex reads them. Claude Code reads them
 through `.claude/skills/<name>`, a relative symlink to `../../.agents/skills/<name>`.
-`make check-skills` checks the structure and links, then validates each `SKILL.md` with Ruby's
-YAML parser (`scripts/check-skills-yaml.rb`), which also scans every file in a skill directory,
-not only `SKILL.md`, for invalid UTF-8, CR and hidden characters. It needs `ruby`, which ships with macOS; on
-Debian and Ubuntu run `apt install ruby`.
+`make check-skills` checks that each skill has a `SKILL.md` and its link, and that the
+frontmatter is YAML with a `name` equal to the folder name and a `description` of at most 1,024
+characters. It also rejects invalid UTF-8, CR and other hidden characters in `AGENTS.md`,
+`CLAUDE.md` and every file under `.agents/` that git tracks or would add. It needs `ruby`, which
+ships with macOS; on Debian and Ubuntu run `apt install ruby`.
 
 - `verify-upstream`: before using any fact about an upstream image or server (existence,
   tag, digest, transport, port, env vars). Anything unconfirmed is `UNVERIFIED`.
