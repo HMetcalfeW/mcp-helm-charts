@@ -65,10 +65,11 @@ Check these before any file is written. Each is a stop: report it and ask.
 9. **Chart README**: `existingSecret` shown first; no secret in any `--set` example; a
    parameters table that matches `values.yaml`; the server's egress destinations; links to
    the image and upstream repo.
-10. **Repo wiring**: set the chart's `ROADMAP.md` status to `released` (the merge is the
-    release; releases are paused for now). If `ROADMAP.md` has no row for it, add one with status `released` in the
-    fitting priority table. Add the chart to the root `README.md` chart table and to the
-    chart dropdown in `.github/ISSUE_TEMPLATE/bug_report.yml`.
+10. **Repo wiring**: set the chart's `ROADMAP.md` status to `in-progress` (a merge publishes
+    nothing, and releases are paused for now; `released` waits for the maintainer's release).
+    If `ROADMAP.md` has no row for it, add one with that status in the fitting priority table.
+    Add the chart to the root `README.md` chart table and to the chart dropdown in
+    `.github/ISSUE_TEMPLATE/bug_report.yml`.
 11. **Verify**: `make ci`; `make ct-lint` if `ct` is installed. Do not run `make kind-test`
     unless the maintainer asked. Then hand off or open a draft PR per
     `AGENTS.md`. Agents never merge, tag or publish.

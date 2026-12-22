@@ -2,9 +2,13 @@
 
 Thank you for your interest in contributing to MCP Helm Charts.
 
+## Continuous integration
+
+Every pull request, and every push to `main`, runs [`lint-test.yaml`](.github/workflows/lint-test.yaml): `make ci`, chart-testing lint, Trivy scans and an install of each changed chart into kind. Its `ci-ok` job passes only when every other job succeeded, so it is the one check to require in branch protection.
+
 ## Publishing
 
-Charts are published automatically via [chart-releaser-action](https://github.com/helm/chart-releaser-action) on merge to `main`. Releases are paused for now. The Helm repository is hosted on GitHub Pages:
+A merge to `main` publishes nothing. The maintainer starts the **Release Charts** workflow by hand from `main` (the Actions tab, or `gh workflow run release.yaml --ref main`). It runs the full test suite first, installing every chart, and then publishes new chart versions with [chart-releaser-action](https://github.com/helm/chart-releaser-action). Releases are on hold for now. The Helm repository is hosted on GitHub Pages:
 
 ```bash
 helm repo add mcp-helm-charts https://hmetcalfew.github.io/mcp-helm-charts
