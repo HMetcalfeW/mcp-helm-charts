@@ -1,0 +1,103 @@
+suite: configmap
+templates:
+  - configmap.yaml
+  - deployment.yaml
+release:
+  name: test-release
+  namespace: test-ns
+# Pinned so the checksum values below do not move with every chart release.
+chart:
+  version: 0.0.0
+  appVersion: test
+set:
+  command: "uvx test-server"
+tests:
+  - it: should not render without env
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: configmap.yaml
+
+  - it: should render env as string data with standard labels
+    set:
+      env:
+        LOG_LEVEL: debug
+        FEATURE_ENABLED: "true"
+    asserts:
+      - isKind:
+          of: ConfigMap
+        template: configmap.yaml
+      - equal:
+          path: metadata.name
+          value: test-release-mcp-server-config
+        template: configmap.yaml
+      - equal:
+          path: metadata.labels["app.kubernetes.io/name"]
+          value: mcp-server
+        template: configmap.yaml
+      - equal:
+          path: metadata.labels["app.kubernetes.io/instance"]
+          value: test-release
+        template: configmap.yaml
+      - equal:
+          path: data
+          value:
+            LOG_LEVEL: debug
+            FEATURE_ENABLED: "true"
+        template: configmap.yaml
+
+  - it: should render the ConfigMap in native mode
+    set:
+      mode: native
+      nativeCommand:
+        - my-server
+      env:
+        LOG_LEVEL: debug
+    asserts:
+      - equal:
+          path: data.LOG_LEVEL
+          value: debug
+        template: configmap.yaml
+
+  # The next two tests differ only in one env value, so their differing
+  # checksums show that the annotation follows the ConfigMap content. Each value is
+  # the SHA-256 of the rendered ConfigMap manifest, with a newline on both sides.
+  # To regenerate, run from the repo root, changing the --set value for the second test:
+  #   dir=$(mktemp -d)
+  #   helm package charts/mcp-server --version 0.0.0 --app-version test -d "$dir"
+  #   helm template test-release "$dir/mcp-server-0.0.0.tgz" \
+  #     --set command="uvx test-server" --set env.LOG_LEVEL=debug | grep checksum/config
+  - it: should annotate the pod with the checksum of the rendered ConfigMap
+    set:
+      env:
+        LOG_LEVEL: debug
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations["checksum/config"]
+          value: 01cd655b65e5ea2adff42a3a315bbde96c07dbf6a2c2e04feb88e42e70594cf6
+        template: deployment.yaml
+
+  - it: should change the checksum when an env value changes
+    set:
+      env:
+        LOG_LEVEL: info
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations["checksum/config"]
+          value: f68ff7f296a1261d78fdba487214396c6c281ccd6b7ec7ef6c6cc75ef195b0a2
+        template: deployment.yaml
+
+  - it: should reject env that is not an object
+    set:
+      env: broken
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)env\\b"
+
+  - it: should reject a non-string env value
+    set:
+      env:
+        RETRIES: 3
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)env[./]RETRIES\\b"

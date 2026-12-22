@@ -24,10 +24,25 @@ The charts are also listed on [Artifact Hub](https://artifacthub.io/packages/sea
 
 ### Deploy a stdio MCP server (supergateway mode)
 
-Wraps any stdio-based MCP server and exposes it over Streamable HTTP:
+Wraps any stdio-based MCP server and exposes it over Streamable HTTP. The chart's defaults do not give a working server yet, so save these settings first. The [chart README](charts/mcp-server/README.md#install) explains each one.
+
+```yaml
+# supergateway-values.yaml
+env:
+  HOME: /tmp
+server:
+  extraArgs:
+    - --stateful
+    - --sessionTimeout
+    - "300000"
+resources:
+  limits:
+    memory: 2Gi
+```
 
 ```bash
 helm install aws-docs mcp-helm-charts/mcp-server \
+  -f supergateway-values.yaml \
   --set command="uvx awslabs.aws-documentation-mcp-server@latest"
 ```
 
@@ -40,11 +55,13 @@ helm install my-server mcp-helm-charts/mcp-server \
   --set mode=native \
   --set image.repository=my-org/my-mcp-server \
   --set image.tag=latest \
-  --set nativeCommand[0]=mcp \
-  --set nativeArgs[0]=run \
-  --set nativeArgs[1]=--port \
-  --set nativeArgs[2]=8000
+  --set 'nativeCommand[0]=mcp' \
+  --set 'nativeArgs[0]=run' \
+  --set 'nativeArgs[1]=--port' \
+  --set-string 'nativeArgs[2]=8000'
 ```
+
+Replace the image, command and arguments with your server's own. The server must listen on `0.0.0.0`. The chart probes `/health` by default; if your server has no such path, use the TCP probes shown in the [chart README](charts/mcp-server/README.md#native-mode).
 
 A native server that serves more than one MCP endpoint from one process, one per port, adds the extra ports with `extraPorts`. Each entry becomes a named container port and a Service port targeting it, so a gateway can register each endpoint as its own upstream. Probes stay on `server.port`.
 

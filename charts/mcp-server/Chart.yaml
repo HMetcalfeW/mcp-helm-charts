@@ -2,7 +2,7 @@ apiVersion: v2
 name: mcp-server
 description: Generic Helm chart for deploying MCP servers on Kubernetes — supergateway (stdio wrapper) or native (server speaks HTTP directly)
 type: application
-version: 0.3.1
+version: 0.3.2
 appVersion: "latest"
 home: https://github.com/HMetcalfeW/mcp-helm-charts
 sources:
@@ -32,7 +32,7 @@ annotations:
     - name: supergateway
       image: supercorp/supergateway:3.4.1-uvx
   artifacthub.io/changes: |
-    - kind: fixed
-      description: Point the home, sources and maintainer links at github.com/HMetcalfeW
     - kind: added
-      description: Artifact Hub metadata (category, license, links, images)
+      description: README with both modes, install examples, security notes and the values table
+    - kind: changed
+      description: The packaged chart no longer ships the tests and ci directories

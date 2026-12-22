@@ -47,8 +47,7 @@ make smoke-test CHART=atlassian      # end-to-end with real credentials from .en
 
 ## 3. Repo layout
 
-This is the target layout for a chart. `atlassian` matches it. `mcp-server` does not yet: it
-has no `README.md` or `.helmignore`, and its `tests/` holds only `extra_ports_test.yaml`.
+This is the target layout for a chart. `atlassian` and `mcp-server` both match it.
 
 ```
 charts/<chart>/
@@ -84,9 +83,12 @@ scripts/tests/  regression tests for the scripts, with stubs
 
 - Every behaviour change ships a positive test and a negative test.
 - One helm-unittest suite per template, at `charts/<chart>/tests/<template>_test.yaml`.
+  `mcp-server` has two more: `deployment_defaults_test.yaml`, for the empty `command` default
+  that `deployment_test.yaml` overrides suite-wide, and `extra_ports_test.yaml`, for
+  `extraPorts` across the Deployment and Service.
 - For new and changed tests, negative cases use `failedTemplate`: one for each `required`
-  or `fail` path and one for each schema rejection. Existing suites do not use it yet; do
-  not backfill them in an unrelated change.
+  or `fail` path and one for each schema rejection. `mcp-server`'s suites use it;
+  `atlassian`'s do not yet. Do not backfill them in an unrelated change.
 - `mcp-server` has two modes, supergateway and native. They are separate output paths; test both.
 - A script change gets a case under `scripts/tests/`.
 - Test credentials are obvious dummies, never real or token-shaped values.

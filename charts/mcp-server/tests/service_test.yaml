@@ -1,0 +1,395 @@
+suite: service
+templates:
+  - service.yaml
+release:
+  name: test-release
+  namespace: test-ns
+set:
+  command: "uvx test-server"
+tests:
+  - it: should render a ClusterIP Service on port 8000 targeting the http port
+    asserts:
+      - isKind:
+          of: Service
+      - equal:
+          path: metadata.name
+          value: test-release-mcp-server
+      - equal:
+          path: spec.type
+          value: ClusterIP
+      - equal:
+          path: spec.ports
+          value:
+            - name: http
+              port: 8000
+              targetPort: http
+              protocol: TCP
+      - equal:
+          path: spec.selector
+          value:
+            app.kubernetes.io/name: mcp-server
+            app.kubernetes.io/instance: test-release
+
+  - it: should set no Service annotations or session affinity by default
+    asserts:
+      - notExists:
+          path: metadata.annotations
+      - notExists:
+          path: spec.sessionAffinity
+
+  - it: should set service.port apart from server.port
+    set:
+      service.type: NodePort
+      service.port: 80
+      server.port: 9000
+    asserts:
+      - equal:
+          path: spec.type
+          value: NodePort
+      - equal:
+          path: spec.ports[0].port
+          value: 80
+      - equal:
+          path: spec.ports[0].targetPort
+          value: http
+
+  - it: should render the same Service in native mode
+    set:
+      mode: native
+      nativeCommand:
+        - my-server
+      service.type: LoadBalancer
+    asserts:
+      - equal:
+          path: spec.type
+          value: LoadBalancer
+      - equal:
+          path: spec.ports[0].targetPort
+          value: http
+
+  - it: S2 should accept an extra port that repeats the service port
+    set:
+      extraPorts:
+        - name: second
+          containerPort: 8000
+    asserts:
+      - equal:
+          path: spec.ports[0].port
+          value: 8000
+      - equal:
+          path: spec.ports[1].port
+          value: 8000
+
+  - it: should use nameOverride in the name and selector
+    set:
+      nameOverride: fetch
+    asserts:
+      - equal:
+          path: metadata.name
+          value: test-release-fetch
+      - equal:
+          path: spec.selector["app.kubernetes.io/name"]
+          value: fetch
+
+  - it: should use fullnameOverride as the name
+    set:
+      fullnameOverride: my-mcp
+    asserts:
+      - equal:
+          path: metadata.name
+          value: my-mcp
+
+  - it: should not repeat the chart name when the release name contains it
+    release:
+      name: my-mcp-server
+    asserts:
+      - equal:
+          path: metadata.name
+          value: my-mcp-server
+
+  - it: should put the standard labels on the Service
+    chart:
+      version: 0.0.0
+      appVersion: test
+    asserts:
+      - equal:
+          path: metadata.labels
+          value:
+            helm.sh/chart: mcp-server-0.0.0
+            app.kubernetes.io/name: mcp-server
+            app.kubernetes.io/instance: test-release
+            app.kubernetes.io/version: test
+            app.kubernetes.io/managed-by: Helm
+
+  # ── Name helpers ────────────────────────────────────────────────────────────
+  - it: should truncate a long nameOverride to 63 characters
+    set:
+      nameOverride: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    asserts:
+      - equal:
+          path: spec.selector["app.kubernetes.io/name"]
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+  - it: should not end a truncated nameOverride with a hyphen
+    set:
+      nameOverride: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbb
+    asserts:
+      - equal:
+          path: spec.selector["app.kubernetes.io/name"]
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+  - it: should truncate a long fullnameOverride to 63 characters
+    set:
+      fullnameOverride: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    asserts:
+      - equal:
+          path: metadata.name
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+  - it: should not end a truncated fullnameOverride with a hyphen
+    set:
+      fullnameOverride: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbb
+    asserts:
+      - equal:
+          path: metadata.name
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+  # The longest release name Helm accepts.
+  - it: should keep a 53-character release name that contains the chart name
+    release:
+      name: mcp-server-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    asserts:
+      - equal:
+          path: metadata.name
+          value: mcp-server-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+  - it: should truncate the joined release and chart name to 63 characters
+    set:
+      nameOverride: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    asserts:
+      - equal:
+          path: metadata.name
+          value: test-release-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+  - it: should not end the truncated joined name with a hyphen
+    set:
+      nameOverride: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbb
+    asserts:
+      - equal:
+          path: metadata.name
+          value: test-release-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+  - it: should replace a plus sign in the chart label
+    chart:
+      version: 1.2.3+build.5
+    asserts:
+      - equal:
+          path: metadata.labels["helm.sh/chart"]
+          value: mcp-server-1.2.3_build.5
+
+  - it: should truncate the chart label to 63 characters
+    chart:
+      version: 1.0.0-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    asserts:
+      - equal:
+          path: metadata.labels["helm.sh/chart"]
+          value: mcp-server-1.0.0-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+  - it: should not end a truncated chart label with a hyphen
+    chart:
+      version: 1.0.0-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbb
+    asserts:
+      - equal:
+          path: metadata.labels["helm.sh/chart"]
+          value: mcp-server-1.0.0-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+  # ── Port bounds ─────────────────────────────────────────────────────────────
+  - it: should accept port 1 for the service and an extra port
+    set:
+      service.port: 1
+      extraPorts:
+        - name: second
+          containerPort: 1
+          servicePort: 1
+    asserts:
+      - equal:
+          path: spec.ports[0].port
+          value: 1
+      - equal:
+          path: spec.ports[1].port
+          value: 1
+
+  - it: should accept port 65535 for the service and an extra port
+    set:
+      service.port: 65535
+      extraPorts:
+        - name: second
+          containerPort: 65535
+          servicePort: 65535
+    asserts:
+      - equal:
+          path: spec.ports[0].port
+          value: 65535
+      - equal:
+          path: spec.ports[1].port
+          value: 65535
+
+  - it: should reject a service that is not an object
+    set:
+      service: broken
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)service\\b"
+
+  - it: should reject an unknown service.type
+    set:
+      service.type: ExternalName
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)service[./]type\\b"
+
+  - it: should reject a non-integer service.port
+    set:
+      service.port: "80"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)service[./]port\\b"
+
+  - it: should reject service.port below 1
+    set:
+      service.port: 0
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)service[./]port\\b"
+
+  - it: should reject service.port above 65535
+    set:
+      service.port: 65536
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)service[./]port\\b"
+
+  - it: should reject extraPorts that is not an array
+    set:
+      extraPorts: second
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraPorts\\b"
+
+  - it: should reject an extraPorts item that is not an object
+    set:
+      extraPorts:
+        - second
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraPorts[./]0\\b"
+
+  - it: should reject an extra port without a name
+    set:
+      extraPorts:
+        - containerPort: 8001
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraPorts[./]0\\b.*\\bname\\b"
+
+  - it: should reject an extra port without a containerPort
+    set:
+      extraPorts:
+        - name: second
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraPorts[./]0\\b.*\\bcontainerPort\\b"
+
+  - it: should reject an unknown extra port key
+    set:
+      extraPorts:
+        - name: second
+          containerPort: 8001
+          hostPort: 8001
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraPorts[./]0\\b.*\\bhostPort\\b"
+
+  - it: should reject a non-string extra port name
+    set:
+      extraPorts:
+        - name: 5
+          containerPort: 8001
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraPorts[./]0[./]name\\b"
+
+  - it: should reject an extra port name that is not a DNS label
+    set:
+      extraPorts:
+        - name: Not_Valid
+          containerPort: 8001
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraPorts[./]0[./]name\\b"
+
+  - it: should reject an extra port name longer than 15 characters
+    set:
+      extraPorts:
+        - name: abcdefghijklmnop
+          containerPort: 8001
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraPorts[./]0[./]name\\b"
+
+  - it: should reject a non-integer extra containerPort
+    set:
+      extraPorts:
+        - name: second
+          containerPort: "8001"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraPorts[./]0[./]containerPort\\b"
+
+  - it: should reject an extra containerPort below 1
+    set:
+      extraPorts:
+        - name: second
+          containerPort: 0
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraPorts[./]0[./]containerPort\\b"
+
+  - it: should reject an extra containerPort above 65535
+    set:
+      extraPorts:
+        - name: second
+          containerPort: 65536
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraPorts[./]0[./]containerPort\\b"
+
+  - it: should reject a non-integer extra servicePort
+    set:
+      extraPorts:
+        - name: second
+          containerPort: 8001
+          servicePort: "9001"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraPorts[./]0[./]servicePort\\b"
+
+  - it: should reject an extra servicePort below 1
+    set:
+      extraPorts:
+        - name: second
+          containerPort: 8001
+          servicePort: 0
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraPorts[./]0[./]servicePort\\b"
+
+  - it: should reject an extra servicePort above 65535
+    set:
+      extraPorts:
+        - name: second
+          containerPort: 8001
+          servicePort: 65536
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraPorts[./]0[./]servicePort\\b"

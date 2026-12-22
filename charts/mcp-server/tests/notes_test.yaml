@@ -1,0 +1,80 @@
+suite: notes
+templates:
+  - NOTES.txt
+release:
+  name: test-release
+  namespace: test-ns
+set:
+  command: "uvx test-server"
+tests:
+  - it: should describe the supergateway command, transport and port
+    asserts:
+      - matchRegexRaw:
+          pattern: "test-release is running \\(supergateway\\): uvx test-server"
+      - matchRegexRaw:
+          pattern: "Transport: streamableHttp on port 8000"
+
+  - it: should print the Service address and the port-forward command
+    set:
+      service.port: 80
+      server.port: 9000
+    asserts:
+      - matchRegexRaw:
+          pattern: "Transport: streamableHttp on port 9000"
+      - matchRegexRaw:
+          pattern: "kubectl get svc test-release-mcp-server -n test-ns"
+      - matchRegexRaw:
+          pattern: "test-release-mcp-server\\.test-ns\\.svc\\.cluster\\.local:80/mcp"
+      - matchRegexRaw:
+          pattern: "kubectl port-forward svc/test-release-mcp-server 80:80 -n test-ns"
+
+  - it: should describe native mode without supergateway details
+    set:
+      mode: native
+      nativeCommand:
+        - my-server
+      server.port: 9000
+    asserts:
+      - matchRegexRaw:
+          pattern: "test-release is running \\(native\\) on port 9000"
+      - notMatchRegexRaw:
+          pattern: "Transport:"
+
+  - it: S5 should print /mcp even for the sse transport
+    set:
+      server.transport: sse
+    asserts:
+      - matchRegexRaw:
+          pattern: "Transport: sse on port 8000"
+      - matchRegexRaw:
+          pattern: "svc\\.cluster\\.local:8000/mcp"
+      - notMatchRegexRaw:
+          pattern: "/sse"
+
+  # `helm install` fails in deployment.yaml before this text can be shown; it
+  # renders here because only NOTES.txt is loaded.
+  - it: S5 should still carry the missing-command warning that helm never shows
+    set:
+      command: ""
+    asserts:
+      - matchRegexRaw:
+          pattern: "WARNING: No command specified"
+
+  - it: should list each extra port with its service port
+    set:
+      extraPorts:
+        - name: second
+          containerPort: 8001
+        - name: third
+          containerPort: 8002
+          servicePort: 9002
+    asserts:
+      - matchRegexRaw:
+          pattern: "svc\\.cluster\\.local:8001/mcp  \\(second\\)"
+      - matchRegexRaw:
+          pattern: "svc\\.cluster\\.local:9002/mcp  \\(third\\)"
+
+  - it: should list no extra endpoints by default
+    asserts:
+      - notMatchRegexRaw:
+          pattern: "/mcp  \\("
