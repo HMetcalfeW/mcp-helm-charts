@@ -37,7 +37,7 @@ annotations:
     - kind: added
       description: server.stateful and server.sessionTimeout turn on sessions; stateless stays the default
     - kind: added
-      description: server.healthCheck (default server) makes readiness start the MCP server and wait for its answer
+      description: server.healthCheck (default server) makes readiness start the MCP server and wait up to 10s for its answer. Set gateway for a slower server
     - kind: changed
       description: Startup and liveness probes are TCP; readiness runs every 30s with a 15s timeout
     - kind: changed

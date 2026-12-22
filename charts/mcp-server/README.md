@@ -246,6 +246,8 @@ Before you upgrade, check these:
 - **Unknown values.** A misspelled or unknown value, which 0.3.x ignored, now fails the upgrade. Correct or remove each key the error names, including top-level keys you added for your own use, such as YAML anchors. `--reset-then-reuse-values` carries such a key over, so upgrade with your corrected values file instead.
 - **Image pin.** If you set `image.tag: 3.4.1-uvx`, remove it. The pod would start, but keep that process leak and ignore `server.healthCheck`.
 - **Old workarounds.** `env.HOME: /tmp` and `--stateful --sessionTimeout` in `server.extraArgs` still work and are not doubled. Remove them unless you want sessions.
+- **Slow servers.** Readiness now starts your server and waits up to 10 seconds for its answer; 0.3.x never checked it. If yours takes longer to start, set `server.healthCheck: gateway`, or the pod never becomes Ready. Remove any `readinessProbe` timings you set for 0.3.x: a `timeoutSeconds` below 10 cuts the check short.
+- **Home directory.** In supergateway mode the chart sets `HOME=/tmp`, which replaces the one in a custom image or in `existingSecret`. Set `env.HOME` to keep another.
 - **Probes.** An `httpGet`, `exec` or `grpc` handler on the startup or liveness probe is now ignored unless `tcpSocket` is `null`.
 - **Memory.** The request rises from 128Mi to 512Mi and the limit from 512Mi to 2Gi. Quotas and small nodes may reject this. If you set a limit below 512Mi, lower `resources.requests.memory` too.
 - **Kubernetes API.** A server that calls it needs `serviceAccount.automount: true`. A server that reads `*_SERVICE_HOST` variables for other Services needs `enableServiceLinks: true`.
