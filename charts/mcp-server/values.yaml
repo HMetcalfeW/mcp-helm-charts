@@ -119,7 +119,8 @@ secrets: {}
 existingSecret: ""
 
 # Env entries and envFrom sources for the container, as in a pod spec. Use
-# extraEnv with valueFrom to give a Secret key another name.
+# extraEnv with valueFrom to give a Secret key another name. A literal value
+# is readable in the pod spec, so never use one for a credential.
 extraEnv: []
 extraEnvFrom: []
 
@@ -134,9 +135,9 @@ extraVolumeMounts: []
 # server.healthCheck "server" a readiness check starts the MCP server, so it
 # runs every 30s with a 15s timeout.
 # A tcpSocket, exec, grpc or httpGet set on a probe replaces its check (the
-# first of them, in that order). A missing port becomes http, and a readiness
-# httpGet without a path keeps the health path. Set a probe to null to leave it
-# out.
+# first of them, in that order). A tcpSocket or httpGet without a port uses
+# http; grpc needs a port and exec a command. A readiness httpGet without a
+# path keeps the health path. Set a probe to null to leave it out.
 startupProbe:
   failureThreshold: 30
   periodSeconds: 2

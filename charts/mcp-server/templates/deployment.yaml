@@ -7,10 +7,10 @@
 {{- if and .Values.existingSecret .Values.secrets }}
 {{- fail "set existingSecret or secrets, not both: with existingSecret the chart creates no Secret, so the values under secrets would be dropped" }}
 {{- end }}
-{{- $portNames := list }}
+{{- $portNames := list "http" }}
 {{- range .Values.extraPorts }}
 {{- if has .name $portNames }}
-{{- fail (printf "extraPorts: the port name %q is used twice" .name) }}
+{{- fail (printf "extraPorts: the port name %q is already in use. Each extra port needs its own name, and http is the main port's" .name) }}
 {{- end }}
 {{- $portNames = append $portNames .name }}
 {{- end }}

@@ -131,7 +131,7 @@ server:
   healthEndpoint: /healthz
 ```
 
-**Different handler.** Set `tcpSocket`, `exec`, `grpc` or `httpGet` on a probe and it replaces the default check. If a probe holds more than one, the first in that order wins. A missing `port` becomes `http`. A readiness `httpGet` without a `path` keeps the health path, where there is one. Anywhere else, give it a `path`, or Kubernetes requests `/`.
+**Different handler.** Set `tcpSocket`, `exec`, `grpc` or `httpGet` on a probe and it replaces the default check. If a probe holds more than one, the first in that order wins. A `tcpSocket` or `httpGet` without a `port` uses `http`; `grpc` needs a `port` and `exec` a `command`. A readiness `httpGet` without a `path` keeps the health path, where there is one. Anywhere else, give it a `path`, or Kubernetes requests `/`.
 
 ```yaml
 # liveness-values.yaml
@@ -144,7 +144,7 @@ livenessProbe:
     path: /livez
 ```
 
-**No probe.** Set it to `null`, for example `readinessProbe: null`.
+**No probe.** Set it to `null`, for example `readinessProbe: null`. If you use the chart as a dependency, Helm 4.3.2 ignores this `null` in the parent chart's own `values.yaml`, so pass it in a values file with `-f`.
 
 ## Native mode
 
@@ -243,7 +243,7 @@ extraVolumeMounts:
 ## Security
 
 - **MCP traffic reaches the pod logs.** In supergateway mode, at the default `info` level, requests, responses and `command` are logged in full. Treat `kubectl logs` output as sensitive. `--logLevel` `none` in `server.extraArgs` stops this, but hides errors too.
-- Never put a credential in `command` or `server.extraArgs`: both are in the pod spec.
+- Never put a credential in `command`, `server.extraArgs`, a literal `value` in `extraEnv`, or a probe or `lifecycle` command: all are readable in the pod spec. For credentials use `secrets`, `existingSecret`, or `extraEnv` with `valueFrom.secretKeyRef`.
 - Supergateway rejects request bodies over 4 MB.
 - The pod does not mount a Kubernetes API token, and Kubernetes adds no `*_SERVICE_HOST` variables for other Services.
 - The container runs as non-root UID and GID 10001, with a read-only root filesystem, no capabilities, no privilege escalation and the `RuntimeDefault` seccomp profile.

@@ -34,6 +34,8 @@ annotations:
   artifacthub.io/changes: |
     - kind: changed
       description: Probes follow server.healthEndpoint, which must start with a slash. Native mode defaults to TCP probes; set server.healthEndpoint for an HTTP readiness check
+    - kind: changed
+      description: An httpGet, exec or grpc set on the startup or liveness probe now replaces the TCP check
     - kind: added
       description: A probe set to null is not rendered
     - kind: changed

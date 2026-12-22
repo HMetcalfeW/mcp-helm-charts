@@ -1386,6 +1386,76 @@ tests:
             tcpSocket:
               port: http
 
+  - it: should render the default check for an empty liveness and readiness probe
+    template: deployment.yaml
+    set:
+      livenessProbe: {}
+      livenessProbe.periodSeconds: null
+      livenessProbe.timeoutSeconds: null
+      livenessProbe.failureThreshold: null
+      readinessProbe: {}
+      readinessProbe.periodSeconds: null
+      readinessProbe.timeoutSeconds: null
+      readinessProbe.failureThreshold: null
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe
+          value:
+            tcpSocket:
+              port: http
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe
+          value:
+            httpGet:
+              path: /health
+              port: http
+
+  - it: should render a TCP check on http for an empty tcpSocket
+    template: deployment.yaml
+    set:
+      readinessProbe.tcpSocket: {}
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.tcpSocket
+          value:
+            port: http
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+
+  - it: should give an empty httpGet the usual port and readiness path
+    template: deployment.yaml
+    set:
+      livenessProbe.httpGet: {}
+      readinessProbe.httpGet: {}
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
+          value:
+            port: http
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.tcpSocket
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+          value:
+            path: /health
+            port: http
+
+  - it: should reject an exec without a command
+    template: deployment.yaml
+    set:
+      livenessProbe.exec: {}
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)livenessProbe[./]exec\\b.*\\bcommand\\b"
+
+  - it: should reject a grpc without a port
+    template: deployment.yaml
+    set:
+      readinessProbe.grpc.service: my-service
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)readinessProbe[./]grpc\\b.*\\bport\\b"
+
   - it: should fill in the port of a tcpSocket without one
     template: deployment.yaml
     set:

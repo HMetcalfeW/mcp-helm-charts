@@ -64,6 +64,15 @@ tests:
       - failedTemplate:
           errorPattern: "service.loadBalancerSourceRanges needs service.type LoadBalancer"
 
+  - it: should fail on source ranges with a NodePort Service
+    set:
+      service.type: NodePort
+      service.loadBalancerSourceRanges:
+        - 10.0.0.0/8
+    asserts:
+      - failedTemplate:
+          errorPattern: "service.loadBalancerSourceRanges needs service.type LoadBalancer"
+
   - it: should render without the Service keys added since 0.4.x
     set:
       service.annotations: null
