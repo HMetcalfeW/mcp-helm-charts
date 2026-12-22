@@ -42,7 +42,8 @@ async function answer(res, id) {
   const decoder = new TextDecoder();
   let buffer = '';
   for await (const chunk of res.body) {
-    buffer += decoder.decode(chunk, { stream: true }).replace(/\r\n/g, '\n');
+    // On the joined buffer: a CRLF may be split across two chunks.
+    buffer = (buffer + decoder.decode(chunk, { stream: true })).replace(/\r\n/g, '\n');
     let end;
     while ((end = buffer.indexOf('\n\n')) >= 0) {
       const event = buffer.slice(0, end);
@@ -59,7 +60,8 @@ async function answer(res, id) {
       } catch {
         continue;
       }
-      if (message.id === id) return message;
+      // A request from the server, such as ping, numbers its own ids.
+      if (message.id === id && !message.method) return message;
     }
   }
   return fail(`the stream ended without an answer to request ${id}`);
@@ -88,6 +90,7 @@ async function main() {
       clientInfo: { name: 'helm-test', version: '1' },
     },
   });
+  sessionId = init.headers.get('mcp-session-id');
   if (expect === 'unauthorized') {
     if (init.status !== 401) {
       fail(`expected 401 for a request without a token, got ${init.status}`);
@@ -96,7 +99,6 @@ async function main() {
     return;
   }
   if (!init.ok) fail(`initialize: HTTP ${init.status}`);
-  sessionId = init.headers.get('mcp-session-id');
   const hello = await answer(init, 1);
   if (!hello.result) fail(`initialize: ${JSON.stringify(hello.error ?? hello)}`);
   version = hello.result.protocolVersion;

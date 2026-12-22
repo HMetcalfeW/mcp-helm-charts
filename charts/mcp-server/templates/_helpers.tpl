@@ -49,10 +49,19 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
 {{/*
+"true" when supergateway serves SSE. A native server's transport is its own.
+*/}}
+{{- define "mcp-server.sse" -}}
+{{- if and (eq .Values.mode "supergateway") (eq .Values.server.transport "sse") -}}
+true
+{{- end -}}
+{{- end }}
+
+{{/*
 The path MCP clients connect to. Supergateway serves SSE on /sse.
 */}}
 {{- define "mcp-server.path" -}}
-{{- if and (eq .Values.mode "supergateway") (eq .Values.server.transport "sse") -}}
+{{- if include "mcp-server.sse" . -}}
 /sse
 {{- else -}}
 {{- .Values.server.path | default "/mcp" -}}

@@ -63,6 +63,22 @@ tests:
       - notMatchRegexRaw:
           pattern: "helm test|/mcp|is running"
 
+  - it: should offer helm test to a native server whose path is /sse
+    set:
+      mode: native
+      nativeCommand: [my-server]
+      server.path: /sse
+    asserts:
+      - matchRegexRaw:
+          pattern: "helm test test-release -n test-ns"
+
+  - it: should offer helm test to a streamableHttp server whose path is /sse
+    set:
+      server.path: /sse
+    asserts:
+      - matchRegexRaw:
+          pattern: "helm test test-release -n test-ns"
+
   - it: should print the replica limit for stateful sessions
     set:
       server.stateful: true

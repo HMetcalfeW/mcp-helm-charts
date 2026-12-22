@@ -261,3 +261,67 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "(- |at '/)affinity\\b"
+
+  - it: should accept the root server.path
+    template: deployment.yaml
+    set:
+      server.path: /
+    asserts:
+      - isKind:
+          of: Deployment
+
+  - it: should accept a nested server.path
+    template: deployment.yaml
+    set:
+      server.path: /tools/mcp
+    asserts:
+      - isKind:
+          of: Deployment
+
+  - it: should accept a trailing-slash server.path
+    template: deployment.yaml
+    set:
+      server.path: /mcp/
+    asserts:
+      - isKind:
+          of: Deployment
+
+  - it: should reject a server.path with a quote
+    template: deployment.yaml
+    set:
+      server.path: '/a"b'
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)server[./]path\\b"
+
+  - it: should reject a server.path with a backslash
+    template: deployment.yaml
+    set:
+      server.path: '/a\b'
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)server[./]path\\b"
+
+  - it: should reject a server.path with a space
+    template: deployment.yaml
+    set:
+      server.path: '/a b'
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)server[./]path\\b"
+
+  - it: should reject a server.path with a question mark
+    template: deployment.yaml
+    set:
+      server.path: '/a?b'
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)server[./]path\\b"
+
+  - it: should reject a server.path with a hash
+    template: deployment.yaml
+    set:
+      server.path: '/a#b'
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)server[./]path\\b"

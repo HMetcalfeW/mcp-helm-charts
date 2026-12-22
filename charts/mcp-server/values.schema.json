@@ -53,7 +53,7 @@
         },
         "path": {
           "type": "string",
-          "pattern": "^/",
+          "pattern": "^/[^\\s\"\\\\?#]*$",
           "description": "The path MCP clients connect to; ignored with the sse transport"
         },
         "healthEndpoint": {

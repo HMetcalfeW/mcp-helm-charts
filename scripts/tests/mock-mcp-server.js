@@ -12,14 +12,17 @@ function reply(res, status, message, headers = {}) {
   res.end(message && JSON.stringify(message));
 }
 
-// An event stream with CRLF, a comment, an unrelated message first and the
-// answer split across two writes. It is never closed.
+// An event stream with CRLF, a comment, an unrelated message and a ping with the
+// answer's id first, then the answer: its data split across two writes, and the
+// CRLF that ends it split across two more. It is never closed.
 function stream(res, message, headers) {
   res.writeHead(200, { 'content-type': 'text/event-stream', ...headers });
   const data = JSON.stringify(message);
   res.write(': hello\r\n\r\ndata: {"jsonrpc":"2.0","method":"notifications/message"}\r\n\r\n');
+  res.write(`data: {"jsonrpc":"2.0","id":${message.id},"method":"ping"}\r\n\r\n`);
   res.write(`data: ${data.slice(0, 20)}`);
-  setTimeout(() => res.write(`${data.slice(20)}\r\n\r\n`), 20);
+  setTimeout(() => res.write(`${data.slice(20)}\r\n\r`), 20);
+  setTimeout(() => res.write('\n'), 40);
 }
 
 function handle(req, res, { id, method }) {

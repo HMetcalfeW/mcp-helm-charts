@@ -11,7 +11,7 @@ From your machine:
 
     kubectl port-forward svc/{{ include "mcp-server.fullname" . }} {{ .Values.service.port }}:{{ .Values.service.port }} -n {{ .Release.Namespace }}
     # then connect to http://localhost:{{ .Values.service.port }}{{ include "mcp-server.path" . }}
-{{- if and (.Values.helmTest | default dict).enabled (ne (include "mcp-server.path" .) "/sse") }}
+{{- if and (.Values.helmTest | default dict).enabled (not (include "mcp-server.sse" .)) }}
 
 Once the pod is Ready, check that it answers MCP requests:
 

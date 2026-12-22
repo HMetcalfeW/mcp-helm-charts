@@ -73,7 +73,7 @@ tests:
           path: spec.containers[0].resources.limits.memory
           value: 128Mi
 
-  # With the Deployment's selector labels, its ReplicaSet would adopt the pod.
+  # With the Deployment's selector labels, the Service would send traffic to the pod.
   - it: should not carry the Deployment's selector labels
     asserts:
       - equal:
@@ -82,6 +82,15 @@ tests:
       - notEqual:
           path: metadata.labels["app.kubernetes.io/name"]
           value: mcp-server
+
+  # 57 characters, then the "-" that the cut to 58 would leave at the end.
+  - it: should keep the name label within 63 characters for a long nameOverride
+    set:
+      nameOverride: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbb
+    asserts:
+      - equal:
+          path: metadata.labels["app.kubernetes.io/name"]
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-test
 
   - it: should check a native server for a 401 on its own path and port
     set:
@@ -160,6 +169,24 @@ tests:
     asserts:
       - hasDocuments:
           count: 0
+
+  - it: should check a native server whose path is /sse
+    set:
+      mode: native
+      nativeCommand: [my-server]
+      server.path: /sse
+    asserts:
+      - equal:
+          path: spec.containers[0].env[0].value
+          value: http://test-release-mcp-server:8000/sse
+
+  - it: should check a streamableHttp server whose path is /sse
+    set:
+      server.path: /sse
+    asserts:
+      - equal:
+          path: spec.containers[0].env[0].value
+          value: http://test-release-mcp-server:8000/sse
 
   # The schema error wording differs between Helm and helm-unittest versions, so
   # each pattern matches only the path of the rejected key.

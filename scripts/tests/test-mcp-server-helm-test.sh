@@ -66,6 +66,7 @@ expect 0       "listed 1 tool(s), first: echo"             tools         sse    
 expect 0       "listed 1 tool(s), first: echo"             tools         drop          2025-03-26 # DELETE unanswered
 expect 0       "answered 401"                              unauthorized  unauthorized
 expect 1       "expected 401"                              unauthorized  json
+expect 1       "expected 401"                              unauthorized  empty         undefined # session closed
 expect 1       "initialize: HTTP 500"                      tools         error500
 expect 1       'initialize: {"code":-32603'                tools         rpcerror
 expect 1       "the stream ended without an answer"        tools         cut           undefined # none agreed
