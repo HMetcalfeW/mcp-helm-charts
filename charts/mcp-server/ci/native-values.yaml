@@ -1,11 +1,9 @@
 # CI install values for native mode, so ct install covers it without credentials.
 # The default image is supercorp/supergateway:4.5.0-uvx, whose entrypoint is
-# ["supergateway"]. Native mode replaces it through nativeCommand.
+# ["supergateway"], which runs because nativeCommand is empty.
 # Source: the image config of that tag on registry-1.docker.io (index digest
 # sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9).
 mode: native
-nativeCommand:
-  - supergateway
 nativeArgs:
   - --stdio
   - uvx mcp-server-fetch
@@ -13,11 +11,13 @@ nativeArgs:
   - "8000"
   - --outputTransport
   - streamableHttp
-  # The readiness probe requests this path.
   - --healthEndpoint
   - /health
   - --healthCheck
   - server
+# The readiness probe requests this path.
+server:
+  healthEndpoint: /health
 # The chart sets HOME in supergateway mode only.
 env:
   HOME: /tmp

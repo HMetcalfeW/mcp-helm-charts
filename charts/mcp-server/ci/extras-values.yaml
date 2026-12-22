@@ -1,0 +1,21 @@
+# CI install values for the pass-through values, so ct install has the API
+# server accept what they render.
+command: "uvx mcp-server-fetch"
+extraEnv:
+  - name: EXAMPLE_SETTING
+    value: "on"
+extraVolumes:
+  - name: data
+    emptyDir: {}
+extraVolumeMounts:
+  - name: data
+    mountPath: /data
+service:
+  annotations:
+    example.com/owner: ci
+strategy:
+  type: Recreate
+lifecycle:
+  preStop:
+    exec:
+      command: ["sleep", "5"]

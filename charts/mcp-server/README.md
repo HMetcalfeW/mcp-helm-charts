@@ -15,7 +15,7 @@ helm repo update
 helm install fetch mcp-helm-charts/mcp-server --set command="uvx mcp-server-fetch"
 ```
 
-This page describes chart 0.4.1. `helm search repo mcp-server` shows which version the repository serves. If it is older, clone this repository and install `./charts/mcp-server` instead.
+This page describes chart 0.5.0. `helm search repo mcp-server` shows which version the repository serves. If it is older, clone this repository and install `./charts/mcp-server` instead.
 
 Inside the cluster, clients connect to `http://fetch-mcp-server.<namespace>.svc.cluster.local:8000/mcp`. To try it from your machine, run the command below, make a real tool call, and read `kubectl logs deployment/fetch-mcp-server`.
 
@@ -66,7 +66,7 @@ server:
 helm install fetch mcp-helm-charts/mcp-server -f fetch-values.yaml
 ```
 
-Where the chart has a value for a setting, use the value, not the flag. The chart allows for `--stateful`, `--sessionTimeout` and `--streamableHttpPath` in `server.extraArgs`, but it does not check other flags for duplicates. Set the path with `server.path`, not `--streamableHttpPath`: the notes and `helm test` only know `server.path`.
+Where the chart has a value for a setting, use the value, not the flag. The chart allows for `--stateful`, `--sessionTimeout` and `--streamableHttpPath` in `server.extraArgs`, but it does not check other flags for duplicates. Set the path with `server.path`, not `--streamableHttpPath`: the notes and `helm test` only know `server.path`. A `--healthEndpoint` there adds a path that supergateway serves; the readiness probe still requests `server.healthEndpoint`.
 
 `server.transport` is `streamableHttp` (path `server.path`, default `/mcp`) or `sse` (path `/sse`, whatever `server.path` says).
 
@@ -112,27 +112,26 @@ Stateless supergateway and native mode may use more. One limit applies: with pro
 |-------|---------------|-------|
 | startup | TCP on `http` | 2s, up to 30 failures |
 | liveness | TCP on `http` | 30s |
-| readiness | HTTP `GET /health` on `http` | 30s, 15s timeout, 2 failures |
+| readiness | HTTP `GET` of the health path on `http`, or TCP where there is none | 30s, 15s timeout, 2 failures |
 
-In supergateway mode, keep `server.healthCheck: server` (the default) to have `/health` test your server: supergateway starts it, initializes and pings it, then stops it. So a Ready pod means the server started and answered. This costs one server start every 30 seconds in each pod. A pod that fails its first check can take another 30 seconds to become Ready.
+The health path is `server.healthEndpoint`. When that is empty (the default), it is `/health` in supergateway mode, and native mode has none.
 
-Set `server.healthCheck: gateway` if your server needs more than 10 seconds to start, or if starting it does something you do not want repeated. `/health` then only says that supergateway is up.
+In supergateway mode, keep `server.healthCheck: server` (the default) to have the health path test your server: supergateway starts it, initializes and pings it, then stops it. So a Ready pod means the server started and answered. This costs one server start every 30 seconds in each pod. A pod that fails its first check can take another 30 seconds to become Ready.
 
-Startup and liveness only check the port, so a slow or failing server check never restarts the pod. Keep it that way: do not point them at `/health`.
+Set `server.healthCheck: gateway` if your server needs more than 10 seconds to start, or if starting it does something you do not want repeated. The health path then only says that supergateway is up.
 
-**Different health path.** `server.healthEndpoint` changes the path supergateway serves. Set the readiness path to match:
+Startup and liveness only check the port, so a slow or failing server check never restarts the pod. Keep it that way: do not point them at the health path.
+
+**Different health path.** Set `server.healthEndpoint`. The readiness probe follows it, and so does supergateway:
 
 ```yaml
 # healthz-values.yaml
 command: "uvx mcp-server-fetch"
 server:
   healthEndpoint: /healthz
-readinessProbe:
-  httpGet:
-    path: /healthz
 ```
 
-**Different handler.** On the readiness probe, set `tcpSocket`, `exec` or `grpc` and it replaces `httpGet`. On the startup and liveness probes, also set `tcpSocket: null`, or your `httpGet`, `exec` or `grpc` is ignored:
+**Different handler.** Set `tcpSocket`, `exec`, `grpc` or `httpGet` on a probe and it replaces the default check. If a probe holds more than one, the first in that order wins. A missing `port` becomes `http`. A readiness `httpGet` without a `path` keeps the health path, where there is one. Anywhere else, give it a `path`, or Kubernetes requests `/`.
 
 ```yaml
 # liveness-values.yaml
@@ -140,22 +139,18 @@ mode: native
 image:
   repository: registry.example.com/my-mcp-server
   tag: "1.0.0"
-nativeCommand:
-  - my-mcp-server
 livenessProbe:
-  tcpSocket: null
   httpGet:
     path: /livez
-    port: http
 ```
 
-If a probe holds more than one handler, the first of `tcpSocket`, `exec`, `grpc`, `httpGet` wins. Probes cannot be disabled: setting one to `null` fails to render.
+**No probe.** Set it to `null`, for example `readinessProbe: null`.
 
 ## Native mode
 
-Set `mode: native`, your image and `nativeCommand`, which is required. `nativeCommand` becomes the container's `command` and `nativeArgs` its `args`. Set both `image.repository` and `image.tag`: the default tag belongs to the supergateway image.
+Set `mode: native` and your image. Set both `image.repository` and `image.tag`: the default tag belongs to the supergateway image. `nativeCommand` becomes the container's `command` and `nativeArgs` its `args`. Leave `nativeCommand` empty to run the image's own `ENTRYPOINT`.
 
-Make your server listen on `0.0.0.0` and on `server.port`; the chart does not tell it where to listen. Set `server.path` if it does not serve MCP at `/mcp`, so the notes and `helm test` use the right address. If it has no HTTP `/health` path, check the port for readiness too:
+Make your server listen on `0.0.0.0` and on `server.port`; the chart does not tell it where to listen. Set `server.path` if it does not serve MCP at `/mcp`, so the notes and `helm test` use the right address. The probes only check the port. If your server has an HTTP health path, set `server.healthEndpoint`, and readiness requests it:
 
 ```yaml
 # native-values.yaml
@@ -167,16 +162,15 @@ nativeCommand:
   - python
   - -m
 nativeArgs: ["my_mcp_server", "--host", "0.0.0.0", "--port", "8000"]
+server:
+  healthEndpoint: /healthz
 env:
   HOME: /tmp
-readinessProbe:
-  tcpSocket:
-    port: http
 ```
 
 The chart does not set `HOME` in this mode; the example sets it for a server that writes to its home directory.
 
-A server with several MCP endpoints, one per port, lists the extra ones in `extraPorts`, for example `[{name: second, containerPort: 8001}]`. Each entry adds a container port and a Service port (`servicePort`, default `containerPort`). Give each a unique name other than `http`, and a free port; the chart does not check this.
+A server with several MCP endpoints, one per port, lists the extra ones in `extraPorts`, for example `[{name: second, containerPort: 8001}]`. Each entry adds a container port and a Service port (`servicePort`, default `containerPort`). Each needs its own name, not `http`, or the render fails. Give each a free port; the chart does not check this.
 
 ## Environment variables and secrets
 
@@ -204,9 +198,47 @@ secrets:
   API_TOKEN: "replace-me"
 ```
 
-- If you set both `secrets` and `existingSecret`, the chart uses `existingSecret` and drops `secrets` without an error.
+- Set `secrets` or `existingSecret`, not both: the chart refuses to render with both.
 - If the same key is in `env` and in the Secret, the Secret wins.
-- In supergateway mode, change `HOME` through `env` or `secrets`. A `HOME` inside `existingSecret` has no effect: the chart cannot see it and sets `/tmp`.
+- In supergateway mode, change `HOME` through `env`, `secrets` or `extraEnv`. A `HOME` inside `existingSecret` or `extraEnvFrom` has no effect: the chart cannot see it and sets `/tmp`.
+
+## Extra environment and volumes
+
+`extraEnv` and `extraEnvFrom` take the entries of a container's `env` and `envFrom`. Use `extraEnv`, for example, when your server wants a variable name that differs from the Secret's key:
+
+```yaml
+# renamed-key-values.yaml
+command: "uvx mcp-server-fetch"
+extraEnv:
+  - name: API_TOKEN
+    valueFrom:
+      secretKeyRef:
+        name: my-server-credentials
+        key: token
+```
+
+For the same name, `extraEnv` wins over `extraEnvFrom`, which wins over the Secret, which wins over `env`.
+
+`extraVolumes` and `extraVolumeMounts` take the pod's `volumes` and the container's `volumeMounts`. The volume name `tmp` and the mount path `/tmp` belong to the chart.
+
+```yaml
+# volume-values.yaml
+command: "uvx mcp-server-fetch"
+extraVolumes:
+  - name: config
+    configMap:
+      name: my-server-config
+extraVolumeMounts:
+  - name: config
+    mountPath: /etc/my-server
+    readOnly: true
+```
+
+## Service and rollout
+
+`service.annotations` go on the Service, for example to configure a cloud load balancer. `service.loadBalancerSourceRanges` limits the addresses that reach a `LoadBalancer`, if your cloud provider enforces it; it fails to render with another `service.type`. See [No authentication](#no-authentication) before you expose the Service.
+
+`strategy` is the Deployment's strategy, and `lifecycle` holds the container's hooks. A `preStop` hook runs within `terminationGracePeriodSeconds`. In supergateway mode, leave more than 5 seconds after the hook: supergateway gives a server process that long to stop.
 
 ## Security
 
@@ -219,20 +251,20 @@ secrets:
 
 ## Parameters
 
-A value the chart does not know, such as `comand` or `server.statefull`, fails the install or upgrade. The chart does not check the keys inside `env`, `secrets`, `resources`, annotations, labels, the probes, the security contexts, `nodeSelector`, `tolerations` or `affinity`, so check your spelling there. `global` and `enabled` are accepted for [parent charts](https://helm.sh/docs/chart_template_guide/subcharts_and_globals/) and ignored by this chart.
+A value the chart does not know, such as `comand` or `server.statefull`, fails the install or upgrade. The chart does not check the keys inside `env`, `secrets`, `resources`, annotations, labels, the probes, the security contexts, `extraEnv`, `extraEnvFrom`, `extraVolumes`, `extraVolumeMounts`, `strategy`, `lifecycle`, `nodeSelector`, `tolerations` or `affinity`, so check your spelling there. `global` and `enabled` are accepted for [parent charts](https://helm.sh/docs/chart_template_guide/subcharts_and_globals/) and ignored by this chart.
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
 | `mode` | `supergateway` or `native` | `supergateway` |
 | `command` | Stdio server command; required in supergateway mode | `""` |
-| `nativeCommand`, `nativeArgs` | Container command and args in native mode | `[]` |
+| `nativeCommand`, `nativeArgs` | Container command and args in native mode; empty keeps the image's own | `[]` |
 | `image.repository` | Image repository | `supercorp/supergateway` |
 | `image.tag` | Image tag | `4.5.0-uvx`, pinned by digest |
 | `image.pullPolicy`, `imagePullSecrets` | How the image is pulled | `IfNotPresent`, `[]` |
 | `server.transport` | `streamableHttp` or `sse` | `streamableHttp` |
 | `server.port` | Port the container listens on | `8000` |
 | `server.path` | MCP endpoint path, starting with `/`; ignored with `sse` | `/mcp` |
-| `server.healthEndpoint` | Health path supergateway serves | `/health` |
+| `server.healthEndpoint` | Health path, starting with `/`; see [Probes](#probes) | `""` |
 | `server.healthCheck` | `server` tests your server; `gateway` tests supergateway only | `server` |
 | `server.stateful` | One server process per client session | `false` |
 | `server.sessionTimeout` | Idle session lifetime in milliseconds, at least `1000` | `1800000` |
@@ -241,13 +273,19 @@ A value the chart does not know, such as `comand` or `server.statefull`, fails t
 | `helmTest.expect` | `tools` or `unauthorized` | `tools` |
 | `helmTest.image.repository`, `.tag` | Image for the test pod; needs `node` | `supercorp/supergateway`, `4.5.0-uvx` pinned by digest |
 | `replicaCount` | Number of pods | `1` |
+| `strategy` | Deployment strategy | `{}` |
 | `resources.requests` | CPU and memory requests | `50m`, `512Mi` |
 | `resources.limits.memory` | Memory limit | `2Gi` |
 | `service.type` | `ClusterIP`, `NodePort` or `LoadBalancer` | `ClusterIP` |
 | `service.port` | Service port; forwards to `server.port` | `8000` |
+| `service.annotations` | Annotations on the Service | `{}` |
+| `service.loadBalancerSourceRanges` | CIDRs allowed to reach a `LoadBalancer` | `[]` |
 | `extraPorts` | Extra ports: `name`, `containerPort`, `servicePort` | `[]` |
 | `env`, `secrets` | Environment variables, in a ConfigMap or a Secret | `{}` |
 | `existingSecret` | Secret to load instead of `secrets` | `""` |
+| `extraEnv`, `extraEnvFrom` | See [Extra environment and volumes](#extra-environment-and-volumes) | `[]` |
+| `extraVolumes`, `extraVolumeMounts` | More volumes and mounts | `[]` |
+| `lifecycle` | Container lifecycle hooks | `{}` |
 | `startupProbe`, `livenessProbe`, `readinessProbe` | See [Probes](#probes) | |
 | `serviceAccount.create`, `.name`, `.annotations` | The pod's ServiceAccount | `true`, `""`, `{}` |
 | `serviceAccount.automount` | Mount the API token in the pod | `false` |
@@ -270,10 +308,13 @@ Before you upgrade, check these:
 - **Path.** If `server.extraArgs` has `--streamableHttpPath`, move the path to `server.path`.
 - **Slow servers.** Readiness now starts your server and waits up to 10 seconds for its answer; 0.3.x never checked it. If yours takes longer to start, set `server.healthCheck: gateway`, or the pod never becomes Ready. Remove any `readinessProbe` timings you set for 0.3.x: a `timeoutSeconds` below 10 cuts the check short.
 - **Home directory.** In supergateway mode the chart sets `HOME=/tmp`, which replaces the one in a custom image or in `existingSecret`. Set `env.HOME` to keep another.
-- **Probes.** An `httpGet`, `exec` or `grpc` handler on the startup or liveness probe is now ignored unless `tcpSocket` is `null`.
+- **Probes.** 0.3.x requested `/health` with all three probes. Now startup and liveness check the port, and readiness requests the [health path](#probes). In native mode there is none by default, so set `server.healthEndpoint: /health` to keep an HTTP readiness check. A `server.healthEndpoint` you already set now moves the readiness probe too, and must start with `/`. A handler you set now replaces the check on any probe, so remove probes copied from 0.3.x's `values.yaml`: a startup or liveness check of `/health` starts your server, and restarts the pod if that takes more than a second or two. Give an `httpGet` you keep on the startup or liveness probe its `path`, or Kubernetes requests `/`; the same goes for readiness in native mode without a health path.
+- **Conflicting values.** Setting both `secrets` and `existingSecret`, naming an extra port `http`, or using one extra port name twice now fails to render.
 - **Memory.** The request rises from 128Mi to 512Mi and the limit from 512Mi to 2Gi. Quotas and small nodes may reject this. If you set a limit below 512Mi, lower `resources.requests.memory` too.
 - **Kubernetes API.** A server that calls it needs `serviceAccount.automount: true`. A server that reads `*_SERVICE_HOST` variables for other Services needs `enableServiceLinks: true`.
 - **Replicas.** `replicaCount` above 1 with `sse` or sessions now fails to render.
 - **Labels.** `app.kubernetes.io/version` changes from `latest` to `4.5.0`. It is not in the selector.
 
 On any upgrade, with `env`, or with `secrets` and no `existingSecret`, the pod restarts when the chart version changes. Changing `nameOverride` on a release changes the Deployment's selector, which cannot be changed: the upgrade fails, or resources are replaced under new names.
+
+From an unreleased 0.4.x checkout, the same applies. In addition, an `httpGet`, `exec` or `grpc` on the startup or liveness probe, which 0.4.x ignored unless `tcpSocket` was `null`, now applies.

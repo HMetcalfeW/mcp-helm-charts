@@ -59,23 +59,13 @@ nativeArgs:
   - "0.0.0.0"
   - --port
   - "8000"
-# For a server with no HTTP /health path, probe the TCP port instead.
-startupProbe:
-  tcpSocket:
-    port: http
-livenessProbe:
-  tcpSocket:
-    port: http
-readinessProbe:
-  tcpSocket:
-    port: http
 ```
 
 ```bash
 helm install my-server mcp-helm-charts/mcp-server -f native-values.yaml
 ```
 
-Replace the image, command and arguments with your server's own. The server must listen on `0.0.0.0` and on `server.port`. The readiness probe requests `/health` by default; the TCP probes above are for a server with no such path. See the [chart README](charts/mcp-server/README.md#native-mode).
+Replace the image, command and arguments with your server's own. The server must listen on `0.0.0.0` and on `server.port`. The probes check that port; if the server has an HTTP health path, set `server.healthEndpoint` and readiness requests it. See the [chart README](charts/mcp-server/README.md#native-mode).
 
 A native server that serves more than one MCP endpoint from one process, one per port, adds the extra ports with `extraPorts`. Each entry becomes a named container port and a Service port targeting it, so a gateway can register each endpoint as its own upstream. Probes stay on `server.port`.
 
@@ -90,7 +80,7 @@ extraPorts:
 All charts in this repo follow a consistent structure:
 
 - **Security first** — non-root, drop all capabilities, read-only root filesystem
-- **Health probes** — TCP for startup and liveness, HTTP `GET /health` for readiness; each can be replaced
+- **Health probes** — TCP for startup and liveness, HTTP for readiness where the server has a health path; each can be replaced or removed
 - **Secrets via k8s Secret** — credentials are never baked into ConfigMaps
 - **Configurable transport** — Streamable HTTP or SSE where supported
 - **Minimal footprint** — single replica, ClusterIP service, no ingress by default

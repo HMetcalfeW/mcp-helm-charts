@@ -2,6 +2,17 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "additionalProperties": false,
+  "$defs": {
+    "probe": {
+      "type": ["object", "null"],
+      "properties": {
+        "httpGet": { "type": ["object", "null"] },
+        "tcpSocket": { "type": ["object", "null"] },
+        "exec": { "type": ["object", "null"] },
+        "grpc": { "type": ["object", "null"] }
+      }
+    }
+  },
   "properties": {
     "global": {
       "description": "Set by Helm when this chart is a dependency of another chart; this chart does not read it"
@@ -58,7 +69,8 @@
         },
         "healthEndpoint": {
           "type": "string",
-          "description": "Health check endpoint path"
+          "pattern": "^(/.*)?$",
+          "description": "The path the readiness probe requests; empty means /health in supergateway mode and none in native mode"
         },
         "extraArgs": {
           "type": "array",
@@ -111,7 +123,9 @@
       "additionalProperties": false,
       "properties": {
         "type": { "type": "string", "enum": ["ClusterIP", "NodePort", "LoadBalancer"] },
-        "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "annotations": { "type": "object", "additionalProperties": { "type": "string" } },
+        "loadBalancerSourceRanges": { "type": "array", "items": { "type": "string" } }
       }
     },
     "extraPorts": {
@@ -125,6 +139,7 @@
           "name": {
             "type": "string",
             "pattern": "^[a-z0-9]([-a-z0-9]{0,13}[a-z0-9])?$",
+            "not": { "const": "http" },
             "description": "Port name: a DNS label of at most 15 characters, distinct from 'http'"
           },
           "containerPort": { "type": "integer", "minimum": 1, "maximum": 65535 },
@@ -143,11 +158,38 @@
     "existingSecret": {
       "type": "string"
     },
+    "extraEnv": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "properties": { "name": { "type": "string", "minLength": 1 } }
+      }
+    },
+    "extraEnvFrom": { "type": "array", "items": { "type": "object" } },
+    "extraVolumes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "properties": { "name": { "type": "string", "minLength": 1 } }
+      }
+    },
+    "extraVolumeMounts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "mountPath"],
+        "properties": { "mountPath": { "type": "string", "pattern": "^/" } }
+      }
+    },
+    "strategy": { "type": "object" },
+    "lifecycle": { "type": "object" },
     "resources": { "type": "object" },
     "imagePullSecrets": { "type": "array" },
-    "startupProbe": { "type": "object" },
-    "livenessProbe": { "type": "object" },
-    "readinessProbe": { "type": "object" },
+    "startupProbe": { "$ref": "#/$defs/probe" },
+    "livenessProbe": { "$ref": "#/$defs/probe" },
+    "readinessProbe": { "$ref": "#/$defs/probe" },
     "podAnnotations": { "type": "object" },
     "podLabels": { "type": "object" },
     "podSecurityContext": { "type": "object" },

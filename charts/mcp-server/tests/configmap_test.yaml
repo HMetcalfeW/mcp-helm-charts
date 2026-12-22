@@ -46,6 +46,16 @@ tests:
             FEATURE_ENABLED: "true"
         template: configmap.yaml
 
+  - it: should keep a key that YAML would read as something else
+    set:
+      env:
+        "null": value
+    asserts:
+      - equal:
+          path: data["null"]
+          value: value
+        template: configmap.yaml
+
   - it: should render the ConfigMap in native mode
     set:
       mode: native
@@ -74,7 +84,7 @@ tests:
     asserts:
       - equal:
           path: spec.template.metadata.annotations["checksum/config"]
-          value: 01cd655b65e5ea2adff42a3a315bbde96c07dbf6a2c2e04feb88e42e70594cf6
+          value: 80538d117e71026630f74f2f94d1fdaf230831ad7cf14b5a66a5bd07b98f22a5
         template: deployment.yaml
 
   - it: should change the checksum when an env value changes
@@ -84,7 +94,7 @@ tests:
     asserts:
       - equal:
           path: spec.template.metadata.annotations["checksum/config"]
-          value: f68ff7f296a1261d78fdba487214396c6c281ccd6b7ec7ef6c6cc75ef195b0a2
+          value: f0263a2db3e47035bb2c3269af0ea056f2b84ca0c023a37dc6866d32603367fb
         template: deployment.yaml
 
   - it: should reject env that is not an object

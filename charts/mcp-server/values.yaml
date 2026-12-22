@@ -14,8 +14,8 @@ command: ""
 
 # ── Native Mode ───────────────────────────────────────────────────────────────
 # Container command and args for native HTTP MCP servers, each a list of
-# strings. nativeCommand is required when mode=native. The server must listen
-# on server.port. Ignored in supergateway mode.
+# strings. Empty nativeCommand runs the image's ENTRYPOINT; nativeArgs replaces
+# its CMD. The server must listen on server.port. Ignored in supergateway mode.
 nativeCommand: []
 nativeArgs: []
 
@@ -39,9 +39,10 @@ server:
   # set it to the path your server serves: it only tells the install notes and
   # helm test where to go.
   path: /mcp
-  # Health endpoint path, passed to supergateway as --healthEndpoint. The
-  # probes do not follow it: change readinessProbe.httpGet.path with it.
-  healthEndpoint: /health
+  # The path the readiness probe requests, also passed to supergateway as
+  # --healthEndpoint. Empty: /health in supergateway mode. In native mode empty
+  # means the server has no health path, and readiness checks the port.
+  healthEndpoint: ""
   # What the health endpoint checks (supergateway mode only).
   # "server": each check starts the MCP server and waits for its answer.
   # "gateway": only that supergateway is up. Use it for a server that needs
@@ -61,6 +62,9 @@ server:
 # stateful sessions: a client is then tied to one pod.
 replicaCount: 1
 
+# Deployment strategy, for example {type: Recreate}.
+strategy: {}
+
 # ── Resources ──────────────────────────────────────────────────────────────────
 # In supergateway mode /tmp is held in memory and counts against the memory
 # limit, as does every server process. Size the limit for your server.
@@ -75,6 +79,9 @@ resources:
 service:
   type: ClusterIP
   port: 8000
+  annotations: {}
+  # CIDRs that may reach the load balancer. Needs type LoadBalancer.
+  loadBalancerSourceRanges: []
 
 # ── Extra Ports ────────────────────────────────────────────────────────────────
 # A server that serves more than one MCP endpoint from one process, one per
@@ -111,32 +118,41 @@ secrets: {}
 # chart's own HOME=/tmp wins: set env.HOME instead.
 existingSecret: ""
 
+# Env entries and envFrom sources for the container, as in a pod spec. Use
+# extraEnv with valueFrom to give a Secret key another name.
+extraEnv: []
+extraEnvFrom: []
+
+# ── Volumes ───────────────────────────────────────────────────────────────────
+# As in a pod spec. The volume name tmp and the mount path /tmp are the chart's.
+extraVolumes: []
+extraVolumeMounts: []
+
 # ── Probes ─────────────────────────────────────────────────────────────────────
-# Startup and liveness only check that the http port accepts connections.
-# Readiness requests the health endpoint. With server.healthCheck "server" that
-# starts the MCP server, so it runs every 30s with a 15s timeout.
-# The handler is picked in this order: tcpSocket, exec, grpc, httpGet. To give
-# the startup or liveness probe another handler, also set its tcpSocket to null.
+# Startup and liveness check that the http port accepts connections. Readiness
+# requests server.healthEndpoint, or checks the port when there is none. With
+# server.healthCheck "server" a readiness check starts the MCP server, so it
+# runs every 30s with a 15s timeout.
+# A tcpSocket, exec, grpc or httpGet set on a probe replaces its check (the
+# first of them, in that order). A missing port becomes http, and a readiness
+# httpGet without a path keeps the health path. Set a probe to null to leave it
+# out.
 startupProbe:
-  tcpSocket:
-    port: http
   failureThreshold: 30
   periodSeconds: 2
 
 livenessProbe:
-  tcpSocket:
-    port: http
   periodSeconds: 30
   timeoutSeconds: 2
   failureThreshold: 3
 
 readinessProbe:
-  httpGet:
-    path: /health
-    port: http
   periodSeconds: 30
   timeoutSeconds: 15
   failureThreshold: 2
+
+# Container lifecycle hooks, as in a pod spec.
+lifecycle: {}
 
 # ── Helm Test ─────────────────────────────────────────────────────────────────
 # `helm test <release>` starts a pod that sends MCP requests to the Service.

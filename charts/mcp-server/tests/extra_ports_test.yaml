@@ -71,3 +71,25 @@ tests:
           path: spec.template.spec.containers[0].readinessProbe.httpGet.port
           value: http
         template: deployment.yaml
+
+  - it: should reject an extra port named http
+    set:
+      extraPorts:
+        - name: http
+          containerPort: 8001
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraPorts[./]0[./]name\\b"
+        template: deployment.yaml
+
+  - it: should fail when two extra ports share a name
+    set:
+      extraPorts:
+        - name: second
+          containerPort: 8001
+        - name: second
+          containerPort: 8002
+    asserts:
+      - failedTemplate:
+          errorPattern: 'the port name "second" is used twice'
+        template: deployment.yaml

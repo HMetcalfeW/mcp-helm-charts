@@ -1,15 +1,40 @@
 {{- if eq .Values.mode "supergateway" }}
 {{- $command := required "command is required in supergateway mode — set to the stdio MCP server command (e.g., 'uvx mcp-server-fetch')" .Values.command -}}
 {{- end }}
-{{- if eq .Values.mode "native" }}
-{{- if not .Values.nativeCommand }}
-{{- fail "nativeCommand is required in native mode — set to the container command (e.g., [\"mcp\", \"run\"])" }}
-{{- end }}
-{{- end }}
 {{- if and (include "mcp-server.sticky" .) (gt (int .Values.replicaCount) 1) }}
 {{- fail "replicaCount above 1 needs a stateless server: with server.transport sse or server.stateful true, supergateway keeps each client's connection or session in one pod's memory, and the Service would send its next request to another pod" }}
 {{- end }}
-{{- $setHome := and (eq .Values.mode "supergateway") (not (hasKey (.Values.env | default dict) "HOME")) (not (hasKey (.Values.secrets | default dict) "HOME")) }}
+{{- if and .Values.existingSecret .Values.secrets }}
+{{- fail "set existingSecret or secrets, not both: with existingSecret the chart creates no Secret, so the values under secrets would be dropped" }}
+{{- end }}
+{{- $portNames := list }}
+{{- range .Values.extraPorts }}
+{{- if has .name $portNames }}
+{{- fail (printf "extraPorts: the port name %q is used twice" .name) }}
+{{- end }}
+{{- $portNames = append $portNames .name }}
+{{- end }}
+{{- range .Values.extraVolumes }}
+{{- if eq .name "tmp" }}
+{{- fail "extraVolumes: the name tmp is taken by the chart's own /tmp volume" }}
+{{- end }}
+{{- end }}
+{{- range .Values.extraVolumeMounts }}
+{{- if eq (clean .mountPath) "/tmp" }}
+{{- fail "extraVolumeMounts: /tmp is already mounted by the chart" }}
+{{- end }}
+{{- end }}
+{{- $envNames := list }}
+{{- range .Values.extraEnv }}
+{{- $envNames = append $envNames .name }}
+{{- end }}
+{{- $setHome := and (eq .Values.mode "supergateway") (not (hasKey (.Values.env | default dict) "HOME")) (not (hasKey (.Values.secrets | default dict) "HOME")) (not (has "HOME" $envNames)) }}
+{{- $health := .Values.server.healthEndpoint | default (ternary "/health" "" (eq .Values.mode "supergateway")) }}
+{{- $tcp := dict "tcpSocket" (dict "port" "http") }}
+{{- $ready := $tcp }}
+{{- if $health }}
+{{- $ready = dict "httpGet" (dict "path" $health "port" "http") }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -18,6 +43,10 @@ metadata:
     {{- include "mcp-server.labels" . | nindent 4 }}
 spec:
   replicas: {{ .Values.replicaCount }}
+  {{- with .Values.strategy }}
+  strategy:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
   selector:
     matchLabels:
       {{- include "mcp-server.selectorLabels" . | nindent 6 }}
@@ -70,7 +99,7 @@ spec:
             - "--outputTransport"
             - {{ .Values.server.transport | quote }}
             - "--healthEndpoint"
-            - {{ .Values.server.healthEndpoint | quote }}
+            - {{ $health | quote }}
             {{- if eq (toString .Values.server.healthCheck) "server" }}
             - "--healthCheck"
             - "server"
@@ -92,8 +121,10 @@ spec:
             {{- toYaml . | nindent 12 }}
             {{- end }}
           {{- else }}
+          {{- with .Values.nativeCommand }}
           command:
-            {{- toYaml .Values.nativeCommand | nindent 12 }}
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           {{- with .Values.nativeArgs }}
           args:
             {{- toYaml . | nindent 12 }}
@@ -108,12 +139,17 @@ spec:
               containerPort: {{ .containerPort }}
               protocol: TCP
             {{- end }}
-          {{- if $setHome }}
+          {{- if or $setHome .Values.extraEnv }}
           env:
+            {{- if $setHome }}
             - name: HOME
               value: /tmp
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           {{- end }}
-          {{- if or .Values.env .Values.secrets .Values.existingSecret }}
+          {{- if or .Values.env .Values.secrets .Values.existingSecret .Values.extraEnvFrom }}
           envFrom:
             {{- if .Values.env }}
             - configMapRef:
@@ -123,45 +159,34 @@ spec:
             - secretRef:
                 name: {{ .Values.existingSecret | default (printf "%s-secrets" (include "mcp-server.fullname" .)) }}
             {{- end }}
+            {{- with .Values.extraEnvFrom }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           {{- end }}
+          {{- if not (kindIs "invalid" .Values.startupProbe) }}
           startupProbe:
-            {{- toYaml (omit .Values.startupProbe "httpGet" "tcpSocket" "grpc" "exec") | nindent 12 }}
-            {{- if .Values.startupProbe.tcpSocket }}
-            tcpSocket: {{- toYaml .Values.startupProbe.tcpSocket | nindent 14 }}
-            {{- else if .Values.startupProbe.exec }}
-            exec: {{- toYaml .Values.startupProbe.exec | nindent 14 }}
-            {{- else if .Values.startupProbe.grpc }}
-            grpc: {{- toYaml .Values.startupProbe.grpc | nindent 14 }}
-            {{- else }}
-            httpGet: {{- toYaml .Values.startupProbe.httpGet | nindent 14 }}
-            {{- end }}
+            {{- include "mcp-server.probe" (dict "probe" .Values.startupProbe "handler" $tcp) | nindent 12 }}
+          {{- end }}
+          {{- if not (kindIs "invalid" .Values.livenessProbe) }}
           livenessProbe:
-            {{- toYaml (omit .Values.livenessProbe "httpGet" "tcpSocket" "grpc" "exec") | nindent 12 }}
-            {{- if .Values.livenessProbe.tcpSocket }}
-            tcpSocket: {{- toYaml .Values.livenessProbe.tcpSocket | nindent 14 }}
-            {{- else if .Values.livenessProbe.exec }}
-            exec: {{- toYaml .Values.livenessProbe.exec | nindent 14 }}
-            {{- else if .Values.livenessProbe.grpc }}
-            grpc: {{- toYaml .Values.livenessProbe.grpc | nindent 14 }}
-            {{- else }}
-            httpGet: {{- toYaml .Values.livenessProbe.httpGet | nindent 14 }}
-            {{- end }}
+            {{- include "mcp-server.probe" (dict "probe" .Values.livenessProbe "handler" $tcp) | nindent 12 }}
+          {{- end }}
+          {{- if not (kindIs "invalid" .Values.readinessProbe) }}
           readinessProbe:
-            {{- toYaml (omit .Values.readinessProbe "httpGet" "tcpSocket" "grpc" "exec") | nindent 12 }}
-            {{- if .Values.readinessProbe.tcpSocket }}
-            tcpSocket: {{- toYaml .Values.readinessProbe.tcpSocket | nindent 14 }}
-            {{- else if .Values.readinessProbe.exec }}
-            exec: {{- toYaml .Values.readinessProbe.exec | nindent 14 }}
-            {{- else if .Values.readinessProbe.grpc }}
-            grpc: {{- toYaml .Values.readinessProbe.grpc | nindent 14 }}
-            {{- else }}
-            httpGet: {{- toYaml .Values.readinessProbe.httpGet | nindent 14 }}
-            {{- end }}
+            {{- include "mcp-server.probe" (dict "probe" .Values.readinessProbe "handler" $ready) | nindent 12 }}
+          {{- end }}
+          {{- with .Values.lifecycle }}
+          lifecycle:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            {{- with .Values.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
       volumes:
         - name: tmp
           emptyDir:
@@ -171,6 +196,9 @@ spec:
             {{- else }}
             sizeLimit: 128Mi
             {{- end }}
+        {{- with .Values.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
