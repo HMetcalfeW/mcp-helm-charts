@@ -1,41 +1,5 @@
 apiVersion: v1
 entries:
-  atlassian:
-  - annotations:
-      artifacthub.io/category: ai-machine-learning
-      artifacthub.io/changes: |
-        - kind: added
-          description: Artifact Hub metadata (category, license, links)
-      artifacthub.io/license: Apache-2.0
-      artifacthub.io/links: |
-        - name: Chart source
-          url: https://github.com/HMetcalfeW/mcp-helm-charts/tree/main/charts/atlassian
-        - name: Model Context Protocol
-          url: https://modelcontextprotocol.io
-    apiVersion: v2
-    appVersion: latest
-    created: "2026-12-19T19:27:51.178682945Z"
-    description: Helm chart for the Atlassian MCP server — Jira and Confluence access
-      via Model Context Protocol
-    digest: cee19f699047a6136728e400599d8c1908dc2d857bf4e5064162ea812e412834
-    home: https://github.com/sooperset/mcp-atlassian
-    keywords:
-    - mcp
-    - atlassian
-    - jira
-    - confluence
-    - model-context-protocol
-    maintainers:
-    - name: Hunter Metcalfe
-      url: https://github.com/HMetcalfeW
-    name: atlassian
-    sources:
-    - https://hub.docker.com/r/mcp/atlassian
-    - https://github.com/sooperset/mcp-atlassian
-    type: application
-    urls:
-    - https://github.com/HMetcalfeW/mcp-helm-charts/releases/download/atlassian-0.1.2/atlassian-0.1.2.tgz
-    version: 0.1.2
   mcp-server:
   - annotations:
       artifacthub.io/category: ai-machine-learning
