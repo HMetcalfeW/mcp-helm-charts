@@ -93,3 +93,16 @@ tests:
       - failedTemplate:
           errorPattern: 'the port name "second" is already in use'
         template: deployment.yaml
+
+  - it: should fail when two extra ports share a name in native mode
+    set:
+      mode: native
+      extraPorts:
+        - name: second
+          containerPort: 8001
+        - name: second
+          containerPort: 8002
+    asserts:
+      - failedTemplate:
+          errorPattern: 'the port name "second" is already in use'
+        template: deployment.yaml

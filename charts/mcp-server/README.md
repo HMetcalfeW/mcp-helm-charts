@@ -243,7 +243,7 @@ extraVolumeMounts:
 ## Security
 
 - **MCP traffic reaches the pod logs.** In supergateway mode, at the default `info` level, requests, responses and `command` are logged in full. Treat `kubectl logs` output as sensitive. `--logLevel` `none` in `server.extraArgs` stops this, but hides errors too.
-- Never put a credential in `command`, `server.extraArgs`, a literal `value` in `extraEnv`, or a probe or `lifecycle` command: all are readable in the pod spec. For credentials use `secrets`, `existingSecret`, or `extraEnv` with `valueFrom.secretKeyRef`.
+- Never put a credential in a command or argument (`command`, `server.extraArgs`, `nativeCommand`, `nativeArgs`), a literal `value` in `extraEnv`, a probe (its `httpGet.httpHeaders` included) or a `lifecycle` hook: all are readable in the pod spec. For credentials use `secrets`, `existingSecret`, or `extraEnv` with `valueFrom.secretKeyRef`.
 - Supergateway rejects request bodies over 4 MB.
 - The pod does not mount a Kubernetes API token, and Kubernetes adds no `*_SERVICE_HOST` variables for other Services.
 - The container runs as non-root UID and GID 10001, with a read-only root filesystem, no capabilities, no privilege escalation and the `RuntimeDefault` seccomp profile.

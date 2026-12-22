@@ -392,6 +392,17 @@ tests:
       - failedTemplate:
           errorPattern: "set existingSecret or secrets, not both"
 
+  - it: should fail when existingSecret and secrets are both set in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      existingSecret: my-external-secret
+      secrets:
+        API_TOKEN: dummy-value
+    asserts:
+      - failedTemplate:
+          errorPattern: "set existingSecret or secrets, not both"
+
   - it: should wire env and secrets the same way in native mode
     template: deployment.yaml
     set:
@@ -2671,19 +2682,59 @@ tests:
             - name: HOME
               value: /data
 
-  - it: should render extraEnv in native mode, without HOME
+  - it: should render the pod options in native mode, without HOME
     template: deployment.yaml
     set:
       mode: native
+      strategy:
+        type: Recreate
+      lifecycle:
+        preStop:
+          exec:
+            command: [sleep, "5"]
       extraEnv:
         - name: EXAMPLE_SETTING
           value: "on"
+      extraEnvFrom:
+        - configMapRef:
+            name: shared
+      extraVolumes:
+        - name: data
+          emptyDir: {}
+      extraVolumeMounts:
+        - name: data
+          mountPath: /data
     asserts:
+      - equal:
+          path: spec.strategy
+          value:
+            type: Recreate
+      - equal:
+          path: spec.template.spec.containers[0].lifecycle
+          value:
+            preStop:
+              exec:
+                command: [sleep, "5"]
       - equal:
           path: spec.template.spec.containers[0].env
           value:
             - name: EXAMPLE_SETTING
               value: "on"
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value:
+            - configMapRef:
+                name: shared
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: data
+            emptyDir: {}
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: data
+            mountPath: /data
 
   - it: should load extraEnvFrom after the chart's own sources
     template: deployment.yaml
@@ -2755,9 +2806,31 @@ tests:
       - failedTemplate:
           errorPattern: "extraVolumes: the name tmp is taken"
 
+  - it: should fail on an extra volume named tmp in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      extraVolumes:
+        - name: tmp
+          emptyDir: {}
+    asserts:
+      - failedTemplate:
+          errorPattern: "extraVolumes: the name tmp is taken"
+
   - it: should fail on an extra mount at /tmp
     template: deployment.yaml
     set:
+      extraVolumeMounts:
+        - name: data
+          mountPath: /tmp
+    asserts:
+      - failedTemplate:
+          errorPattern: "extraVolumeMounts: /tmp is already mounted"
+
+  - it: should fail on an extra mount at /tmp in native mode
+    template: deployment.yaml
+    set:
+      mode: native
       extraVolumeMounts:
         - name: data
           mountPath: /tmp

@@ -16,6 +16,7 @@ command: ""
 # Container command and args for native HTTP MCP servers, each a list of
 # strings. Empty nativeCommand runs the image's ENTRYPOINT; nativeArgs replaces
 # its CMD. The server must listen on server.port. Ignored in supergateway mode.
+# Both are readable in the pod spec, so never put a credential in them.
 nativeCommand: []
 nativeArgs: []
 
@@ -138,6 +139,7 @@ extraVolumeMounts: []
 # first of them, in that order). A tcpSocket or httpGet without a port uses
 # http; grpc needs a port and exec a command. A readiness httpGet without a
 # path keeps the health path. Set a probe to null to leave it out.
+# Probes, httpHeaders included, are readable in the pod spec: no credentials.
 startupProbe:
   failureThreshold: 30
   periodSeconds: 2
@@ -152,7 +154,7 @@ readinessProbe:
   timeoutSeconds: 15
   failureThreshold: 2
 
-# Container lifecycle hooks, as in a pod spec.
+# Container lifecycle hooks, as in a pod spec. Readable there: no credentials.
 lifecycle: {}
 
 # ── Helm Test ─────────────────────────────────────────────────────────────────
