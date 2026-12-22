@@ -8,33 +8,23 @@ mode: supergateway
 # The stdio command that supergateway wraps and exposes over HTTP.
 # Required when mode=supergateway, ignored in native mode.
 #
-# Examples:
+# Example:
 #   command: "uvx mcp-server-fetch"
-#   command: "uvx awslabs.aws-documentation-mcp-server@latest"
-#   command: "npx -y @modelcontextprotocol/server-github"
-#   command: "npx -y @anthropic/mcp-server-fetch"
 command: ""
 
 # ── Native Mode ───────────────────────────────────────────────────────────────
-# Container command and args for native HTTP MCP servers.
-# Ignored in supergateway mode.
-#
-# Examples:
-#   nativeCommand: ["mcp"]
-#   nativeArgs: ["run", "awslabs.aws_documentation_mcp_server.server_aws:mcp",
-#                "--transport", "streamable-http", "--port", "8000"]
-#
-#   nativeCommand: ["python", "-m"]
-#   nativeArgs: ["my_mcp_server", "--host", "0.0.0.0", "--port", "8000"]
+# Container command and args for native HTTP MCP servers, each a list of
+# strings. nativeCommand is required when mode=native. The server must listen
+# on server.port. Ignored in supergateway mode.
 nativeCommand: []
 nativeArgs: []
 
 # ── Image ──────────────────────────────────────────────────────────────────────
-# Supergateway mode: defaults to supercorp/supergateway.
-# Native mode: override with your server image (e.g., python:3.12-slim).
+# Supergateway mode: defaults to supercorp/supergateway, pinned by index digest.
+# Native mode: override with your server's image.
 image:
   repository: supercorp/supergateway
-  tag: "3.4.1-uvx"
+  tag: "4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -44,25 +34,37 @@ server:
   # Transport protocol (supergateway mode only): streamableHttp or sse
   transport: streamableHttp
   port: 8000
-  # Health check endpoint path. Supergateway exposes /health automatically.
-  # Native servers may use a different path (e.g., /healthz, /ready).
+  # Health endpoint path, passed to supergateway as --healthEndpoint. The
+  # probes do not follow it: change readinessProbe.httpGet.path with it.
   healthEndpoint: /health
+  # What the health endpoint checks (supergateway mode only).
+  # "server": each check starts the MCP server and waits for its answer.
+  # "gateway": only that supergateway is up. Use it for a server that needs
+  # more than 10s to start, or has side effects when it starts.
+  healthCheck: server
+  # Sessions (supergateway mode with streamableHttp only). false: one server
+  # process per request. true: one process per client session, held in the
+  # pod's memory.
+  stateful: false
+  # Idle session timeout in milliseconds. Used only when stateful is true.
+  sessionTimeout: 1800000
   # Extra CLI flags passed to supergateway (supergateway mode only).
   extraArgs: []
 
 # ── Replica / Scaling ──────────────────────────────────────────────────────────
+# Above 1 fails to render in supergateway mode with the sse transport or
+# stateful sessions: a client is then tied to one pod.
 replicaCount: 1
 
 # ── Resources ──────────────────────────────────────────────────────────────────
-# Note: stdio MCP servers wrapped by supergateway (especially Python/uvx-based)
-# can leak memory over time. Set limits appropriately for your server.
-# AWS docs MCP: recommend limits.memory=2Gi with the OOMKill restart as a safety net.
+# In supergateway mode /tmp is held in memory and counts against the memory
+# limit, as does every server process. Size the limit for your server.
 resources:
   requests:
     cpu: 50m
-    memory: 128Mi
-  limits:
     memory: 512Mi
+  limits:
+    memory: 2Gi
 
 # ── Service ────────────────────────────────────────────────────────────────────
 service:
@@ -83,6 +85,7 @@ extraPorts: []
 # ── Environment Variables ──────────────────────────────────────────────────────
 # Non-sensitive environment variables injected into the container.
 # Use for server configuration flags, API endpoints, feature toggles, etc.
+# In supergateway mode HOME is /tmp unless env or secrets set it.
 env: {}
 # env:
 #   SOME_CONFIG: "value"
@@ -90,7 +93,8 @@ env: {}
 # ── Secrets ────────────────────────────────────────────────────────────────────
 # Sensitive values injected as env vars from a k8s Secret.
 # Values are base64-encoded automatically by the template.
-# NEVER commit real credentials here — use --set at deploy time.
+# Keep real credentials out of values files and the command line: create the
+# Secret yourself and name it in existingSecret.
 secrets: {}
 # secrets:
 #   API_TOKEN: ""
@@ -98,19 +102,24 @@ secrets: {}
 
 # Alternatively, reference an existing k8s Secret instead of creating one.
 # When set, the chart does not create a Secret resource.
+# In supergateway mode a HOME key in that Secret has no effect, because the
+# chart's own HOME=/tmp wins: set env.HOME instead.
 existingSecret: ""
 
 # ── Probes ─────────────────────────────────────────────────────────────────────
+# Startup and liveness only check that the http port accepts connections.
+# Readiness requests the health endpoint. With server.healthCheck "server" that
+# starts the MCP server, so it runs every 30s with a 15s timeout.
+# The handler is picked in this order: tcpSocket, exec, grpc, httpGet. To give
+# the startup or liveness probe another handler, also set its tcpSocket to null.
 startupProbe:
-  httpGet:
-    path: /health
+  tcpSocket:
     port: http
   failureThreshold: 30
   periodSeconds: 2
 
 livenessProbe:
-  httpGet:
-    path: /health
+  tcpSocket:
     port: http
   periodSeconds: 30
   timeoutSeconds: 2
@@ -120,8 +129,8 @@ readinessProbe:
   httpGet:
     path: /health
     port: http
-  periodSeconds: 10
-  timeoutSeconds: 3
+  periodSeconds: 30
+  timeoutSeconds: 15
   failureThreshold: 2
 
 # ── Service Account ────────────────────────────────────────────────────────────
@@ -129,6 +138,9 @@ serviceAccount:
   create: true
   name: ""
   annotations: {}
+  # Mount the ServiceAccount token into the pod. Needed only by a server that
+  # calls the Kubernetes API.
+  automount: false
 
 # ── Pod ────────────────────────────────────────────────────────────────────────
 nameOverride: ""
@@ -136,6 +148,10 @@ fullnameOverride: ""
 
 podAnnotations: {}
 podLabels: {}
+
+# Inject the *_SERVICE_HOST and *_SERVICE_PORT variables of the namespace's
+# Services into the container.
+enableServiceLinks: false
 
 podSecurityContext:
   runAsNonRoot: true

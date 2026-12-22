@@ -1,9 +1,8 @@
 # CI install values for native mode, so ct install covers it without credentials.
-# The default image is supercorp/supergateway:3.4.1-uvx, whose entrypoint is
+# The default image is supercorp/supergateway:4.5.0-uvx, whose entrypoint is
 # ["supergateway"]. Native mode replaces it through nativeCommand.
 # Source: the image config of that tag on registry-1.docker.io (index digest
-# sha256:240b6dd6233ef25f04ac284f4aa677fc509aac5952c87cac9483e54278616f62) and
-# https://github.com/supercorp-ai/supergateway/blob/v3.4.1/docker/base.Dockerfile
+# sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9).
 mode: native
 nativeCommand:
   - supergateway
@@ -14,6 +13,11 @@ nativeArgs:
   - "8000"
   - --outputTransport
   - streamableHttp
-  # The default probes request this path.
+  # The readiness probe requests this path.
   - --healthEndpoint
   - /health
+  - --healthCheck
+  - server
+# The chart sets HOME in supergateway mode only.
+env:
+  HOME: /tmp

@@ -25,8 +25,6 @@ commands and git rules. Do the work in a git worktree of its own.
    changes, run `verify-upstream` for the new tag, take `appVersion` and the tag from its
    block, bump the chart `version` too, and update `artifacthub.io/images` if the chart
    has it. Never change `appVersion` without the image, and never pick a tag from memory.
-   `mcp-server` does not follow this today: its `appVersion` is `"latest"` while its default
-   image tag is `3.4.1-uvx`. Do not "fix" that in an unrelated change.
 3. **Rewrite `artifacthub.io/changes` for this version only.** Replace the old entries;
    do not append to them. Use the structured form, one entry per change:
 
