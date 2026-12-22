@@ -4,11 +4,11 @@ Thank you for your interest in contributing to MCP Helm Charts.
 
 ## Continuous integration
 
-Every pull request, and every push to `main`, runs [`lint-test.yaml`](.github/workflows/lint-test.yaml): `make ci`, chart-testing lint, Trivy scans and an install of each changed chart into kind. Its `ci-ok` job passes only when every other job succeeded, so it is the one check to require in branch protection.
+Every pull request, and every push to `main`, runs [`lint-test.yaml`](.github/workflows/lint-test.yaml): `make ci` and Trivy scans. On a pull request it also runs chart-testing lint and an install into kind for each changed chart; on a push to `main`, chart-testing compares `main` with itself, finds no changed chart and skips both. Its `ci-ok` job passes only when every other job succeeded. `main` requires that check and a branch that is up to date with `main`.
 
 ## Publishing
 
-A merge to `main` publishes nothing. The maintainer starts the **Release Charts** workflow by hand from `main` (the Actions tab, or `gh workflow run release.yaml --ref main`). It runs the full test suite first, installing every chart, and then publishes new chart versions with [chart-releaser-action](https://github.com/helm/chart-releaser-action). Releases are on hold for now. The Helm repository is hosted on GitHub Pages:
+A merge to `main` publishes nothing. The maintainer starts the **Release Charts** workflow by hand from `main` (the Actions tab, or `gh workflow run release.yaml --ref main`). It runs the full test suite first, installing every chart, and then publishes new chart versions with [chart-releaser-action](https://github.com/helm/chart-releaser-action). The publishing job uses the `release` environment, so it waits for the maintainer's approval. Releases are on hold for now. The Helm repository is hosted on GitHub Pages:
 
 ```bash
 helm repo add mcp-helm-charts https://hmetcalfew.github.io/mcp-helm-charts
@@ -127,7 +127,7 @@ Skill files under `.agents/skills/` must use LF line endings, because the Ruby v
 - [Node.js](https://nodejs.org/) 18 or newer, for `make test-mcp-check`, which `make ci` runs
 - [Ruby](https://www.ruby-lang.org/) (ships with macOS; `apt install ruby` on Debian and Ubuntu), for `make check-skills` and `make check-presets`
 - [kind](https://kind.sigs.k8s.io/) (for install tests)
-- [chart-testing (ct)](https://github.com/helm/chart-testing) (optional, used in CI)
+- [chart-testing (ct)](https://github.com/helm/chart-testing) with [yamllint](https://github.com/adrienverge/yamllint) and [Yamale](https://github.com/23andMe/Yamale), for `make ct-lint` (run it for any change under `charts/`; CI runs it too)
 
 ## Code of Conduct
 
