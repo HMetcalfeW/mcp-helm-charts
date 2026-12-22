@@ -49,6 +49,46 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
 {{/*
+What server.extraArgs says about one supergateway flag, read as the parser of
+supergateway 4.5.0 (yargs-parser) reads it: --flag, --flag=value, --flag false
+and --no-flag, the last one winning. Empty when the flag is not there. "true"
+for a bare flag or a true value, "false" for anything else.
+Takes (dict "args" <extraArgs> "flag" <regex of the flag's name>).
+*/}}
+{{- define "mcp-server.extraArg" -}}
+{{- $value := "" -}}
+{{- $bare := false -}}
+{{- $flag := .flag -}}
+{{- range .args -}}
+{{- if and $bare (has . (list "true" "false")) -}}
+{{- $value = . -}}
+{{- else if regexMatch (printf "^--%s$" $flag) . -}}
+{{- $value = "true" -}}
+{{- else if regexMatch (printf "^--%s=" $flag) . -}}
+{{- $value = ternary "true" "false" (regexMatch `=(true|"true"|'true')$` .) -}}
+{{- else if regexMatch (printf "^--no-%s$" $flag) . -}}
+{{- $value = "false" -}}
+{{- end -}}
+{{- $bare = regexMatch (printf "^--%s$" $flag) . -}}
+{{- end -}}
+{{- $value -}}
+{{- end }}
+
+{{/*
+"true" when a client is tied to one pod: supergateway keeps SSE connections
+and stateful sessions in the pod's memory. --stateful in server.extraArgs
+comes after the chart's own flags, so it wins over server.stateful.
+*/}}
+{{- define "mcp-server.sticky" -}}
+{{- if eq .Values.mode "supergateway" -}}
+{{- $flag := include "mcp-server.extraArg" (dict "args" .Values.server.extraArgs "flag" "stateful") -}}
+{{- if or (ne .Values.server.transport "streamableHttp") (eq $flag "true") (and (not $flag) .Values.server.stateful) -}}
+true
+{{- end -}}
+{{- end -}}
+{{- end }}
+
+{{/*
 Service account name.
 */}}
 {{- define "mcp-server.serviceAccountName" -}}

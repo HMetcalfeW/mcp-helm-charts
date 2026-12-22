@@ -49,6 +49,20 @@
         "extraArgs": {
           "type": "array",
           "items": { "type": "string" }
+        },
+        "healthCheck": {
+          "type": "string",
+          "enum": ["server", "gateway"],
+          "description": "What the health endpoint checks (supergateway mode only): 'server' starts the MCP server, 'gateway' only checks supergateway"
+        },
+        "stateful": {
+          "type": "boolean",
+          "description": "One server process per client session (supergateway mode with streamableHttp only)"
+        },
+        "sessionTimeout": {
+          "type": "integer",
+          "minimum": 1000,
+          "description": "Idle session timeout in milliseconds, used only when stateful is true"
         }
       }
     },
@@ -101,8 +115,10 @@
       "properties": {
         "create": { "type": "boolean" },
         "name": { "type": "string" },
-        "annotations": { "type": "object" }
+        "annotations": { "type": "object" },
+        "automount": { "type": "boolean", "description": "Mount the ServiceAccount token into the pod" }
       }
-    }
+    },
+    "enableServiceLinks": { "type": "boolean", "description": "Inject Service environment variables into the container" }
   }
 }

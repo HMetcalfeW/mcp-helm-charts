@@ -1,0 +1,5 @@
+# CI install values for stateful sessions, so ct install covers
+# --stateful and --sessionTimeout.
+command: "uvx mcp-server-fetch"
+server:
+  stateful: true

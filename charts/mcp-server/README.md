@@ -1,110 +1,144 @@
 # mcp-server
 
-A generic Helm chart for running one [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server on Kubernetes. It creates a Deployment, a `ClusterIP` Service and a ServiceAccount, plus a ConfigMap and a Secret when you set environment variables or secrets.
-
-It has two modes:
+A Helm chart that runs one [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server on Kubernetes, as a Deployment behind a `ClusterIP` Service. It has two modes:
 
 - **`supergateway`** (default): your server speaks MCP over stdio, and [supergateway](https://github.com/supercorp-ai/supergateway) serves it over HTTP.
 - **`native`**: your server speaks HTTP itself, and the chart runs it directly.
 
-## No authentication
-
-**The chart adds no authentication.** In supergateway mode the endpoint has none, so any pod that can reach the Service can call the server's tools, using whatever credentials you gave the server. In native mode, only the server's own authentication protects it.
-
-The chart creates no NetworkPolicy and no Ingress. Restrict who can reach the Service with your own NetworkPolicy, and do not expose it outside the cluster without an authenticating proxy in front.
-
 ## Install
 
-Supergateway mode needs three settings that the chart's defaults do not have. Save them as `supergateway-values.yaml`. The supergateway examples below use them.
-
-```yaml
-# supergateway-values.yaml
-env:
-  HOME: /tmp
-server:
-  extraArgs:
-    - --stateful
-    - --sessionTimeout
-    - "300000"
-resources:
-  limits:
-    memory: 2Gi
-```
+Set `command` to the line that starts your stdio server. The chart's defaults cover the rest.
 
 ```bash
 helm repo add mcp-helm-charts https://hmetcalfew.github.io/mcp-helm-charts
 helm repo update
-helm install fetch mcp-helm-charts/mcp-server \
-  -f supergateway-values.yaml \
-  --set command="uvx mcp-server-fetch"
+helm install fetch mcp-helm-charts/mcp-server --set command="uvx mcp-server-fetch"
 ```
 
-The chart's defaults have none of these. Without them, requests fail while `/health` still returns 200:
+This page describes chart 0.4.0. `helm search repo mcp-server` shows which version the repository serves. If it is older, clone this repository and install `./charts/mcp-server` instead.
 
-- **`HOME: /tmp`.** Without it, `uvx` cannot create its cache in `/.cache/uv`, because the root filesystem is read-only. Every MCP request gets an empty HTTP 200, the pod stays Ready, and its log shows "Read-only file system".
-- **Session mode.** `--stateful` keeps one server process for each client session. Without it, supergateway 3.4.1 starts a new server process for each `streamableHttp` request and does not stop it. In the test, these servers filled the container's memory, processes were killed, and later requests got an empty 200. `--sessionTimeout` stops an idle session after that many milliseconds; `300000` is five minutes. Without it, a session stays until its client closes it. After a timeout, supergateway answers the old session with HTTP 400, and the client must open a new one; some clients may not do that by themselves. A client that holds a `GET` stream open does not time out.
-- **`resources.limits.memory: 2Gi`.** Each open session runs its own copy of the server. With `mcp-server-fetch` at the chart's default of 512Mi, opening a second session got server processes killed. In the test, with every session calling the tool at once, 1Gi was enough for two sessions and 2Gi for four. Six sessions at 2Gi crashed supergateway. A client that reconnects opens another session while the old one waits for its timeout. Set the limit for your server and for the sessions you expect to be open at once. When a container runs out of memory, Kubernetes 1.28 and later can kill all of it, which ends every session.
-
-These results come from a container test of `uvx mcp-server-fetch` on the default image, as UID 10001, with a read-only root filesystem. The session counts were measured with swap off. `npx`, the `sse` transport and a real cluster were not tested, and other servers need different amounts of memory.
-
-The MCP endpoint inside the cluster is `http://fetch-mcp-server.<namespace>.svc.cluster.local:8000/mcp`. To try it from your machine:
+Inside the cluster, clients connect to `http://fetch-mcp-server.<namespace>.svc.cluster.local:8000/mcp`. To try it from your machine, run the command below, make a real tool call, and read `kubectl logs deployment/fetch-mcp-server`.
 
 ```bash
 kubectl port-forward svc/fetch-mcp-server 8000:8000
 ```
 
+## No authentication
+
+**The chart adds no authentication, and by default the endpoint has none.** Any pod that can reach the Service can call your server's tools, with whatever credentials you gave the server.
+
+- In supergateway mode, you can require a key. Put a `SUPERGATEWAY_API_KEY` entry, holding a long random string, in your [Secret](#environment-variables-and-secrets). Clients then send `Authorization: Bearer <key>`. The probes do not need it. The traffic is still plain HTTP.
+- In native mode, only your server's own authentication protects it.
+
+The chart creates no NetworkPolicy and no Ingress. Limit who can reach the Service with your own NetworkPolicy. Do not expose it outside the cluster without an authenticating proxy that uses TLS.
+
 ## Supergateway mode
 
-`command` is required. It is one string, which supergateway runs in a shell. The default image, `supercorp/supergateway:3.4.1-uvx`, has both `uvx` and `npx`.
+`command` is required. It is one string, which supergateway runs in a shell. The default image has both `uvx` and `npx`. Add supergateway flags with `server.extraArgs`:
 
 ```yaml
 # fetch-values.yaml
 command: "uvx mcp-server-fetch"
-env:
-  HOME: /tmp
 server:
-  transport: streamableHttp
   extraArgs:
-    - --stateful
-    - --sessionTimeout
-    - "300000"
     - --logLevel
-    - info
-resources:
-  limits:
-    memory: 2Gi
+    - none
 ```
 
 ```bash
 helm install fetch mcp-helm-charts/mcp-server -f fetch-values.yaml
 ```
 
-A `server.extraArgs` list replaces any earlier one, so keep the session flags in every list you write.
+Where the chart has a value for a setting, use the value, not the flag. The chart allows for `--stateful` and `--sessionTimeout` in `server.extraArgs`, but it does not check other flags for duplicates.
 
-| `server.transport` | Endpoint path |
-|--------------------|---------------|
-| `streamableHttp` (default) | `/mcp` |
-| `sse` | `/sse` |
-
-The notes printed after install show `/mcp` for both transports. With `sse`, use `/sse`.
-
-Things to know:
+`server.transport` is `streamableHttp` (path `/mcp`) or `sse` (path `/sse`). The notes printed after install show `/mcp` for both.
 
 - `uvx` and `npx` download the package when they run it, so the pod needs network access to the package registry. A package name without a version gets the newest release.
-- A Ready pod does not prove the server works. `/health` answers without talking to your command, and with `streamableHttp` the command starts only when a request arrives. Make a real tool call and read `kubectl logs`.
-- `/tmp` is the only writable path, which is why `HOME` points there. If the logs still show a write error elsewhere, point that tool at `/tmp` through `env`.
-- With `sse`, all clients share one server process, and supergateway sends every response to every connected client. Use it for a single client.
-- Keep `replicaCount` at `1` in session mode. A session exists only in the pod that opened it, and supergateway answers a session it does not know with HTTP 400. A pod restart ends every open session. With `sse`, a request that reaches another pod gets HTTP 503.
+- `/tmp` is the only writable path, so the chart sets `HOME=/tmp`. If your server writes somewhere else, point it at `/tmp` through `env`.
 
-`nativeCommand` and `nativeArgs` are ignored in this mode.
+## Sessions
+
+By default there are no sessions: each request starts its own server process, which stops when the response ends. To give each client one process for its whole session, set `server.stateful`:
+
+```yaml
+# sessions-values.yaml
+command: "uvx mcp-server-fetch"
+server:
+  stateful: true
+  sessionTimeout: 300000
+```
+
+Without sessions:
+
+- Every request waits for a server to start.
+- The server keeps nothing between requests.
+- With protocol versions before 2026-07-28, the server cannot send requests to the client, for example to ask the user a question. `GET` and `DELETE` on `/mcp` answer 405.
+- Memory grows with the number of requests running at the same time. Nothing caps it.
+
+With sessions:
+
+- An idle session ends after `server.sessionTimeout` milliseconds (default 30 minutes). Requests for it then get HTTP 404, and the client must start a new session.
+- Every open session holds its own server process, and nothing caps the number of sessions. In an earlier test with supergateway 3.4.1, `mcp-server-fetch` fitted two sessions in 1Gi and four in 2Gi. Set `resources.limits.memory` for your server and your number of clients.
+- A pod restart ends every session.
+
+Sessions apply to `streamableHttp` only. With `sse`, each connection already has its own server process.
+
+## Replicas
+
+Keep `replicaCount` at `1` with `sse` or with sessions. A connection or session lives in one pod's memory, so the chart refuses to render with more.
+
+Stateless supergateway and native mode may use more. One limit applies: with protocol 2026-07-28, an operation that continues across requests also lives in one pod's memory, so the client must reach the same pod again ([supergateway's README](https://github.com/supercorp-ai/supergateway#readme)). The chart sets no session affinity. If your clients use such operations, keep one replica. In native mode, check that your server keeps no state in memory.
+
+## Probes
+
+| Probe | Default check | Every |
+|-------|---------------|-------|
+| startup | TCP on `http` | 2s, up to 30 failures |
+| liveness | TCP on `http` | 30s |
+| readiness | HTTP `GET /health` on `http` | 30s, 15s timeout, 2 failures |
+
+In supergateway mode, keep `server.healthCheck: server` (the default) to have `/health` test your server: supergateway starts it, initializes and pings it, then stops it. So a Ready pod means the server started and answered. This costs one server start every 30 seconds in each pod. A pod that fails its first check can take another 30 seconds to become Ready.
+
+Set `server.healthCheck: gateway` if your server needs more than 10 seconds to start, or if starting it does something you do not want repeated. `/health` then only says that supergateway is up.
+
+Startup and liveness only check the port, so a slow or failing server check never restarts the pod. Keep it that way: do not point them at `/health`.
+
+**Different health path.** `server.healthEndpoint` changes the path supergateway serves. Set the readiness path to match:
+
+```yaml
+# healthz-values.yaml
+command: "uvx mcp-server-fetch"
+server:
+  healthEndpoint: /healthz
+readinessProbe:
+  httpGet:
+    path: /healthz
+```
+
+**Different handler.** On the readiness probe, set `tcpSocket`, `exec` or `grpc` and it replaces `httpGet`. On the startup and liveness probes, also set `tcpSocket: null`, or your `httpGet`, `exec` or `grpc` is ignored:
+
+```yaml
+# liveness-values.yaml
+mode: native
+image:
+  repository: registry.example.com/my-mcp-server
+  tag: "1.0.0"
+nativeCommand:
+  - my-mcp-server
+livenessProbe:
+  tcpSocket: null
+  httpGet:
+    path: /livez
+    port: http
+```
+
+If a probe holds more than one handler, the first of `tcpSocket`, `exec`, `grpc`, `httpGet` wins. Probes cannot be disabled: setting one to `null` fails to render.
 
 ## Native mode
 
-Set `mode: native`, your image and `nativeCommand`. `nativeCommand` is required and becomes the container's `command`; `nativeArgs` becomes its `args`.
+Set `mode: native`, your image and `nativeCommand`, which is required. `nativeCommand` becomes the container's `command` and `nativeArgs` its `args`. Set both `image.repository` and `image.tag`: the default tag belongs to the supergateway image.
 
-Set both `image.repository` and `image.tag`. If you set only the repository, the tag stays `3.4.1-uvx`.
-
-The chart does not tell your server where to listen. Configure the server to listen on `0.0.0.0` and on `server.port`.
+Make your server listen on `0.0.0.0` and on `server.port`; the chart does not tell it where to listen. If it has no HTTP `/health` path, check the port for readiness too:
 
 ```yaml
 # native-values.yaml
@@ -115,216 +149,106 @@ image:
 nativeCommand:
   - python
   - -m
-nativeArgs:
-  - my_mcp_server
-  - --host
-  - "0.0.0.0"
-  - --port
-  - "8000"
-# For a server with no HTTP /health path, probe the TCP port instead.
-startupProbe:
-  tcpSocket:
-    port: http
-livenessProbe:
-  tcpSocket:
-    port: http
+nativeArgs: ["my_mcp_server", "--host", "0.0.0.0", "--port", "8000"]
+env:
+  HOME: /tmp
 readinessProbe:
   tcpSocket:
     port: http
 ```
 
-```bash
-helm install my-server mcp-helm-charts/mcp-server -f native-values.yaml
-```
+The chart does not set `HOME` in this mode; the example sets it for a server that writes to its home directory.
 
-`command`, `server.transport`, `server.healthEndpoint` and `server.extraArgs` are ignored in this mode.
+A server with several MCP endpoints, one per port, lists the extra ones in `extraPorts`, for example `[{name: second, containerPort: 8001}]`. Each entry adds a container port and a Service port (`servicePort`, default `containerPort`). Give each a unique name other than `http`, and a free port; the chart does not check this.
 
 ## Environment variables and secrets
 
-`env` holds non-sensitive settings. The chart puts them in a ConfigMap. Values must be strings, so quote numbers and booleans, or use `--set-string`.
+`env` holds settings that are not sensitive. The chart puts them in a ConfigMap. Values must be strings, so quote numbers and booleans.
 
-### Use an existing Secret (recommended)
-
-Create the Secret yourself, or with a tool such as External Secrets Operator or Sealed Secrets. Each key becomes an environment variable. For example, put `API_TOKEN=...` lines in a local file that you do not commit:
+For credentials, create a Secret yourself, or with a tool such as External Secrets Operator or Sealed Secrets. Each key becomes an environment variable. For example, put `API_TOKEN=...` lines in a local file that you do not commit:
 
 ```bash
 kubectl create secret generic my-server-credentials --from-env-file=credentials.env
-```
-
-Then name the Secret:
-
-```bash
 helm install fetch mcp-helm-charts/mcp-server \
-  -f supergateway-values.yaml \
   --set command="uvx mcp-server-fetch" \
-  --set existingSecret=my-server-credentials \
-  --set env.LOG_LEVEL=info
+  --set existingSecret=my-server-credentials
 ```
 
-The pod does not restart when you change this Secret. Restart it yourself:
+The pod does not restart when you change this Secret. Run `kubectl rollout restart deployment/fetch-mcp-server`.
 
-```bash
-kubectl rollout restart deployment/fetch-mcp-server
-```
-
-### Let the chart create the Secret
-
-Put the values in a file that you do not commit, rather than on the command line:
+The chart can create the Secret instead. Put the values in a file that you do not commit. Helm also stores them in its release record.
 
 ```yaml
 # secret-values.yaml
+command: "uvx mcp-server-fetch"
+env:
+  LOG_LEVEL: info
 secrets:
   API_TOKEN: "replace-me"
 ```
 
-```bash
-helm install fetch mcp-helm-charts/mcp-server \
-  -f supergateway-values.yaml \
-  --set command="uvx mcp-server-fetch" \
-  -f secret-values.yaml
-```
-
-Helm also stores these values in its release record in the cluster.
-
-Do not set both `secrets` and `existingSecret`. The chart uses `existingSecret` and drops `secrets` without an error.
-
-If the same key is in `env` and in the Secret, the Secret wins. When `env` or the chart's Secret changes, `helm upgrade` restarts the pod.
-
-## Probes
-
-All three probes request HTTP `GET /health` on the `http` port by default, in both modes.
-
-- **Different path.** `server.healthEndpoint` only tells supergateway which path to serve; the probes do not follow it. If you change it, change all three probe paths too:
-
-  ```yaml
-  # healthz-values.yaml
-  server:
-    healthEndpoint: /healthz
-  startupProbe:
-    httpGet:
-      path: /healthz
-  livenessProbe:
-    httpGet:
-      path: /healthz
-  readinessProbe:
-    httpGet:
-      path: /healthz
-  ```
-
-  ```bash
-  helm install fetch mcp-helm-charts/mcp-server \
-    -f supergateway-values.yaml \
-    --set command="uvx mcp-server-fetch" \
-    -f healthz-values.yaml
-  ```
-
-- **Different handler.** Set `tcpSocket`, `exec` or `grpc` on a probe and it replaces the default `httpGet`. You do not need to null `httpGet`. If you set more than one, the chart renders the first of `tcpSocket`, `exec`, `grpc`.
-
-  ```bash
-  helm install fetch mcp-helm-charts/mcp-server \
-    -f supergateway-values.yaml \
-    --set command="uvx mcp-server-fetch" \
-    --set startupProbe.tcpSocket.port=http \
-    --set livenessProbe.tcpSocket.port=http \
-    --set readinessProbe.tcpSocket.port=http
-  ```
-
-- **Timing.** Set `failureThreshold`, `periodSeconds` and the other timing fields on their own; the handler stays.
-- **Disabling.** Probes cannot be disabled. Setting one to `null` fails to render.
-
-## Extra ports
-
-A native server that serves several MCP endpoints from one process, one per port, lists the extra ones in `extraPorts`. Each entry adds a named container port and a Service port that targets it. `servicePort` defaults to `containerPort`. Probes stay on `server.port`.
-
-```yaml
-# ports-values.yaml
-mode: native
-image:
-  repository: registry.example.com/my-mcp-server
-  tag: "1.0.0"
-nativeCommand:
-  - my-mcp-server
-extraPorts:
-  - name: second
-    containerPort: 8001
-```
-
-```bash
-helm install my-server mcp-helm-charts/mcp-server -f ports-values.yaml
-```
-
-Give every entry a unique name other than `http`, and ports that are not already in use. The chart does not check this; the Kubernetes API rejects some clashes at install time.
-
-## Upgrades
-
-- With `env`, or with `secrets` and no `existingSecret`, the pod restarts on any chart version change, such as 0.3.1 to 0.3.2, even if your values are the same. The checksum annotations cover the `helm.sh/chart` label, which holds the chart version.
-- Changing `nameOverride` on an existing release changes the Deployment's selector, which is immutable. If the resource names stay the same (with `fullnameOverride` set, or a release name that contains both the old and the new chart name), the upgrade is expected to fail and needs a reinstall. Otherwise the resources are expected to be replaced under new names, so clients need the new address.
+- If you set both `secrets` and `existingSecret`, the chart uses `existingSecret` and drops `secrets` without an error.
+- If the same key is in `env` and in the Secret, the Secret wins.
+- In supergateway mode, change `HOME` through `env` or `secrets`. A `HOME` inside `existingSecret` has no effect: the chart cannot see it and sets `/tmp`.
 
 ## Security
 
-- **In supergateway mode, MCP traffic reaches the pod logs.** At its default `info` log level, supergateway 3.4.1 logs the `command` string, every request in full, and responses (in full with `streamableHttp`; `sse` prints nested content as `[Object]`). Treat `kubectl logs` output as sensitive. Never put a credential in `command` or `server.extraArgs`: both are also in the pod spec. Use `existingSecret` or `secrets` instead. Adding `--logLevel` and `none` to your `server.extraArgs` list stops this logging, but hides errors too.
-- The container runs as UID and GID 10001, as non-root, with a read-only root filesystem, no capabilities, no privilege escalation and the `RuntimeDefault` seccomp profile.
-- `/tmp` is an `emptyDir`. In supergateway mode it is held in memory with a 512Mi limit, and what it holds counts against the container's memory limit, which is also 512Mi by default. In native mode it is on disk with a 128Mi limit. Neither is configurable.
-- The chart creates a ServiceAccount with no permissions of its own, but the pod still mounts its API token. The chart has no setting for this. To turn it off, create a ServiceAccount with `automountServiceAccountToken: false`, then set `serviceAccount.create=false` and `serviceAccount.name` to its name.
+- **MCP traffic reaches the pod logs.** In supergateway mode, at the default `info` level, requests, responses and `command` are logged in full. Treat `kubectl logs` output as sensitive. `--logLevel` `none` in `server.extraArgs` stops this, but hides errors too.
+- Never put a credential in `command` or `server.extraArgs`: both are in the pod spec.
+- Supergateway rejects request bodies over 4 MB.
+- The pod does not mount a Kubernetes API token, and Kubernetes adds no `*_SERVICE_HOST` variables for other Services.
+- The container runs as non-root UID and GID 10001, with a read-only root filesystem, no capabilities, no privilege escalation and the `RuntimeDefault` seccomp profile.
+- `/tmp` is an `emptyDir`. In supergateway mode it is held in memory, up to 512Mi, and counts against the memory limit. In native mode it is on disk, up to 128Mi.
 
 ## Parameters
 
-The schema does not reject unknown keys, so a misspelled parameter is ignored without an error.
+The schema does not reject most unknown keys, so check your spelling.
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
 | `mode` | `supergateway` or `native` | `supergateway` |
 | `command` | Stdio server command; required in supergateway mode | `""` |
-| `nativeCommand` | Container command; required in native mode | `[]` |
-| `nativeArgs` | Container args in native mode | `[]` |
+| `nativeCommand`, `nativeArgs` | Container command and args in native mode | `[]` |
 | `image.repository` | Image repository | `supercorp/supergateway` |
-| `image.tag` | Image tag | `3.4.1-uvx` |
-| `image.pullPolicy` | `Always`, `IfNotPresent` or `Never` | `IfNotPresent` |
-| `imagePullSecrets` | Image pull secrets | `[]` |
-| `server.transport` | `streamableHttp` or `sse`; supergateway mode only | `streamableHttp` |
+| `image.tag` | Image tag | `4.5.0-uvx`, pinned by digest |
+| `image.pullPolicy`, `imagePullSecrets` | How the image is pulled | `IfNotPresent`, `[]` |
+| `server.transport` | `streamableHttp` or `sse` | `streamableHttp` |
 | `server.port` | Port the container listens on | `8000` |
-| `server.healthEndpoint` | Health path supergateway serves; the probes do not follow it | `/health` |
+| `server.healthEndpoint` | Health path supergateway serves | `/health` |
+| `server.healthCheck` | `server` tests your server; `gateway` tests supergateway only | `server` |
+| `server.stateful` | One server process per client session | `false` |
+| `server.sessionTimeout` | Idle session lifetime in milliseconds, at least `1000` | `1800000` |
 | `server.extraArgs` | Extra supergateway flags | `[]` |
 | `replicaCount` | Number of pods | `1` |
-| `resources.requests.cpu` | CPU request | `50m` |
-| `resources.requests.memory` | Memory request | `128Mi` |
-| `resources.limits.memory` | Memory limit | `512Mi` |
+| `resources.requests` | CPU and memory requests | `50m`, `512Mi` |
+| `resources.limits.memory` | Memory limit | `2Gi` |
 | `service.type` | `ClusterIP`, `NodePort` or `LoadBalancer` | `ClusterIP` |
 | `service.port` | Service port; forwards to `server.port` | `8000` |
-| `extraPorts` | Extra named ports: `name`, `containerPort`, `servicePort` | `[]` |
-| `env` | Environment variables, stored in a ConfigMap | `{}` |
-| `secrets` | Environment variables, stored in a Secret the chart creates | `{}` |
-| `existingSecret` | Name of a Secret to load instead of `secrets` | `""` |
-| `startupProbe.httpGet.path` | Startup probe path | `/health` |
-| `startupProbe.httpGet.port` | Startup probe port | `http` |
-| `startupProbe.failureThreshold` | Failures before the container is restarted | `30` |
-| `startupProbe.periodSeconds` | Seconds between checks | `2` |
-| `livenessProbe.httpGet.path` | Liveness probe path | `/health` |
-| `livenessProbe.httpGet.port` | Liveness probe port | `http` |
-| `livenessProbe.periodSeconds` | Seconds between checks | `30` |
-| `livenessProbe.timeoutSeconds` | Seconds before a check times out | `2` |
-| `livenessProbe.failureThreshold` | Failures before the container is restarted | `3` |
-| `readinessProbe.httpGet.path` | Readiness probe path | `/health` |
-| `readinessProbe.httpGet.port` | Readiness probe port | `http` |
-| `readinessProbe.periodSeconds` | Seconds between checks | `10` |
-| `readinessProbe.timeoutSeconds` | Seconds before a check times out | `3` |
-| `readinessProbe.failureThreshold` | Failures before the pod stops receiving traffic | `2` |
-| `serviceAccount.create` | Create a ServiceAccount | `true` |
-| `serviceAccount.name` | ServiceAccount name; generated when empty and `create` is true, otherwise `default` | `""` |
-| `serviceAccount.annotations` | ServiceAccount annotations | `{}` |
-| `nameOverride` | Replaces the chart name in resource names | `""` |
-| `fullnameOverride` | Replaces the whole resource name | `""` |
-| `podAnnotations` | Pod annotations | `{}` |
-| `podLabels` | Pod labels | `{}` |
-| `podSecurityContext.runAsNonRoot` | Require a non-root user | `true` |
-| `podSecurityContext.runAsUser` | User ID | `10001` |
-| `podSecurityContext.runAsGroup` | Group ID | `10001` |
-| `podSecurityContext.seccompProfile.type` | Pod seccomp profile | `RuntimeDefault` |
-| `securityContext.allowPrivilegeEscalation` | Allow privilege escalation | `false` |
-| `securityContext.readOnlyRootFilesystem` | Read-only root filesystem | `true` |
-| `securityContext.capabilities.drop` | Dropped capabilities | `["ALL"]` |
-| `securityContext.seccompProfile.type` | Container seccomp profile | `RuntimeDefault` |
+| `extraPorts` | Extra ports: `name`, `containerPort`, `servicePort` | `[]` |
+| `env`, `secrets` | Environment variables, in a ConfigMap or a Secret | `{}` |
+| `existingSecret` | Secret to load instead of `secrets` | `""` |
+| `startupProbe`, `livenessProbe`, `readinessProbe` | See [Probes](#probes) | |
+| `serviceAccount.create`, `.name`, `.annotations` | The pod's ServiceAccount | `true`, `""`, `{}` |
+| `serviceAccount.automount` | Mount the API token in the pod | `false` |
+| `enableServiceLinks` | Add variables for other Services to the pod | `false` |
+| `nameOverride`, `fullnameOverride` | Replace the chart name, or the whole resource name | `""` |
+| `podAnnotations`, `podLabels` | Extra pod annotations and labels | `{}` |
+| `podSecurityContext`, `securityContext` | See [Security](#security) | |
 | `terminationGracePeriodSeconds` | Seconds the pod has to stop | `15` |
-| `nodeSelector` | Node selector | `{}` |
-| `tolerations` | Tolerations | `[]` |
-| `affinity` | Affinity rules | `{}` |
+| `nodeSelector`, `tolerations`, `affinity` | Scheduling | empty |
+
+## Upgrading from 0.3.x
+
+Upgrade with your values file, or with `--reset-then-reuse-values` (Helm 3.14 or newer). Do not use `--reuse-values`: it keeps the old defaults, including the 3.4.1 image, which never stops its `streamableHttp` server processes.
+
+Before you upgrade, check these:
+
+- **Image pin.** If you set `image.tag: 3.4.1-uvx`, remove it. The pod would start, but keep that process leak and ignore `server.healthCheck`.
+- **Old workarounds.** `env.HOME: /tmp` and `--stateful --sessionTimeout` in `server.extraArgs` still work and are not doubled. Remove them unless you want sessions.
+- **Probes.** An `httpGet`, `exec` or `grpc` handler on the startup or liveness probe is now ignored unless `tcpSocket` is `null`.
+- **Memory.** The request rises from 128Mi to 512Mi and the limit from 512Mi to 2Gi. Quotas and small nodes may reject this. If you set a limit below 512Mi, lower `resources.requests.memory` too.
+- **Kubernetes API.** A server that calls it needs `serviceAccount.automount: true`. A server that reads `*_SERVICE_HOST` variables for other Services needs `enableServiceLinks: true`.
+- **Replicas.** `replicaCount` above 1 with `sse` or sessions now fails to render.
+- **Labels.** `app.kubernetes.io/version` changes from `latest` to `4.5.0`. It is not in the selector.
+
+On any upgrade, with `env`, or with `secrets` and no `existingSecret`, the pod restarts when the chart version changes. Changing `nameOverride` on a release changes the Deployment's selector, which cannot be changed: the upgrade fails, or resources are replaced under new names.

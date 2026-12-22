@@ -93,9 +93,8 @@ scripts/tests/  regression tests for the scripts
 - Rewrite `artifacthub.io/changes` for that version only. Use the structured `kind` and
   `description` form already in each `Chart.yaml`. The kinds are `added`, `changed`,
   `deprecated`, `removed`, `fixed` and `security`.
-- Going forward, `appVersion` tracks the default image and changes only when the image does.
-  `mcp-server` does not follow this today: its `appVersion` is `"latest"` while its default
-  image tag is `3.4.1-uvx`. Do not "fix" that in an unrelated change.
+- `appVersion` tracks the default image and changes only when the image does. For `mcp-server`
+  it is the supergateway version in the default image tag.
 - Set `artifacthub.io/containsSecurityUpdates: "true"` only on a version that fixes a
   security issue, and remove it in the next version unless that one is also a security fix.
 

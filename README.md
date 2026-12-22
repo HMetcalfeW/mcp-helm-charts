@@ -4,7 +4,7 @@
 
 Helm charts for deploying [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) servers on Kubernetes.
 
-The chart adds no login of its own, so anything that can reach the Service can use the tools, unless a native server does its own authentication. See [No authentication](charts/mcp-server/README.md#no-authentication).
+The chart adds no login of its own, so anything that can reach the Service can use the tools, unless a native server does its own authentication or you give supergateway an API key. See [No authentication](charts/mcp-server/README.md#no-authentication).
 
 ## Available Charts
 
@@ -18,7 +18,9 @@ See [ROADMAP.md](ROADMAP.md) for upcoming charts.
 
 Do not use its versions 0.1.0 to 0.1.2. Their `mcp/atlassian:latest` image lacks the v0.22.0 fixes, so anyone reaching the server can use your account with no login ([GHSA-vc8m-84rp-53hx](https://github.com/sooperset/mcp-atlassian/security/advisories/GHSA-vc8m-84rp-53hx)) or a made-up token ([GHSA-wrhw-j3f9-8vc6](https://github.com/sooperset/mcp-atlassian/security/advisories/GHSA-wrhw-j3f9-8vc6)).
 
-If you installed it, uninstall it with `helm uninstall <release>`. Rotate the API token if untrusted workloads could reach the Service.
+If you installed it, uninstall it with `helm uninstall <release> -n <namespace>`. A Secret you created yourself (`existingSecret`) stays after the uninstall, so delete it too. Rotate the API token if untrusted workloads could reach the Service.
+
+The generic `mcp-server` chart replaces per-server charts; see its [README](charts/mcp-server/README.md).
 
 ## Quick Start
 
@@ -31,25 +33,10 @@ The charts are also listed on [Artifact Hub](https://artifacthub.io/packages/sea
 
 ### Deploy a stdio MCP server (supergateway mode)
 
-Wraps any stdio-based MCP server and exposes it over Streamable HTTP. The chart's defaults do not give a working server yet, so save these settings first. The [chart README](charts/mcp-server/README.md#install) explains each one.
-
-```yaml
-# supergateway-values.yaml
-env:
-  HOME: /tmp
-server:
-  extraArgs:
-    - --stateful
-    - --sessionTimeout
-    - "300000"
-resources:
-  limits:
-    memory: 2Gi
-```
+Wraps any stdio-based MCP server and exposes it over Streamable HTTP. From chart 0.4.0, setting `command` is enough; see the [chart README](charts/mcp-server/README.md#install).
 
 ```bash
 helm install aws-docs mcp-helm-charts/mcp-server \
-  -f supergateway-values.yaml \
   --set command="uvx awslabs.aws-documentation-mcp-server@latest"
 ```
 
@@ -88,7 +75,7 @@ readinessProbe:
 helm install my-server mcp-helm-charts/mcp-server -f native-values.yaml
 ```
 
-Replace the image, command and arguments with your server's own. The server must listen on `0.0.0.0` and on `server.port`. The chart probes `/health` by default; the TCP probes above are for a server with no such path. See the [chart README](charts/mcp-server/README.md#native-mode).
+Replace the image, command and arguments with your server's own. The server must listen on `0.0.0.0` and on `server.port`. The readiness probe requests `/health` by default; the TCP probes above are for a server with no such path. See the [chart README](charts/mcp-server/README.md#native-mode).
 
 A native server that serves more than one MCP endpoint from one process, one per port, adds the extra ports with `extraPorts`. Each entry becomes a named container port and a Service port targeting it, so a gateway can register each endpoint as its own upstream. Probes stay on `server.port`.
 
@@ -103,7 +90,7 @@ extraPorts:
 All charts in this repo follow a consistent structure:
 
 - **Security first** — non-root, drop all capabilities, read-only root filesystem
-- **Health probes** — HTTP `GET /health` by default; TCP, exec or gRPC can replace it
+- **Health probes** — TCP for startup and liveness, HTTP `GET /health` for readiness; each can be replaced
 - **Secrets via k8s Secret** — credentials are never baked into ConfigMaps
 - **Configurable transport** — Streamable HTTP or SSE where supported
 - **Minimal footprint** — single replica, ClusterIP service, no ingress by default
