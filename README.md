@@ -36,9 +36,8 @@ The charts are also listed on [Artifact Hub](https://artifacthub.io/packages/sea
 Wraps any stdio-based MCP server and exposes it over Streamable HTTP. From chart 0.4.0, setting `command` is enough; see the [chart README](charts/mcp-server/README.md#install).
 
 ```bash
-helm install aws-docs mcp-helm-charts/mcp-server \
-  --set command="uvx awslabs.aws-documentation-mcp-server@latest"
-helm test aws-docs   # once the pod is Ready: fails unless the server lists a tool
+helm install fetch mcp-helm-charts/mcp-server --set command="uvx mcp-server-fetch"
+helm test fetch   # once the pod is Ready: fails unless the server lists a tool
 ```
 
 ### Deploy a native HTTP MCP server

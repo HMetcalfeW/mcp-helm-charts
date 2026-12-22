@@ -84,10 +84,11 @@ scripts/tests/  regression tests for the scripts
 
 - Every behaviour change ships a positive test and a negative test.
 - One helm-unittest suite per template, at `charts/<chart>/tests/<template>_test.yaml`.
-  `mcp-server` has two more: `deployment_defaults_test.yaml`, for the empty `command` default
-  that `deployment_test.yaml` overrides suite-wide, and `extra_ports_test.yaml`, for
-  `extraPorts` across the Deployment and Service. `helm-test_test.yaml` covers the
-  `helm test` pod, and `make test-mcp-check` runs the script it embeds, `files/mcp-check.js`.
+  `mcp-server` has three more: `deployment_defaults_test.yaml`, for the empty `command` default
+  that `deployment_test.yaml` overrides suite-wide, `extra_ports_test.yaml`, for `extraPorts`
+  across the Deployment and Service, and `values_schema_test.yaml`, for the closed schema.
+  `helm-test_test.yaml` covers the `helm test` pod, and `make test-mcp-check` runs the script it
+  embeds, `files/mcp-check.js`.
 - For new and changed tests, negative cases use `failedTemplate`: one for each `required`
   or `fail` path and one for each schema rejection. `mcp-server`'s suites use it.
 - `mcp-server` has two modes, supergateway and native. They are separate output paths; test both.
