@@ -82,8 +82,8 @@ name; `<port-name>` is the named container port.
 
 ## Repo wiring
 
-- [ ] `ROADMAP.md` row set to `released`; if there is no row, add one with status
-      `released` in the fitting priority table
+- [ ] `ROADMAP.md` row set to `in-progress` (not `released` until the maintainer releases
+      it); if there is no row, add one with that status in the fitting priority table
 - [ ] root `README.md` chart table row added
 - [ ] `.github/ISSUE_TEMPLATE/bug_report.yml` chart dropdown option added
 

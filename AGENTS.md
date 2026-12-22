@@ -8,8 +8,9 @@ directly. Section 9 says which git rules apply to whom.
 
 This repository holds Helm charts for Model Context Protocol (MCP) servers. It has one chart,
 `mcp-server`, a generic chart that wraps a stdio server with supergateway or runs a native HTTP
-server. Charts are published when a change merges to `main`: chart-releaser builds each chart
-version, serves it from GitHub Pages, and Artifact Hub lists it. Releases are paused for now.
+server. A merge to `main` publishes nothing. The maintainer starts the Release Charts workflow
+by hand from `main`; it runs the full test suite first, then chart-releaser builds each new
+chart version, GitHub Pages serves it, and Artifact Hub lists it. Releases are on hold for now.
 
 ## 2. Commands
 
@@ -29,15 +30,19 @@ make kind-teardown                   # deletes that kind cluster
   `make kind-test` pass the chart's `ci/install-values.yaml`. Render native mode with
   `helm template test charts/mcp-server -f charts/mcp-server/ci/native-values.yaml`.
 - Run `make kind-test` and `make kind-teardown` only when the maintainer asks.
-- `.github/workflows/lint-test.yaml` is the authority on tool versions. It pins Helm and
-  helm-unittest; chart-testing follows the default of `helm/chart-testing-action@v2`. Local
-  versions can differ. A missing tool is a stop: name it and its install command; do not
-  work around it.
+- `.github/workflows/lint-test.yaml` is the authority on tool versions. It pins Helm,
+  helm-unittest and Trivy; chart-testing follows the default of the pinned
+  `helm/chart-testing-action`. Local versions can differ. A missing tool is a stop: name it
+  and its install command; do not work around it.
+- Workflows pin every action by full commit SHA, with the version in a comment. Dependabot
+  updates them.
 - `make ci` does not run everything CI does. It skips `ct lint` (the version-increment
   check), the Trivy scans (rendered-manifest misconfiguration, plus vulnerabilities and
   secrets across the tree) and `ct install` on kind. For any change under `charts/`, also
   run `make ct-lint`; it needs `ct` and a fetched `origin/main` to compare against. Say
   which of these you could not run.
+- `ci-ok` is the check to require on `main`. It runs on every PR and passes only when every
+  other job in `lint-test.yaml` succeeded; add a new job to its `needs`.
 - If `README.md` or `CONTRIBUTING.md` disagree with this file about a command, this file
   reflects the current tree.
 
