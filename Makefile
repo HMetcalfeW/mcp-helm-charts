@@ -58,6 +58,12 @@ check-skills: ## Test the skill checker, then check .agents/skills and .claude/s
 	bash scripts/tests/test-check-skills.sh
 	bash scripts/check-skills.sh
 
+# ── Preset Check ─────────────────────────────────────────────────────────────
+.PHONY: check-presets
+check-presets: ## Test the preset checker, then lint, render and check every chart preset
+	bash scripts/tests/test-check-presets.sh
+	bash scripts/check-presets.sh
+
 # ── Kind Test ────────────────────────────────────────────────────────────────
 .PHONY: kind-test
 kind-test: ## Install chart into kind cluster (make kind-test CHART=atlassian)
@@ -90,7 +96,7 @@ endif
 
 # ── CI ───────────────────────────────────────────────────────────────────────
 .PHONY: ci
-ci: lint test test-scripts check-skills ## Run lint + unit + script tests + skill check (CI shortcut)
+ci: lint test test-scripts check-skills check-presets ## Run lint + unit + script tests + skill + preset checks (CI shortcut)
 
 # ── Help ─────────────────────────────────────────────────────────────────────
 .PHONY: help

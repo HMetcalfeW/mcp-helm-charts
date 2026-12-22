@@ -133,6 +133,9 @@ jobs:
             fi
           done
 
+      - name: Check presets
+        run: make check-presets
+
   install-test:
     runs-on: ubuntu-latest
     needs: [lint, shellcheck, unit-test]
