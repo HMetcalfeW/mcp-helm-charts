@@ -1,0 +1,13 @@
+# Perses MCP server v0.4.0, read-only. Set env.PERMCP_PERSES_SERVER_URL to your Perses server. If it needs a
+# token, make a Secret with the key PERMCP_PERSES_SERVER_AUTHORIZATION_CREDENTIALS and set existingSecret:
+# every client that reaches the Service then acts with it. Sessions live in memory: keep one replica.
+# Sources at https://github.com/perses/mcp-server/tree/v0.4.0: docs/deployment.md, docs/configuration.md, Dockerfile
+mode: native
+image:
+  repository: persesdev/mcp-server
+  tag: "v0.4.0@sha256:a6cb0dfea583c055abce3a091b3af01e00e3cbf7094352b89bb2d59576d09476"
+env:
+  PERMCP_TRANSPORT: "http"
+  PERMCP_LISTEN_ADDRESS: ":8000"
+  PERMCP_READ_ONLY: "true"
+  PERMCP_PERSES_SERVER_URL: "http://perses.perses.svc:8080"

@@ -1,0 +1,13 @@
+# MCP Toolbox 1.21.0 on a scratch SQLite database in /tmp: each pod has its own, lost when the pod goes.
+# No credential and no client authentication: anyone who reaches the Service can run any SQL on it.
+# Sources at https://github.com/googleapis/mcp-toolbox/tree/v1.21.0: Dockerfile, cmd/internal/flags.go,
+# internal/server/server.go, internal/prebuiltconfigs/tools/sqlite.yaml
+mode: native
+image:
+  repository: us-central1-docker.pkg.dev/database-toolbox/toolbox/toolbox
+  tag: "1.21.0@sha256:66d7c88632396bc803930cfe2d3a056df7a50bace5ffee68019c99cf8283bab2"
+nativeArgs: ["--address", "0.0.0.0", "--port", "8000", "--prebuilt", "sqlite", "--disable-version-check"]
+server:
+  healthEndpoint: /healthz
+env:
+  SQLITE_DATABASE: "/tmp/demo.db"

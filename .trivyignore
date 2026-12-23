@@ -2,6 +2,8 @@
 # Real deployments specify namespace via helm install -n.
 KSV-0110
 
-# KSV-0125: supercorp/supergateway is flagged as from an "untrusted" registry.
-# It is the canonical upstream image.
+# KSV-0125: images from registries Trivy does not list as trusted. Each is the
+# upstream project's own: supercorp/supergateway (the default), and in the presets
+# ghcr.io/github/github-mcp-server, persesdev/mcp-server and
+# us-central1-docker.pkg.dev/database-toolbox/toolbox/toolbox.
 KSV-0125

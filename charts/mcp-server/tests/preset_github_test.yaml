@@ -1,0 +1,152 @@
+suite: GitHub preset
+templates:
+  - templates/deployment.yaml
+  - templates/service.yaml
+  - templates/helm-test.yaml
+  - templates/secret.yaml
+  - templates/configmap.yaml
+  - templates/NOTES.txt
+release:
+  name: test-release
+  namespace: test-ns
+values:
+  - ../presets/github.yaml
+tests:
+  - it: should run the pinned image with the http subcommand
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/github/github-mcp-server:v2.4.2@sha256:ee8e77d5aef64020a222d95900fc91064259dfd683b71db315c79a618d8eec97
+      - notExists:
+          path: spec.template.spec.containers[0].command
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: [http, --port, "8082"]
+      - equal:
+          path: spec.template.spec.containers[0].ports
+          value:
+            - name: http
+              containerPort: 8082
+              protocol: TCP
+
+  - it: should probe the port only
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.tcpSocket.port
+          value: http
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.tcpSocket.port
+          value: http
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.tcpSocket.port
+          value: http
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe.httpGet
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+
+  - it: should carry no environment and keep the chart's hardening
+    template: templates/deployment.yaml
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].env
+      - notExists:
+          path: spec.template.spec.containers[0].envFrom
+      - equal:
+          path: spec.template.spec.securityContext.runAsUser
+          value: 10001
+      - equal:
+          path: spec.template.spec.securityContext.runAsNonRoot
+          value: true
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: true
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 128Mi
+
+  - it: should serve port 8082 from the Service
+    template: templates/service.yaml
+    asserts:
+      - equal:
+          path: spec.ports
+          value:
+            - port: 8082
+              targetPort: http
+              protocol: TCP
+              name: http
+
+  - it: should expect 401 from the helm test
+    template: templates/helm-test.yaml
+    asserts:
+      - equal:
+          path: spec.containers[0].env
+          value:
+            - name: MCP_URL
+              value: http://test-release-mcp-server:8082/
+            - name: MCP_EXPECT
+              value: unauthorized
+
+  - it: should name the root path on port 8082 in the notes
+    template: templates/NOTES.txt
+    asserts:
+      - matchRegexRaw:
+          pattern: "svc\\.cluster\\.local:8082/\\n"
+
+  - it: should create no Secret
+    template: templates/secret.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should create no ConfigMap
+    template: templates/configmap.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should run two replicas
+    template: templates/deployment.yaml
+    set:
+      replicaCount: 2
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 2
+
+  - it: should load the state key from the user's Secret
+    template: templates/deployment.yaml
+    set:
+      existingSecret: github-mcp
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value:
+            - secretRef:
+                name: github-mcp
+
+  - it: should let the user's layer replace the test expectation
+    template: templates/helm-test.yaml
+    set:
+      helmTest.expect: tools
+    asserts:
+      - equal:
+          path: spec.containers[0].env[1].value
+          value: tools
+
+  - it: should reject existingSecret together with secrets
+    template: templates/deployment.yaml
+    set:
+      existingSecret: github-mcp
+      secrets:
+        DUMMY_KEY: dummy
+    asserts:
+      - failedTemplate:
+          errorPattern: "set existingSecret or secrets, not both"
