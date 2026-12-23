@@ -1,0 +1,291 @@
+suite: pod disruption budget
+templates:
+  - pdb.yaml
+release:
+  name: test-release
+  namespace: test-ns
+set:
+  command: "uvx test-server"
+  podDisruptionBudget.enabled: true
+tests:
+  - it: should render nothing by default
+    set:
+      podDisruptionBudget.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  # `helm upgrade --reuse-values` from an older release renders without the key.
+  - it: should render nothing without the podDisruptionBudget values
+    set:
+      podDisruptionBudget: null
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should allow one unavailable pod by default, so one replica can still be drained
+    chart:
+      version: 0.0.0
+      appVersion: test
+    asserts:
+      - isKind:
+          of: PodDisruptionBudget
+      - isAPIVersion:
+          of: policy/v1
+      - equal:
+          path: metadata
+          value:
+            name: test-release-mcp-server
+            labels:
+              helm.sh/chart: mcp-server-0.0.0
+              app.kubernetes.io/name: mcp-server
+              app.kubernetes.io/instance: test-release
+              app.kubernetes.io/version: test
+              app.kubernetes.io/managed-by: Helm
+      - equal:
+          path: spec
+          value:
+            maxUnavailable: 1
+            selector:
+              matchLabels:
+                app.kubernetes.io/name: mcp-server
+                app.kubernetes.io/instance: test-release
+
+  - it: should render in native mode
+    set:
+      mode: native
+    asserts:
+      - equal:
+          path: spec.maxUnavailable
+          value: 1
+
+  - it: should render for a stateful server
+    set:
+      server.stateful: true
+    asserts:
+      - hasDocuments:
+          count: 1
+
+  - it: should set minAvailable alone
+    set:
+      replicaCount: 3
+      podDisruptionBudget.minAvailable: 2
+    asserts:
+      - equal:
+          path: spec.minAvailable
+          value: 2
+      - notExists:
+          path: spec.maxUnavailable
+
+  - it: should keep a minAvailable of 0, which is a set value
+    set:
+      podDisruptionBudget.minAvailable: 0
+    asserts:
+      - equal:
+          path: spec.minAvailable
+          value: 0
+      - notExists:
+          path: spec.maxUnavailable
+
+  - it: should keep a maxUnavailable of 0, which is the user's choice to block drains
+    set:
+      podDisruptionBudget.maxUnavailable: 0
+    asserts:
+      - equal:
+          path: spec.maxUnavailable
+          value: 0
+      - notExists:
+          path: spec.minAvailable
+
+  - it: should set an integer maxUnavailable
+    set:
+      podDisruptionBudget.maxUnavailable: 2
+    asserts:
+      - equal:
+          path: spec.maxUnavailable
+          value: 2
+
+  - it: should set a percentage minAvailable, 100% included
+    set:
+      podDisruptionBudget.minAvailable: "100%"
+    asserts:
+      - equal:
+          path: spec.minAvailable
+          value: "100%"
+      - notExists:
+          path: spec.maxUnavailable
+
+  - it: should set a percentage maxUnavailable
+    set:
+      podDisruptionBudget.maxUnavailable: "25%"
+    asserts:
+      - equal:
+          path: spec.maxUnavailable
+          value: "25%"
+      - notExists:
+          path: spec.minAvailable
+
+  - it: should treat empty strings as unset
+    set:
+      podDisruptionBudget.minAvailable: ""
+      podDisruptionBudget.maxUnavailable: ""
+    asserts:
+      - equal:
+          path: spec.maxUnavailable
+          value: 1
+      - notExists:
+          path: spec.minAvailable
+
+  - it: should leave the eviction policy out by default
+    asserts:
+      - notExists:
+          path: spec.unhealthyPodEvictionPolicy
+
+  - it: should set the IfHealthyBudget eviction policy
+    set:
+      podDisruptionBudget.unhealthyPodEvictionPolicy: IfHealthyBudget
+    asserts:
+      - equal:
+          path: spec.unhealthyPodEvictionPolicy
+          value: IfHealthyBudget
+
+  - it: should set the AlwaysAllow eviction policy
+    set:
+      podDisruptionBudget.unhealthyPodEvictionPolicy: AlwaysAllow
+    asserts:
+      - equal:
+          path: spec.unhealthyPodEvictionPolicy
+          value: AlwaysAllow
+
+  - it: should fail with both minAvailable and maxUnavailable
+    set:
+      replicaCount: 3
+      podDisruptionBudget.minAvailable: 1
+      podDisruptionBudget.maxUnavailable: 1
+    asserts:
+      - failedTemplate:
+          errorMessage: "podDisruptionBudget: set minAvailable or maxUnavailable, not both"
+
+  - it: should fail with both set to 0
+    set:
+      podDisruptionBudget.minAvailable: 0
+      podDisruptionBudget.maxUnavailable: 0
+    asserts:
+      - failedTemplate:
+          errorMessage: "podDisruptionBudget: set minAvailable or maxUnavailable, not both"
+
+  - it: should fail when minAvailable keeps the only replica
+    set:
+      podDisruptionBudget.minAvailable: 1
+    asserts:
+      - failedTemplate:
+          errorMessage: "podDisruptionBudget.minAvailable 1 leaves no pod to evict out of 1, so a node drain would never finish: lower it or use maxUnavailable"
+
+  - it: should fail when minAvailable is above replicaCount
+    set:
+      replicaCount: 2
+      podDisruptionBudget.minAvailable: 3
+    asserts:
+      - failedTemplate:
+          errorMessage: "podDisruptionBudget.minAvailable 3 leaves no pod to evict out of 2, so a node drain would never finish: lower it or use maxUnavailable"
+
+  - it: should accept minAvailable one below replicaCount
+    set:
+      replicaCount: 2
+      podDisruptionBudget.minAvailable: 1
+    asserts:
+      - equal:
+          path: spec.minAvailable
+          value: 1
+
+  - it: should compare minAvailable with minReplicas when autoscaling, not replicaCount
+    set:
+      replicaCount: 1
+      autoscaling.enabled: true
+      autoscaling.minReplicas: 3
+      autoscaling.maxReplicas: 5
+      podDisruptionBudget.minAvailable: 2
+    asserts:
+      - equal:
+          path: spec.minAvailable
+          value: 2
+
+  - it: should fail when minAvailable reaches minReplicas, whatever replicaCount says
+    set:
+      replicaCount: 5
+      autoscaling.enabled: true
+      autoscaling.minReplicas: 2
+      podDisruptionBudget.minAvailable: 2
+    asserts:
+      - failedTemplate:
+          errorMessage: "podDisruptionBudget.minAvailable 2 leaves no pod to evict out of 2, so a node drain would never finish: lower it or use maxUnavailable"
+
+  - it: should fail when a percentage rounds up to the only replica
+    set:
+      podDisruptionBudget.minAvailable: "50%"
+    asserts:
+      - failedTemplate:
+          errorMessage: >-
+            podDisruptionBudget.minAvailable 50% leaves no pod to evict out of 1,
+            so a node drain would never finish: lower it or use maxUnavailable
+
+  - it: should fail when a percentage rounds up to every replica
+    set:
+      replicaCount: 3
+      podDisruptionBudget.minAvailable: "67%"
+    asserts:
+      - failedTemplate:
+          errorMessage: >-
+            podDisruptionBudget.minAvailable 67% leaves no pod to evict out of 3,
+            so a node drain would never finish: lower it or use maxUnavailable
+
+  - it: should accept a percentage that rounds up to one below replicaCount
+    set:
+      replicaCount: 3
+      podDisruptionBudget.minAvailable: "66%"
+    asserts:
+      - equal:
+          path: spec.minAvailable
+          value: "66%"
+
+  - it: should round a percentage against minReplicas when autoscaling
+    set:
+      replicaCount: 5
+      autoscaling.enabled: true
+      autoscaling.minReplicas: 2
+      podDisruptionBudget.minAvailable: "51%"
+    asserts:
+      - failedTemplate:
+          errorMessage: >-
+            podDisruptionBudget.minAvailable 51% leaves no pod to evict out of 2,
+            so a node drain would never finish: lower it or use maxUnavailable
+
+  - it: should not count replicas for a budget at 0 replicas
+    set:
+      replicaCount: 0
+      podDisruptionBudget.minAvailable: 1
+    asserts:
+      - equal:
+          path: spec.minAvailable
+          value: 1
+
+  - it: should not count replicas for a percentage at 0 replicas
+    set:
+      replicaCount: 0
+      podDisruptionBudget.minAvailable: "50%"
+    asserts:
+      - equal:
+          path: spec.minAvailable
+          value: "50%"
+
+  - it: should still count minReplicas when autoscaling with replicaCount 0
+    set:
+      replicaCount: 0
+      autoscaling.enabled: true
+      autoscaling.minReplicas: 1
+      podDisruptionBudget.minAvailable: 1
+    asserts:
+      - failedTemplate:
+          errorMessage: >-
+            podDisruptionBudget.minAvailable 1 leaves no pod to evict out of 1,
+            so a node drain would never finish: lower it or use maxUnavailable
