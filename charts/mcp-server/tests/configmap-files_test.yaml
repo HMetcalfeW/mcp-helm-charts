@@ -64,7 +64,8 @@ tests:
       config.files:
         newline.yaml: "a:\n  b: 1\n"
         no-newline.yaml: "a:\n  b: 1"
-        blank-lines: "\n\nindented\n\n\n"
+        # Not at the start: helm-unittest 0.7.2 drops a leading line break from `set`.
+        blank-lines: "one\n\n\ntwo\n\n\n"
         leading-space: "  two\nnone  "
         tabs.tsv: "\ta\tb\t"
         crlf.txt: "one\r\ntwo\r\n"
@@ -87,7 +88,7 @@ tests:
           value:
             newline.yaml: "a:\n  b: 1\n"
             no-newline.yaml: "a:\n  b: 1"
-            blank-lines: "\n\nindented\n\n\n"
+            blank-lines: "one\n\n\ntwo\n\n\n"
             leading-space: "  two\nnone  "
             tabs.tsv: "\ta\tb\t"
             crlf.txt: "one\r\ntwo\r\n"
