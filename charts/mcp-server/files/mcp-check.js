@@ -1,9 +1,10 @@
 // helm test for an MCP endpoint over Streamable HTTP.
 // MCP_URL is the endpoint. MCP_EXPECT is "tools" (tools/list must return at least
 // one tool) or "unauthorized" (a request without a token must be answered 401).
-// initialize goes first, then tools/list. A server that answers initialize
-// without a result passes only if server/discover says it speaks MCP 2026-07-28,
-// which has no initialize. Exits 0 on the expected answer and 1 on anything else.
+// initialize goes first, then tools/list. A server that refuses initialize, with
+// a 4xx or a JSON-RPC error, passes only if server/discover says it speaks MCP
+// 2026-07-28, which has no initialize. A 401, 429, 5xx or -32603 is no refusal.
+// Exits 0 on the expected answer and 1 on anything else.
 // A session the server opened is closed before it exits.
 const url = process.env.MCP_URL;
 const expect = process.env.MCP_EXPECT;
@@ -169,7 +170,14 @@ async function main() {
     fail('initialize: HTTP 401: the server wants a token; if that is intended, set helmTest.expect to unauthorized');
   }
   const hello = await answer(init, 1);
-  if (!init.ok || !hello.result) return withoutInitialize(describe('initialize', init, hello));
+  if (!init.ok || !hello.result) {
+    const refusal = describe('initialize', init, hello);
+    const { status } = init;
+    // A broken initialize, unlike a refused one, fails every older client.
+    const broken = status === 429 || status >= 500 || hello.error?.code === -32603;
+    if (broken || (status < 400 && !hello.error)) fail(refusal);
+    return withoutInitialize(refusal);
+  }
   version = hello.result.protocolVersion;
 
   const ready = await post({ jsonrpc: '2.0', method: 'notifications/initialized' });
