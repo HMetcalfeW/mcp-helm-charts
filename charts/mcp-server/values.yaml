@@ -54,7 +54,7 @@ service:
   type: ClusterIP
   port: 8000
   annotations: {}
-  # appProtocol of the http port, such as agentgateway.dev/mcp.
+  # appProtocol of the http port. agentgateway: agentgateway.dev/mcp (streamable HTTP) or agentgateway.dev/mcp-sse (SSE).
   appProtocol: ""
   # Needs type LoadBalancer.
   loadBalancerSourceRanges: []

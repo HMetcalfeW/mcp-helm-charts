@@ -80,7 +80,7 @@ Alternatively, `secrets` makes the chart create the Secret. Keep those values in
 
 With `networkPolicy.enabled: true`, only the `allowFrom` peers reach the server, on `server.port` and the `extraPorts` container ports, and the `helm test` pod on `server.port`. The default peer admits the release's namespace; add a `namespaceSelector` peer for a gateway elsewhere. `allowFrom: []` admits the test pod alone.
 
-Egress stays open until you set `egress`. A stdio server run with `uvx` or `npx` needs its package registry at start. This allows DNS and HTTPS, but not 169.254.169.254:
+Egress stays open until you set `egress`. A stdio server run with `uvx` or `npx` needs its package registry at start. This allows DNS to any destination, and HTTPS to any IPv4 address except 169.254.169.254, private ones included:
 
 ```yaml
 networkPolicy:
@@ -178,7 +178,7 @@ An unknown value, such as `comand` or `server.statefull`, fails the install or u
 | `service.type` | `ClusterIP`, `NodePort` or `LoadBalancer` | `ClusterIP` |
 | `service.port` | Service port; forwards to `server.port` | `8000` |
 | `service.annotations` | Annotations on the Service | `{}` |
-| `service.appProtocol` | `appProtocol` of the `http` port, such as `agentgateway.dev/mcp` | `""` |
+| `service.appProtocol` | `appProtocol` of the `http` port; for agentgateway, `agentgateway.dev/mcp` (streamable HTTP) or `agentgateway.dev/mcp-sse` (SSE) | `""` |
 | `service.loadBalancerSourceRanges` | CIDRs allowed to reach a `LoadBalancer`, if the provider enforces it; fails with another type | `[]` |
 | `extraPorts` | Extra ports: `name` (unique, not `http`), `containerPort`, `servicePort` (default `containerPort`) | `[]` |
 | `networkPolicy.enabled` | Create the [NetworkPolicy](#networkpolicy) | `false` |
@@ -201,9 +201,11 @@ An unknown value, such as `comand` or `server.statefull`, fails the install or u
 | `topologySpreadConstraints` | An entry without a `labelSelector` gets the chart's selector labels | `[]` |
 | `priorityClassName` | PriorityClass of the server pod | `""` |
 
-## Upgrading from 0.3.x
+## Upgrading
 
-Upgrade with your values file, or with `--reset-then-reuse-values` (Helm 3.14 or newer). Do not use `--reuse-values`: it keeps the old defaults, including the 3.4.1 image, which never stops its `streamableHttp` server processes.
+Pass your values file or use `--reset-then-reuse-values` (Helm 3.14 or newer). Do not use `--reuse-values`: it keeps the old release's values and does not pick up new defaults (from 0.3.x, that keeps the 3.4.1 image, which never stops its `streamableHttp` server processes). With `env`, or with `secrets` and no `existingSecret`, the pod restarts when the chart version changes. Changing `nameOverride` changes the Deployment's immutable selector: the upgrade fails, or resources are replaced under new names.
+
+### From 0.3.x
 
 - With `sse`, each connection now gets its own server process and sees only its own replies; 3.4.1 shared one process and sent every reply to every connected client. State in the server's memory no longer survives a reconnect. A server that exits no longer restarts the pod.
 - Unknown values now fail. Fix or remove each key named, including your own top-level keys such as YAML anchors; `--reset-then-reuse-values` carries them over, so use a corrected values file.
@@ -223,5 +225,3 @@ Upgrade with your values file, or with `--reset-then-reuse-values` (Helm 3.14 or
 - A server that calls the Kubernetes API needs `serviceAccount.automount: true`; one that reads `*_SERVICE_HOST` variables needs `enableServiceLinks: true`.
 - `replicaCount` above 1 with `sse` or sessions now fails to render.
 - The `app.kubernetes.io/version` label changes from `latest` to `4.5.0`. It is not in the selector.
-
-On any upgrade, with `env`, or with `secrets` and no `existingSecret`, the pod restarts when the chart version changes. Changing `nameOverride` changes the Deployment's immutable selector: the upgrade fails, or resources are replaced under new names.
