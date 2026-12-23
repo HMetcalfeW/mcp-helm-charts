@@ -56,7 +56,6 @@ The server must listen on `0.0.0.0` and on `server.port` (default `8000`).
 ## Links
 
 - [Chart README](charts/mcp-server/README.md): configuration, parameters and upgrading
-- [Presets](charts/mcp-server/README.md#presets)
 - [Roadmap](ROADMAP.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security policy](SECURITY.md)

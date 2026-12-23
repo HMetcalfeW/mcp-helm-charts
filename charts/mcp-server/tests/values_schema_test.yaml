@@ -662,6 +662,16 @@ tests:
       - isKind:
           of: Deployment
 
+  - it: should accept 100% and a count above 100 in the disruption budget
+    template: deployment.yaml
+    set:
+      podDisruptionBudget:
+        minAvailable: 100%
+        maxUnavailable: 150
+    asserts:
+      - isKind:
+          of: Deployment
+
   - it: should accept the other value of each enum
     template: deployment.yaml
     set:
@@ -1521,3 +1531,31 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "(- config\\.files: Additional property \\.\\.data is not allowed|at '/config/files': additional properties '\\.\\.data' not allowed)"
+
+  - it: should reject a podDisruptionBudget.minAvailable of 101%
+    set:
+      podDisruptionBudget.minAvailable: "101%"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)podDisruptionBudget[./]minAvailable\\b"
+
+  - it: should reject a podDisruptionBudget.minAvailable of 1000%
+    set:
+      podDisruptionBudget.minAvailable: "1000%"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)podDisruptionBudget[./]minAvailable\\b"
+
+  - it: should reject a podDisruptionBudget.maxUnavailable of 101%
+    set:
+      podDisruptionBudget.maxUnavailable: "101%"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)podDisruptionBudget[./]maxUnavailable\\b"
+
+  - it: should reject a podDisruptionBudget.maxUnavailable of 1000%
+    set:
+      podDisruptionBudget.maxUnavailable: "1000%"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)podDisruptionBudget[./]maxUnavailable\\b"

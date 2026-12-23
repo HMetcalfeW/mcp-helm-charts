@@ -62,7 +62,14 @@
 {{- $strategy = $strategy | default (dict "type" "Recreate") }}
 {{- end }}
 {{- $podSecurity = deepCopy ($podSecurity | default dict) }}
-{{- if kindIs "invalid" $podSecurity.fsGroup }}
+{{- /* With no ID in the values the platform assigns them (OpenShift), and would refuse a group of ours. */}}
+{{- $hasID := false }}
+{{- range list $podSecurity (.Values.securityContext | default dict) }}
+{{- if not (and (kindIs "invalid" .runAsUser) (kindIs "invalid" .runAsGroup)) }}
+{{- $hasID = true }}
+{{- end }}
+{{- end }}
+{{- if and $hasID (kindIs "invalid" $podSecurity.fsGroup) }}
 {{- /* Not "default": group 0 is a set value. */}}
 {{- $group := $podSecurity.runAsGroup }}
 {{- if kindIs "invalid" $group }}

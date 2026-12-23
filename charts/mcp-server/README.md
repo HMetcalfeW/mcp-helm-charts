@@ -104,7 +104,7 @@ env:
 
 - `config.files` go into a ConfigMap, so no credentials. A change to a file rolls the pod.
 - They mount as a read-only folder that hides what the image has at `config.mountPath`. For one file beside the image's own, use `extraVolumes` with a `subPath` mount.
-- `persistence` needs no other setting: the chart creates the claim `<fullname>-data` and, if you set no `fsGroup`, adds one so UID 10001 can write.
+- `persistence` needs no other setting: the chart creates the claim `<fullname>-data` and adds an `fsGroup` so UID 10001 can write, unless you set one or clear the user and group IDs.
 - Without `ReadWriteMany`, the chart uses `strategy.type: Recreate`, so an upgrade stops the old pod first, and more than one replica, autoscaling or another strategy fails. To turn persistence on for a release installed with Helm 4, [patch the strategy](#sessions-replicas-and-rollout) first.
 - The claim stays after `helm uninstall`. A new install with the same release name and namespace adopts it; any other needs `persistence.existingClaim`.
 - `kubectl delete pvc fetch-mcp-server-data` removes it. To let Helm delete it instead, set the annotation `helm.sh/resource-policy: ""` under `persistence.annotations`; any other value still keeps it.
@@ -236,6 +236,7 @@ podDisruptionBudget: {enabled: true} # maxUnavailable: 1
 ```
 
 - Autoscaling needs metrics-server, and replaces `replicaCount`.
+- Enabling it on a running release drops the Deployment to one pod until the autoscaler restores `minReplicas`.
 - Each target needs a request or a limit for that resource on the server, every extra container and every native sidecar.
 - It fails to render with `sse` or sessions. A stateful native server is not detected: do not autoscale one.
 - A `podDisruptionBudget.minAvailable` that leaves no pod to evict fails, with a percentage rounded up. `100%` and `maxUnavailable: 0` are allowed and mean no evictions.
@@ -339,7 +340,7 @@ An unknown value, such as `comand` or `server.statefull`, fails the install or u
 | `serviceAccount.create`, `.name`, `.annotations`, `.automount` | The pod's ServiceAccount; `automount` mounts its API token | `true`, `""`, `{}`, `false` |
 | `nameOverride`, `fullnameOverride` | Replace the chart name, or the whole resource name | `""` |
 | `podAnnotations`, `podLabels` | Extra pod annotations and labels | `{}` |
-| `commonLabels` | Labels on every object and pod, never in a selector; a key the chart sets fails, and `service.labels`, `httpRoute.labels` and `podLabels` win over it | `{}` |
+| `commonLabels` | Labels on every object and pod, never in a selector; a key the chart sets fails, as it does in `service.labels` and `httpRoute.labels`; those two and `podLabels` win over it | `{}` |
 | `enableServiceLinks` | Add variables for other Services to the pod | `false` |
 | `podSecurityContext`, `securityContext` | See [Security notes](#security-notes) | |
 | `terminationGracePeriodSeconds` | Seconds the pod has to stop | `15` |
@@ -352,7 +353,7 @@ An unknown value, such as `comand` or `server.statefull`, fails the install or u
 
 From 0.5.x or 0.6.0 there is nothing to change, unless a parent chart sets `global.imageRegistry` or `global.imagePullSecrets`: ignored until now, they apply to the server and test images.
 
-Pass your values file or use `--reset-then-reuse-values` (Helm 3.14 or newer). Do not use `--reuse-values`: it keeps the old release's values and does not pick up new defaults (from 0.3.x, that keeps the 3.4.1 image, which never stops its `streamableHttp` server processes). With `env`, or with `secrets` and no `existingSecret`, the pod restarts when the chart version changes. Changing `nameOverride` changes the Deployment's immutable selector: the upgrade fails, or resources are replaced under new names.
+Pass your values file or use `--reset-then-reuse-values` (Helm 3.14 or newer). Do not use `--reuse-values`: it keeps the old release's values and does not pick up new defaults (from 0.3.x, that keeps the 3.4.1 image, which never stops its `streamableHttp` server processes). With `env` or `config.files`, or with `secrets` and no `existingSecret`, the pod restarts when the chart version changes. Changing `nameOverride` changes the Deployment's immutable selector: the upgrade fails, or resources are replaced under new names.
 
 ### From 0.3.x
 

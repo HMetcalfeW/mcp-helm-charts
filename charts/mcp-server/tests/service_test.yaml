@@ -738,17 +738,12 @@ tests:
 
   # ── Service labels ──────────────────────────────────────────────────────────
 
-  - it: should keep the chart's value for a label the chart sets, written once
+  - it: should add service.labels beside the chart's own
     chart:
       version: 0.0.0
       appVersion: test
     set:
       service.labels:
-        helm.sh/chart: mine
-        app.kubernetes.io/name: mine
-        app.kubernetes.io/instance: mine
-        app.kubernetes.io/version: mine
-        app.kubernetes.io/managed-by: mine
         team: "true"
     asserts:
       - equal:
@@ -765,6 +760,46 @@ tests:
           value:
             app.kubernetes.io/name: mcp-server
             app.kubernetes.io/instance: test-release
+
+  - it: should fail on helm.sh/chart in service.labels
+    set:
+      service.labels:
+        helm.sh/chart: mine
+    asserts:
+      - failedTemplate:
+          errorMessage: 'service.labels: "helm.sh/chart" is set by the chart'
+
+  - it: should fail on app.kubernetes.io/name in service.labels
+    set:
+      service.labels:
+        app.kubernetes.io/name: mine
+    asserts:
+      - failedTemplate:
+          errorMessage: 'service.labels: "app.kubernetes.io/name" is set by the chart'
+
+  - it: should fail on app.kubernetes.io/instance in service.labels
+    set:
+      service.labels:
+        app.kubernetes.io/instance: mine
+    asserts:
+      - failedTemplate:
+          errorMessage: 'service.labels: "app.kubernetes.io/instance" is set by the chart'
+
+  - it: should fail on app.kubernetes.io/version in service.labels
+    set:
+      service.labels:
+        app.kubernetes.io/version: mine
+    asserts:
+      - failedTemplate:
+          errorMessage: 'service.labels: "app.kubernetes.io/version" is set by the chart'
+
+  - it: should fail on app.kubernetes.io/managed-by in service.labels
+    set:
+      service.labels:
+        app.kubernetes.io/managed-by: mine
+    asserts:
+      - failedTemplate:
+          errorMessage: 'service.labels: "app.kubernetes.io/managed-by" is set by the chart'
 
   - it: should put service.labels before commonLabels, writing a shared key once
     chart:
@@ -794,26 +829,15 @@ tests:
       - notExists:
           path: spec.selector.team
 
-  - it: should keep the chart's labels with commonLabels and service.labels set
-    chart:
-      version: 0.0.0
-      appVersion: test
+  - it: should fail on a chart key in service.labels with commonLabels set
     set:
       commonLabels:
         team: common
       service.labels:
         app.kubernetes.io/name: mine
-        app.kubernetes.io/managed-by: mine
     asserts:
-      - equal:
-          path: metadata.labels
-          value:
-            helm.sh/chart: mcp-server-0.0.0
-            app.kubernetes.io/name: mcp-server
-            app.kubernetes.io/instance: test-release
-            app.kubernetes.io/version: test
-            app.kubernetes.io/managed-by: Helm
-            team: common
+      - failedTemplate:
+          errorMessage: 'service.labels: "app.kubernetes.io/name" is set by the chart'
 
   - it: should fail on a chart key in commonLabels, even when service.labels names it too
     set:

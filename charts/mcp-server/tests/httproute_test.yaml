@@ -153,7 +153,7 @@ tests:
             - name: "1234"
               port: 80
 
-  - it: should add annotations and labels, keeping the chart's label values
+  - it: should add annotations and labels beside the chart's own
     set:
       httpRoute.enabled: true
       httpRoute.parentRefs:
@@ -161,11 +161,6 @@ tests:
       httpRoute.annotations:
         example.com/owner: platform
       httpRoute.labels:
-        helm.sh/chart: mine
-        app.kubernetes.io/name: mine
-        app.kubernetes.io/instance: mine
-        app.kubernetes.io/version: mine
-        app.kubernetes.io/managed-by: mine
         team: "true"
     asserts:
       - equal:
@@ -181,6 +176,61 @@ tests:
             app.kubernetes.io/version: test
             app.kubernetes.io/managed-by: Helm
             team: "true"
+
+  - it: should fail on helm.sh/chart in httpRoute.labels
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: my-gateway
+      httpRoute.labels:
+        helm.sh/chart: mine
+    asserts:
+      - failedTemplate:
+          errorMessage: 'httpRoute.labels: "helm.sh/chart" is set by the chart'
+
+  - it: should fail on app.kubernetes.io/name in httpRoute.labels
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: my-gateway
+      httpRoute.labels:
+        app.kubernetes.io/name: mine
+    asserts:
+      - failedTemplate:
+          errorMessage: 'httpRoute.labels: "app.kubernetes.io/name" is set by the chart'
+
+  - it: should fail on app.kubernetes.io/instance in httpRoute.labels
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: my-gateway
+      httpRoute.labels:
+        app.kubernetes.io/instance: mine
+    asserts:
+      - failedTemplate:
+          errorMessage: 'httpRoute.labels: "app.kubernetes.io/instance" is set by the chart'
+
+  - it: should fail on app.kubernetes.io/version in httpRoute.labels
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: my-gateway
+      httpRoute.labels:
+        app.kubernetes.io/version: mine
+    asserts:
+      - failedTemplate:
+          errorMessage: 'httpRoute.labels: "app.kubernetes.io/version" is set by the chart'
+
+  - it: should fail on app.kubernetes.io/managed-by in httpRoute.labels
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: my-gateway
+      httpRoute.labels:
+        app.kubernetes.io/managed-by: mine
+    asserts:
+      - failedTemplate:
+          errorMessage: 'httpRoute.labels: "app.kubernetes.io/managed-by" is set by the chart'
 
   - it: should put httpRoute.labels before commonLabels, writing a shared key once
     set:
@@ -206,7 +256,7 @@ tests:
             team: route
             example.com/owner: platform
 
-  - it: should keep the chart's labels with commonLabels and httpRoute.labels set
+  - it: should fail on a chart key in httpRoute.labels with commonLabels set
     set:
       httpRoute.enabled: true
       httpRoute.parentRefs:
@@ -215,17 +265,9 @@ tests:
         team: common
       httpRoute.labels:
         app.kubernetes.io/name: mine
-        app.kubernetes.io/managed-by: mine
     asserts:
-      - equal:
-          path: metadata.labels
-          value:
-            helm.sh/chart: mcp-server-0.0.0
-            app.kubernetes.io/name: mcp-server
-            app.kubernetes.io/instance: test-release
-            app.kubernetes.io/version: test
-            app.kubernetes.io/managed-by: Helm
-            team: common
+      - failedTemplate:
+          errorMessage: 'httpRoute.labels: "app.kubernetes.io/name" is set by the chart'
 
   - it: should fail on a chart key in commonLabels, even when httpRoute.labels names it too
     set:

@@ -67,6 +67,11 @@ check-presets: ## Test the preset checker, then lint, render and check every cha
 test-mcp-check: ## Test the mcp-server helm test script against a mock server (needs node)
 	bash scripts/tests/test-mcp-server-helm-test.sh
 
+# ── Dependency Alias ─────────────────────────────────────────────────────────
+.PHONY: test-alias
+test-alias: ## Test mcp-server as an aliased dependency
+	bash scripts/tests/test-mcp-server-alias.sh
+
 # ── Kind Install Script ──────────────────────────────────────────────────────
 .PHONY: test-install-charts
 test-install-charts: ## Test the kind install and upgrade script against stubs (needs jq)
@@ -95,7 +100,7 @@ kind-teardown: ## Delete kind test cluster
 
 # ── CI ───────────────────────────────────────────────────────────────────────
 .PHONY: ci
-ci: lint test test-mcp-check check-skills check-presets test-install-charts ## Run lint + unit + script + skill + preset checks (CI shortcut)
+ci: lint test test-mcp-check test-alias check-skills check-presets test-install-charts ## Run lint + unit + script + skill + preset checks (CI shortcut)
 
 # ── Help ─────────────────────────────────────────────────────────────────────
 .PHONY: help

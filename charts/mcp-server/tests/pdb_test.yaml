@@ -289,3 +289,25 @@ tests:
           errorMessage: >-
             podDisruptionBudget.minAvailable 1 leaves no pod to evict out of 1,
             so a node drain would never finish: lower it or use maxUnavailable
+
+  - it: should count a null minReplicas as 1 and refuse to keep that pod
+    set:
+      podDisruptionBudget.enabled: true
+      podDisruptionBudget.minAvailable: 1
+      autoscaling.enabled: true
+      autoscaling.minReplicas: null
+      replicaCount: 5
+    asserts:
+      - failedTemplate:
+          errorPattern: "podDisruptionBudget.minAvailable 1 leaves no pod to evict out of 1"
+
+  - it: should accept minAvailable 0 with a null minReplicas
+    set:
+      podDisruptionBudget.enabled: true
+      podDisruptionBudget.minAvailable: 0
+      autoscaling.enabled: true
+      autoscaling.minReplicas: null
+    asserts:
+      - equal:
+          path: spec.minAvailable
+          value: 0

@@ -3,7 +3,10 @@
 {{- if include "mcp-server.sticky" . }}
 {{- fail "autoscaling needs a stateless server: with server.transport sse or server.stateful true, scaling in ends every session in the removed pod" }}
 {{- end }}
-{{- if lt (int $hpa.maxReplicas) (int $hpa.minReplicas) }}
+{{- /* A null bound takes the default of values.yaml; pdb.yaml counts the same minimum. */}}
+{{- $min := int ($hpa.minReplicas | default 1) }}
+{{- $max := int ($hpa.maxReplicas | default 3) }}
+{{- if lt $max $min }}
 {{- fail "autoscaling.maxReplicas must not be below autoscaling.minReplicas" }}
 {{- end }}
 {{- $targets := list
@@ -49,8 +52,8 @@ spec:
     apiVersion: apps/v1
     kind: Deployment
     name: {{ include "mcp-server.fullname" . | quote }}
-  minReplicas: {{ int $hpa.minReplicas }}
-  maxReplicas: {{ int $hpa.maxReplicas }}
+  minReplicas: {{ $min }}
+  maxReplicas: {{ $max }}
   metrics:
     {{- toYaml $metrics | nindent 4 }}
   {{- with $hpa.behavior }}

@@ -19,6 +19,7 @@ make ci                              # local gate: lint + helm-unittest + script
 make lint                            # helm lint + shellcheck
 make test CHART=<chart>              # helm-unittest for one chart (omit CHART for all)
 make test-mcp-check                  # run the mcp-server helm test script against a mock server (needs node)
+make test-alias                      # test mcp-server as an aliased dependency
 make test-install-charts             # test the kind install and upgrade script against stubs (needs jq)
 make check-skills                    # test the skill checker, then check the skills and agent instructions (needs ruby)
 make check-presets                   # test the preset checker, then lint, render and check every chart preset (needs ruby)
@@ -64,7 +65,7 @@ charts/<chart>/
   ci/           *-values.yaml files that CI installs; install-values.yaml is the basic one
   presets/      optional values files, one per named server
 scripts/        repository check scripts
-scripts/tests/  regression tests for the scripts
+scripts/tests/  regression tests for the scripts, and chart tests that helm-unittest cannot express
 .github/        workflows, PR template, CODEOWNERS
 ```
 

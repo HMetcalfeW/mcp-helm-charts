@@ -175,7 +175,7 @@ config:
 
 # A PersistentVolumeClaim, kept on uninstall, mounted as volume data.
 persistence:
-  # Adds podSecurityContext.fsGroup when that is unset.
+  # Adds podSecurityContext.fsGroup when that is unset and a user or group ID is set.
   enabled: false
   # Use this claim; none is created.
   existingClaim: ""

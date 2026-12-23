@@ -139,6 +139,35 @@ tests:
       - hasDocuments:
           count: 1
 
+  - it: should fall back to 1 and 3 replicas for null bounds
+    set:
+      autoscaling.minReplicas: null
+      autoscaling.maxReplicas: null
+    asserts:
+      - equal:
+          path: spec.minReplicas
+          value: 1
+      - equal:
+          path: spec.maxReplicas
+          value: 3
+
+  - it: should accept minReplicas 3 with a null maxReplicas
+    set:
+      autoscaling.minReplicas: 3
+      autoscaling.maxReplicas: null
+    asserts:
+      - equal:
+          path: spec.maxReplicas
+          value: 3
+
+  - it: should fail when minReplicas is above the fallback for a null maxReplicas
+    set:
+      autoscaling.minReplicas: 4
+      autoscaling.maxReplicas: null
+    asserts:
+      - failedTemplate:
+          errorMessage: autoscaling.maxReplicas must not be below autoscaling.minReplicas
+
   - it: should fail for the sse transport
     set:
       server.transport: sse

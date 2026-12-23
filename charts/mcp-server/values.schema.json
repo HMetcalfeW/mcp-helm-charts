@@ -25,7 +25,7 @@
         }
       }
     },
-    "intOrPercent": { "type": ["integer", "string"], "minimum": 0, "pattern": "^([0-9]+%)?$" }
+    "intOrPercent": { "type": ["integer", "string"], "minimum": 0, "pattern": "^(0*(100|[1-9]?[0-9])%)?$" }
   },
   "properties": {
     "global": {

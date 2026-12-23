@@ -15,7 +15,7 @@ kind: Service
 metadata:
   name: {{ include "mcp-server.fullname" . | quote }}
   labels:
-    {{- /* The chart's keys win, then service.labels, then commonLabels; none is written twice. */}}
+    {{- /* service.labels wins over commonLabels; a key the chart sets fails in either. */}}
     {{- $own := include "mcp-server.labels" (dict "Chart" .Chart "Release" .Release "Values" (omit .Values "commonLabels")) }}
     {{- $own | nindent 4 }}
     {{- with include "mcp-server.commonLabels" (dict "labels" .Values.commonLabels "except" .Values.service.labels) | trim }}
@@ -23,9 +23,10 @@ metadata:
     {{- end }}
     {{- $chartLabels := fromYaml $own }}
     {{- range $key, $value := .Values.service.labels }}
-    {{- if not (hasKey $chartLabels $key) }}
-    {{- dict $key $value | toYaml | nindent 4 }}
+    {{- if hasKey $chartLabels $key }}
+    {{- fail (printf "service.labels: %q is set by the chart" $key) }}
     {{- end }}
+    {{- dict $key $value | toYaml | nindent 4 }}
     {{- end }}
   {{- with .Values.service.annotations }}
   annotations:

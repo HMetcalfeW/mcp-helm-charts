@@ -4590,7 +4590,7 @@ tests:
             seccompProfile:
               type: RuntimeDefault
 
-  - it: should add the group to a null podSecurityContext
+  - it: should add no group to a null podSecurityContext, which has no ID
     template: deployment.yaml
     set:
       persistence.enabled: true
@@ -4598,9 +4598,103 @@ tests:
     asserts:
       - equal:
           path: spec.template.spec.securityContext
+          value: {}
+
+  - it: should add no group or policy once every ID is cleared
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      podSecurityContext.runAsUser: null
+      podSecurityContext.runAsGroup: null
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
           value:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+
+  - it: should keep a user's fsGroup with every ID cleared
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      podSecurityContext.runAsUser: null
+      podSecurityContext.runAsGroup: null
+      podSecurityContext.fsGroup: 3000
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            fsGroup: 3000
+            seccompProfile:
+              type: RuntimeDefault
+
+  - it: should keep a user's fsGroupChangePolicy alone with every ID cleared
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      podSecurityContext.runAsUser: null
+      podSecurityContext.runAsGroup: null
+      podSecurityContext.fsGroupChangePolicy: Always
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            fsGroupChangePolicy: Always
+            seccompProfile:
+              type: RuntimeDefault
+
+  - it: should add the group for a runAsGroup without a runAsUser
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      podSecurityContext.runAsUser: null
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            runAsGroup: 10001
             fsGroup: 10001
             fsGroupChangePolicy: OnRootMismatch
+            seccompProfile:
+              type: RuntimeDefault
+
+  - it: should add the group for the container's runAsUser, 0 included
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      podSecurityContext.runAsUser: null
+      podSecurityContext.runAsGroup: null
+      securityContext.runAsUser: 0
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            fsGroup: 10001
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile:
+              type: RuntimeDefault
+
+  - it: should add the group for the container's runAsGroup
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      podSecurityContext.runAsUser: null
+      podSecurityContext.runAsGroup: null
+      securityContext.runAsGroup: 2000
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            fsGroup: 10001
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile:
+              type: RuntimeDefault
 
   - it: should keep a user's fsGroupChangePolicy when it adds fsGroup
     template: deployment.yaml
