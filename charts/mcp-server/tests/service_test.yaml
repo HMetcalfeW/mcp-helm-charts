@@ -766,6 +766,65 @@ tests:
             app.kubernetes.io/name: mcp-server
             app.kubernetes.io/instance: test-release
 
+  - it: should put service.labels before commonLabels, writing a shared key once
+    chart:
+      version: 0.0.0
+      appVersion: test
+    set:
+      commonLabels:
+        team: common
+        example.com/tier: backend
+      service.labels:
+        team: service
+        example.com/owner: platform
+    asserts:
+      - equal:
+          path: metadata.labels
+          value:
+            helm.sh/chart: mcp-server-0.0.0
+            app.kubernetes.io/name: mcp-server
+            app.kubernetes.io/instance: test-release
+            app.kubernetes.io/version: test
+            app.kubernetes.io/managed-by: Helm
+            example.com/tier: backend
+            team: service
+            example.com/owner: platform
+      - notExists:
+          path: spec.selector["example.com/tier"]
+      - notExists:
+          path: spec.selector.team
+
+  - it: should keep the chart's labels with commonLabels and service.labels set
+    chart:
+      version: 0.0.0
+      appVersion: test
+    set:
+      commonLabels:
+        team: common
+      service.labels:
+        app.kubernetes.io/name: mine
+        app.kubernetes.io/managed-by: mine
+    asserts:
+      - equal:
+          path: metadata.labels
+          value:
+            helm.sh/chart: mcp-server-0.0.0
+            app.kubernetes.io/name: mcp-server
+            app.kubernetes.io/instance: test-release
+            app.kubernetes.io/version: test
+            app.kubernetes.io/managed-by: Helm
+            team: common
+
+  - it: should fail on a chart key in commonLabels, even when service.labels names it too
+    set:
+      commonLabels:
+        app.kubernetes.io/name: mine
+      service.labels:
+        app.kubernetes.io/name: mine
+    asserts:
+      - failedTemplate:
+          errorPattern: "commonLabels: \"app.kubernetes.io/name\" is set by the chart"
+
   # ── Session affinity timeout ────────────────────────────────────────────────
 
   - it: should keep the default affinity timeout for the default session timeout
