@@ -2,47 +2,24 @@
 
 [![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/mcp-helm-charts)](https://artifacthub.io/packages/search?repo=mcp-helm-charts)
 
-Helm charts for deploying [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) servers on Kubernetes.
+One Helm chart, `mcp-server`, that runs a stdio or HTTP [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) server on Kubernetes.
 
-The chart adds no login of its own, so anything that can reach the Service can use the tools, unless a native server does its own authentication or you give supergateway an API key. See [No authentication](charts/mcp-server/README.md#no-authentication).
-
-## Available Charts
-
-| Chart | Description | Mode |
-|-------|-------------|------|
-| [mcp-server](charts/mcp-server/) | Generic chart for any MCP server | Supergateway (stdio) or Native (HTTP) |
-
-See [ROADMAP.md](ROADMAP.md) for upcoming charts.
-
-## The `atlassian` chart was removed
-
-Do not use its versions 0.1.0 to 0.1.2. Their `mcp/atlassian:latest` image lacks the v0.22.0 fixes, so anyone reaching the server can use your account with no login ([GHSA-vc8m-84rp-53hx](https://github.com/sooperset/mcp-atlassian/security/advisories/GHSA-vc8m-84rp-53hx)) or a made-up token ([GHSA-wrhw-j3f9-8vc6](https://github.com/sooperset/mcp-atlassian/security/advisories/GHSA-wrhw-j3f9-8vc6)).
-
-If you installed it, uninstall it with `helm uninstall <release> -n <namespace>`. A Secret you created yourself (`existingSecret`) stays after the uninstall, so delete it too. Rotate the API token if untrusted workloads could reach the Service.
-
-The generic `mcp-server` chart replaces per-server charts; see its [README](charts/mcp-server/README.md).
-
-## Quick Start
+## Quick start
 
 ```bash
 helm repo add mcp-helm-charts https://hmetcalfew.github.io/mcp-helm-charts
-helm repo update
+helm install fetch mcp-helm-charts/mcp-server --set command="uvx mcp-server-fetch" --wait
+helm test fetch
+kubectl port-forward svc/fetch-mcp-server 8000:8000
 ```
 
-The charts are also listed on [Artifact Hub](https://artifacthub.io/packages/search?repo=mcp-helm-charts).
-
-### Deploy a stdio MCP server (supergateway mode)
-
-Wraps any stdio-based MCP server and exposes it over Streamable HTTP. From chart 0.4.0, setting `command` is enough; see the [chart README](charts/mcp-server/README.md#install).
+Point your MCP client at `http://localhost:8000/mcp`. For Claude Code, run this in another terminal, because `port-forward` keeps running:
 
 ```bash
-helm install fetch mcp-helm-charts/mcp-server --set command="uvx mcp-server-fetch"
-helm test fetch   # once the pod is Ready: fails unless the server lists a tool
+claude mcp add --transport http fetch http://localhost:8000/mcp
 ```
 
-### Deploy a native HTTP MCP server
-
-For servers that speak HTTP directly (FastMCP, Go SDK, etc.):
+## Native HTTP server
 
 ```yaml
 # native-values.yaml
@@ -50,60 +27,34 @@ mode: native
 image:
   repository: registry.example.com/my-mcp-server
   tag: "1.0.0"
-nativeCommand:
-  - python
-  - -m
-nativeArgs:
-  - my_mcp_server
-  - --host
-  - "0.0.0.0"
-  - --port
-  - "8000"
+nativeCommand: ["python", "-m", "my_mcp_server"]
+nativeArgs: ["--host", "0.0.0.0", "--port", "8000"]
+server:
+  healthEndpoint: /healthz # leave out if the server has no HTTP health path
 ```
 
 ```bash
 helm install my-server mcp-helm-charts/mcp-server -f native-values.yaml
 ```
 
-Replace the image, command and arguments with your server's own. The server must listen on `0.0.0.0` and on `server.port`. The probes check that port; if the server has an HTTP health path, set `server.healthEndpoint` and readiness requests it. See the [chart README](charts/mcp-server/README.md#native-mode).
+The server must listen on `0.0.0.0` and on `server.port` (default `8000`).
 
-A native server that serves more than one MCP endpoint from one process, one per port, adds the extra ports with `extraPorts`. Each entry becomes a named container port and a Service port targeting it, so a gateway can register each endpoint as its own upstream. Probes stay on `server.port`.
+## What you get
 
-```yaml
-extraPorts:
-  - name: second
-    containerPort: 8001
-```
+- A pod that runs as non-root with a read-only root filesystem, no capabilities and no API token.
+- In supergateway (stdio) mode, a readiness check that starts your server and pings it.
+- A `helm test` that makes a real MCP request: `initialize`, then `tools/list`.
+- A misspelled chart value, such as `server.statefull`, fails the install.
+- A default image pinned by digest.
 
-## Chart Conventions
+> [!WARNING]
+> The chart adds no authentication: by default, anything that can reach the Service can call your server's tools. See [No authentication](charts/mcp-server/README.md#no-authentication).
 
-All charts in this repo follow a consistent structure:
+## Links
 
-- **Security first** — non-root, drop all capabilities, read-only root filesystem
-- **Health probes** — TCP for startup and liveness, HTTP for readiness where the server has a health path; each can be replaced or removed
-- **Secrets via k8s Secret** — credentials are never baked into ConfigMaps
-- **Configurable transport** — Streamable HTTP or SSE where supported
-- **Minimal footprint** — single replica, ClusterIP service, no ingress by default
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for chart conventions, testing requirements, and how to add a new chart.
-
-Check the [ROADMAP.md](ROADMAP.md) for charts we're looking for.
-
-## Development
-
-```bash
-# Lint all charts
-make lint
-
-# Render templates for a chart
-make template CHART=mcp-server
-
-# Run integration tests (requires kind)
-make kind-test CHART=mcp-server
-```
-
-## License
-
-[Apache 2.0](LICENSE)
+- [Chart README](charts/mcp-server/README.md): configuration, parameters and upgrading
+- [Roadmap](ROADMAP.md)
+- [Contributing](CONTRIBUTING.md)
+- [Security policy](SECURITY.md)
+- The `atlassian` chart was withdrawn; if you installed it, see [Withdrawn charts](SECURITY.md#withdrawn-charts).
+- [Apache 2.0 license](LICENSE)

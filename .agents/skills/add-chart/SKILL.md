@@ -1,6 +1,6 @@
 ---
 name: add-chart
-description: "Add a new per-server Helm chart under charts/ for an MCP server image. Use when the maintainer asks to add, create, scaffold or implement a chart for a named server such as mcp/<name> or a ROADMAP.md entry. Runs verify-upstream first, scaffolds the chart with closed schema, secure defaults and negative tests, and wires README, ROADMAP and the bug report form. Stops if the upstream is stdio-only or the maintainer did not ask for this chart."
+description: "Add a new per-server Helm chart under charts/ for an MCP server image. Use when the maintainer asks to add, create, scaffold or implement a chart for a named server such as mcp/<name>. Runs verify-upstream first, scaffolds the chart with closed schema, secure defaults and negative tests, and wires README and the bug report form. Stops if the upstream is stdio-only or the maintainer did not ask for this chart."
 license: Apache-2.0
 compatibility: "Needs helm, helm-unittest and shellcheck on PATH, plus the network access verify-upstream needs (hub.docker.com, raw.githubusercontent.com, github.com). ct is optional. Works in Claude Code and Codex."
 ---
@@ -17,7 +17,7 @@ scaffold steps are obsolete: stop and ask the maintainer how new charts are buil
 
 Check these before any file is written. Each is a stop: report it and ask.
 
-- **The maintainer did not ask for this specific chart.** A roadmap row is not a request.
+- **The maintainer did not ask for this specific chart.** A roadmap entry is not a request.
 - **A shared base chart already exists** in `charts/`. This skill predates it.
 - **The upstream is stdio-only**, meaning the image cannot serve HTTP at all. The
   `mcp-server` chart runs `supercorp/supergateway` with an `npx` or `uvx` command, not the
@@ -65,11 +65,9 @@ Check these before any file is written. Each is a stop: report it and ask.
 9. **Chart README**: `existingSecret` shown first; no secret in any `--set` example; a
    parameters table that matches `values.yaml`; the server's egress destinations; links to
    the image and upstream repo.
-10. **Repo wiring**: set the chart's `ROADMAP.md` status to `in-progress` (a merge publishes
-    nothing, and releases are paused for now; `released` waits for the maintainer's release).
-    If `ROADMAP.md` has no row for it, add one with that status in the fitting priority table.
-    Add the chart to the root `README.md` chart table and to the chart dropdown in
-    `.github/ISSUE_TEMPLATE/bug_report.yml`.
+10. **Repo wiring**: add a line for the chart in the root `README.md` and add it to the chart
+    dropdown in `.github/ISSUE_TEMPLATE/bug_report.yml`. If `ROADMAP.md` lists the chart,
+    remove that entry when the chart is released, not before.
 11. **Verify**: `make ci`; `make ct-lint` if `ct` is installed. Do not run `make kind-test`
     unless the maintainer asked. Then hand off or open a draft PR per
     `AGENTS.md`. Agents never merge, tag or publish.

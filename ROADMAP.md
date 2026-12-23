@@ -1,45 +1,27 @@
 # Roadmap
 
-Prioritized list of Helm charts for MCP Docker images (`mcp/*` on Docker Hub).
+One hardened chart that runs any MCP server and proves the install with a real MCP request. Not a catalogue of per-server charts.
 
-Charts are prioritized by Docker Hub pull count, community demand, and category diversity.
-Status: planned / in-progress / released.
+## Next
 
-## Priority 1 — Launch
+In order:
 
-| Chart | Docker Image | Pulls | Stars | Status |
-|-------|-------------|-------|-------|--------|
-| fetch | `mcp/fetch` | 1.3M | 54 | planned |
-| slack | `mcp/slack` | 294k | 24 | planned |
-| notion | `mcp/notion` | 131k | 34 | planned |
-| github | `mcp/github` | 97k | 20 | planned |
+1. Platform settings: `priorityClassName`, `topologySpreadConstraints`, `image.digest`, `service.appProtocol` for gateway discovery, and an opt-in NetworkPolicy.
+2. `helm test` for the 2026-07-28 MCP revision, which removes `initialize`, while still testing older servers.
+3. Charts published as signed OCI artifacts, with automatic pull requests for image updates.
+4. One maintained example for the GitHub MCP server.
 
-## Priority 2 — Fast Follow
+## Later, if users ask
 
-| Chart | Docker Image | Pulls | Stars | Status |
-|-------|-------------|-------|-------|--------|
-| git | `mcp/git` | 84k | 29 | planned |
-| redis | `mcp/redis` | 51k | 13 | planned |
-| gitlab | `mcp/gitlab` | 37k | 23 | planned |
-| azure | `mcp/azure` | 45k | 12 | planned |
-| sonarqube | `mcp/sonarqube` | 155k | 19 | planned |
+- HTTPRoute
+- PodDisruptionBudget
+- Autoscaling for stateless servers
+- More server examples
 
-## Priority 3 — Fill the Catalog
+## Not planned
 
-| Chart | Docker Image | Pulls | Stars | Status |
-|-------|-------------|-------|-------|--------|
-| mongodb | `mcp/mongodb` | 120k | 9 | planned |
-| clickhouse | `mcp/clickhouse` | 30k | 3 | planned |
-| n8n | `mcp/n8n` | 78k | 5 | planned |
-| obsidian | `mcp/obsidian` | 72k | 18 | planned |
-| google-maps | `mcp/google-maps` | 64k | 16 | planned |
-| aws-core | `mcp/aws-core-mcp-server` | 73k | 1 | planned |
-| perplexity-ask | `mcp/perplexity-ask` | 48k | 15 | planned |
-| elasticsearch | `mcp/elasticsearch` | 18k | 16 | planned |
-| dockerhub | `mcp/dockerhub` | 84k | 6 | planned |
-| playwright | `mcp/playwright` | 850k | 30 | planned |
+- A chart per MCP server
+- OAuth or an auth proxy inside the chart
+- Gateway-specific resource types
 
-## Contributing a New Chart
-
-See the repo [README](README.md) for chart structure conventions and contribution guidelines.
-Pull requests for new charts are welcome — pick one from the list above or propose a new one.
+Send requests through the [issue forms](https://github.com/HMetcalfeW/mcp-helm-charts/issues/new/choose).

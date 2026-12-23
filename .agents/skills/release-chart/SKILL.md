@@ -43,9 +43,9 @@ commands and git rules. Do the work in a git worktree of its own.
 4. **Update the chart README** so the parameters table and examples match `values.yaml`.
    READMEs are hand-written today, so check each changed value by hand. If the repository
    later generates them, this step changes.
-5. **Update the other docs the change touches**: `NOTES.txt`, and `ROADMAP.md` status or the
-   root `README.md` chart table when the change alters what they say. A patch bump with no
-   status change leaves `ROADMAP.md` and the README table alone.
+5. **Update the other docs the change touches**: `NOTES.txt`, and the chart's line in the root
+   `README.md` when the change alters what it says. If `ROADMAP.md` lists the chart, remove
+   that entry when the chart is released.
 6. **Verify**: `make ci`; `make ct-lint` if `ct` is installed. Report anything not run.
    Do not run `make kind-test` unless the maintainer asked.
 7. **Hand off** per `AGENTS.md`: stage and give the commit commands, or, when a PR was
@@ -60,8 +60,8 @@ commands and git rules. Do the work in a git worktree of its own.
 The maintainer merges the PR, which publishes nothing. To release, the maintainer starts the
 Release Charts workflow (`release.yaml`) by hand from `main`. It runs the full test suite
 first, then publishes `<chart>-<version>` to GitHub Pages with chart-releaser, and Artifact
-Hub picks it up from the repository. Releases are on hold for now. Agents never tag, merge,
-publish, start that workflow, approve a PR or edit the workflows to speed this up.
+Hub picks it up from the repository. Agents never tag, merge, publish, start that workflow,
+approve a PR or edit the workflows to speed this up.
 
 ## Stop and ask when
 

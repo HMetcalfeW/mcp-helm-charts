@@ -2,7 +2,7 @@ apiVersion: v2
 name: mcp-server
 description: Generic Helm chart for deploying MCP servers on Kubernetes — supergateway (stdio wrapper) or native (server speaks HTTP directly)
 type: application
-version: 0.5.0
+version: 0.5.1
 appVersion: "4.5.0"
 home: https://github.com/HMetcalfeW/mcp-helm-charts
 sources:
@@ -33,20 +33,52 @@ annotations:
       image: supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
   artifacthub.io/changes: |
     - kind: changed
-      description: Probes follow server.healthEndpoint, which must start with a slash. Native mode defaults to TCP probes; set server.healthEndpoint for an HTTP readiness check
+      description: "Breaking: unknown or misspelled values now fail the install or upgrade"
     - kind: changed
-      description: An httpGet, exec or grpc set on the startup or liveness probe now replaces the TCP check
+      description: "Breaking: the default image is supergateway 4.5.0-uvx, pinned by digest; remove a 3.4.1-uvx tag override"
+    - kind: changed
+      description: "Breaking: readiness starts the MCP server; set server.healthCheck to gateway if it needs more than 10 seconds"
+    - kind: changed
+      description: Readiness runs every 30s with a 15s timeout
+    - kind: changed
+      description: "Breaking: startup and liveness check the port; native mode readiness does too unless server.healthEndpoint is set"
+    - kind: changed
+      description: "Breaking: a handler set on any probe replaces its default check, so an httpGet may need a path"
+    - kind: changed
+      description: "Breaking: server.healthEndpoint also moves the readiness probe and must start with a slash"
+    - kind: changed
+      description: "Breaking: HOME is /tmp in supergateway mode unless env, secrets or extraEnv set it"
+    - kind: changed
+      description: "Breaking: the memory request is 512Mi and the limit 2Gi"
+    - kind: changed
+      description: "Breaking: the API token is not mounted and Service environment variables are not injected by default"
+    - kind: changed
+      description: "Breaking: more than one replica with sse or stateful sessions fails to render"
+    - kind: changed
+      description: "Breaking: secrets with existingSecret, or a reused extraPorts name, fails to render"
+    - kind: changed
+      description: nativeCommand is optional; when empty the image entrypoint runs
+    - kind: changed
+      description: Install notes give the MCP endpoint URL, the port-forward command and the helm test command
+    - kind: changed
+      description: The app.kubernetes.io/version label is 4.5.0 instead of latest
     - kind: added
-      description: A probe set to null is not rendered
-    - kind: changed
-      description: nativeCommand is optional; when empty the image's own entrypoint runs
+      description: helm test makes a real MCP request, configured by helmTest
+    - kind: added
+      description: server.path, server.healthCheck, server.stateful and server.sessionTimeout
     - kind: added
       description: extraEnv, extraEnvFrom, extraVolumes and extraVolumeMounts
     - kind: added
-      description: service.annotations and service.loadBalancerSourceRanges
+      description: service.annotations, service.loadBalancerSourceRanges, strategy and lifecycle
     - kind: added
-      description: strategy and lifecycle
-    - kind: changed
-      description: Setting both existingSecret and secrets, or reusing an extraPorts name, now fails instead of rendering a broken release
+      description: serviceAccount.automount and enableServiceLinks
+    - kind: added
+      description: A probe set to null is not rendered
+    - kind: added
+      description: Chart README
+    - kind: fixed
+      description: streamableHttp server processes are stopped after use
+    - kind: fixed
+      description: A client disconnect no longer stops the gateway
     - kind: fixed
       description: ConfigMap and Secret keys are quoted
