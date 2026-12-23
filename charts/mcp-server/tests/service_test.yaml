@@ -548,3 +548,440 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "(- |at '/)extraPorts[./]0[./]servicePort\\b"
+
+  # ── Settings added in 0.7.0 ─────────────────────────────────────────────────
+
+  - it: should leave the 0.7.0 Service keys out by default
+    asserts:
+      - notExists:
+          path: spec.ports[0].nodePort
+      - notExists:
+          path: spec.internalTrafficPolicy
+      - notExists:
+          path: spec.externalTrafficPolicy
+      - notExists:
+          path: spec.trafficDistribution
+      - notExists:
+          path: spec.loadBalancerClass
+      - notExists:
+          path: spec.sessionAffinity
+      - notExists:
+          path: spec.sessionAffinityConfig
+
+  - it: should render every 0.7.0 Service key in supergateway mode
+    set:
+      mode: supergateway
+      service.type: LoadBalancer
+      service.nodePort: 30080
+      service.labels:
+        example.com/team: platform
+      service.internalTrafficPolicy: Local
+      service.externalTrafficPolicy: Local
+      service.trafficDistribution: PreferClose
+      service.loadBalancerClass: example.com/lb
+      service.sessionAffinity: ClientIP
+    asserts:
+      - equal:
+          path: spec.ports[0].nodePort
+          value: 30080
+      - equal:
+          path: metadata.labels["example.com/team"]
+          value: platform
+      - equal:
+          path: spec.internalTrafficPolicy
+          value: Local
+      - equal:
+          path: spec.externalTrafficPolicy
+          value: Local
+      - equal:
+          path: spec.trafficDistribution
+          value: PreferClose
+      - equal:
+          path: spec.loadBalancerClass
+          value: example.com/lb
+      - equal:
+          path: spec.sessionAffinity
+          value: ClientIP
+      - notExists:
+          path: spec.sessionAffinityConfig
+
+  - it: should render every 0.7.0 Service key in native mode
+    set:
+      mode: native
+      service.type: LoadBalancer
+      service.nodePort: 30080
+      service.labels:
+        example.com/team: platform
+      service.internalTrafficPolicy: Local
+      service.externalTrafficPolicy: Local
+      service.trafficDistribution: PreferClose
+      service.loadBalancerClass: example.com/lb
+      service.sessionAffinity: ClientIP
+    asserts:
+      - equal:
+          path: spec.ports[0].nodePort
+          value: 30080
+      - equal:
+          path: metadata.labels["example.com/team"]
+          value: platform
+      - equal:
+          path: spec.internalTrafficPolicy
+          value: Local
+      - equal:
+          path: spec.externalTrafficPolicy
+          value: Local
+      - equal:
+          path: spec.trafficDistribution
+          value: PreferClose
+      - equal:
+          path: spec.loadBalancerClass
+          value: example.com/lb
+      - equal:
+          path: spec.sessionAffinity
+          value: ClientIP
+      - notExists:
+          path: spec.sessionAffinityConfig
+
+  - it: should render nodePort and the Cluster policies for a NodePort Service
+    set:
+      service.type: NodePort
+      service.nodePort: 30000
+      service.internalTrafficPolicy: Cluster
+      service.externalTrafficPolicy: Cluster
+    asserts:
+      - equal:
+          path: spec.ports[0].nodePort
+          value: 30000
+      - equal:
+          path: spec.internalTrafficPolicy
+          value: Cluster
+      - equal:
+          path: spec.externalTrafficPolicy
+          value: Cluster
+
+  - it: should set nodePort on the http port only
+    set:
+      service.type: NodePort
+      service.nodePort: 30080
+      extraPorts:
+        - name: second
+          containerPort: 8001
+    asserts:
+      - equal:
+          path: spec.ports[0].nodePort
+          value: 30080
+      - notExists:
+          path: spec.ports[1].nodePort
+
+  - it: should leave nodePort unset at 0 with type NodePort
+    set:
+      service.type: NodePort
+      service.nodePort: 0
+    asserts:
+      - notExists:
+          path: spec.ports[0].nodePort
+
+  - it: should allow internalTrafficPolicy, trafficDistribution and affinity None on ClusterIP
+    set:
+      service.internalTrafficPolicy: Local
+      service.trafficDistribution: PreferClose
+      service.sessionAffinity: None
+    asserts:
+      - equal:
+          path: spec.internalTrafficPolicy
+          value: Local
+      - equal:
+          path: spec.trafficDistribution
+          value: PreferClose
+      - equal:
+          path: spec.sessionAffinity
+          value: "None"
+      - notExists:
+          path: spec.sessionAffinityConfig
+
+  - it: should fail on nodePort with a ClusterIP Service
+    set:
+      service.nodePort: 30080
+    asserts:
+      - failedTemplate:
+          errorPattern: "service.nodePort needs service.type NodePort or LoadBalancer"
+
+  - it: should fail on externalTrafficPolicy with a ClusterIP Service
+    set:
+      service.externalTrafficPolicy: Local
+    asserts:
+      - failedTemplate:
+          errorPattern: "service.externalTrafficPolicy needs service.type NodePort or LoadBalancer"
+
+  - it: should fail on loadBalancerClass with a ClusterIP Service
+    set:
+      service.loadBalancerClass: example.com/lb
+    asserts:
+      - failedTemplate:
+          errorPattern: "service.loadBalancerClass needs service.type LoadBalancer"
+
+  - it: should fail on loadBalancerClass with a NodePort Service
+    set:
+      service.type: NodePort
+      service.loadBalancerClass: example.com/lb
+    asserts:
+      - failedTemplate:
+          errorPattern: "service.loadBalancerClass needs service.type LoadBalancer"
+
+  - it: should fail on nodePort with a ClusterIP Service in native mode
+    set:
+      mode: native
+      service.nodePort: 30080
+    asserts:
+      - failedTemplate:
+          errorPattern: "service.nodePort needs service.type NodePort or LoadBalancer"
+
+  # ── Service labels ──────────────────────────────────────────────────────────
+
+  - it: should keep the chart's value for a label the chart sets, written once
+    chart:
+      version: 0.0.0
+      appVersion: test
+    set:
+      service.labels:
+        helm.sh/chart: mine
+        app.kubernetes.io/name: mine
+        app.kubernetes.io/instance: mine
+        app.kubernetes.io/version: mine
+        app.kubernetes.io/managed-by: mine
+        team: "true"
+    asserts:
+      - equal:
+          path: metadata.labels
+          value:
+            helm.sh/chart: mcp-server-0.0.0
+            app.kubernetes.io/name: mcp-server
+            app.kubernetes.io/instance: test-release
+            app.kubernetes.io/version: test
+            app.kubernetes.io/managed-by: Helm
+            team: "true"
+      - equal:
+          path: spec.selector
+          value:
+            app.kubernetes.io/name: mcp-server
+            app.kubernetes.io/instance: test-release
+
+  # ── Session affinity timeout ────────────────────────────────────────────────
+
+  - it: should keep the default affinity timeout for the default session timeout
+    set:
+      server.stateful: true
+      service.sessionAffinity: ClientIP
+      server.sessionTimeout: 1800000
+    asserts:
+      - equal:
+          path: spec.sessionAffinity
+          value: ClientIP
+      - notExists:
+          path: spec.sessionAffinityConfig
+
+  - it: should keep the default affinity timeout below 10800 s
+    set:
+      server.stateful: true
+      service.sessionAffinity: ClientIP
+      server.sessionTimeout: 10799000
+    asserts:
+      - equal:
+          path: spec.sessionAffinity
+          value: ClientIP
+      - notExists:
+          path: spec.sessionAffinityConfig
+
+  - it: should keep the default affinity timeout at 10800 s
+    set:
+      server.stateful: true
+      service.sessionAffinity: ClientIP
+      server.sessionTimeout: 10800000
+    asserts:
+      - equal:
+          path: spec.sessionAffinity
+          value: ClientIP
+      - notExists:
+          path: spec.sessionAffinityConfig
+
+  - it: should round a session 1 ms above 10800 s up to 10801 s
+    set:
+      server.stateful: true
+      service.sessionAffinity: ClientIP
+      server.sessionTimeout: 10800001
+    asserts:
+      - equal:
+          path: spec.sessionAffinity
+          value: ClientIP
+      - equal:
+          path: spec.sessionAffinityConfig
+          value:
+            clientIP:
+              timeoutSeconds: 10801
+
+  - it: should follow a session of 4 hours
+    set:
+      server.stateful: true
+      service.sessionAffinity: ClientIP
+      server.sessionTimeout: 14400000
+    asserts:
+      - equal:
+          path: spec.sessionAffinity
+          value: ClientIP
+      - equal:
+          path: spec.sessionAffinityConfig
+          value:
+            clientIP:
+              timeoutSeconds: 14400
+
+  - it: should follow a session of 86400 s
+    set:
+      server.stateful: true
+      service.sessionAffinity: ClientIP
+      server.sessionTimeout: 86400000
+    asserts:
+      - equal:
+          path: spec.sessionAffinity
+          value: ClientIP
+      - equal:
+          path: spec.sessionAffinityConfig
+          value:
+            clientIP:
+              timeoutSeconds: 86400
+
+  - it: should cap the affinity timeout at 86400 s
+    set:
+      server.stateful: true
+      service.sessionAffinity: ClientIP
+      server.sessionTimeout: 86400001
+    asserts:
+      - equal:
+          path: spec.sessionAffinity
+          value: ClientIP
+      - equal:
+          path: spec.sessionAffinityConfig
+          value:
+            clientIP:
+              timeoutSeconds: 86400
+
+  - it: should cap a session of 30 days at 86400 s
+    set:
+      server.stateful: true
+      service.sessionAffinity: ClientIP
+      server.sessionTimeout: 2592000000
+    asserts:
+      - equal:
+          path: spec.sessionAffinity
+          value: ClientIP
+      - equal:
+          path: spec.sessionAffinityConfig
+          value:
+            clientIP:
+              timeoutSeconds: 86400
+
+  - it: should keep the default affinity timeout without a session timeout
+    set:
+      server.stateful: true
+      service.sessionAffinity: ClientIP
+      server.sessionTimeout: null
+    asserts:
+      - equal:
+          path: spec.sessionAffinity
+          value: ClientIP
+      - notExists:
+          path: spec.sessionAffinityConfig
+
+  - it: should follow the session when --stateful is in extraArgs
+    set:
+      server.extraArgs:
+        - --stateful
+      service.sessionAffinity: ClientIP
+      server.sessionTimeout: 14400000
+    asserts:
+      - equal:
+          path: spec.sessionAffinity
+          value: ClientIP
+      - equal:
+          path: spec.sessionAffinityConfig
+          value:
+            clientIP:
+              timeoutSeconds: 14400
+
+  - it: should reject a session timeout of 0
+    set:
+      server.stateful: true
+      service.sessionAffinity: ClientIP
+      server.sessionTimeout: 0
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)server[./]sessionTimeout\\b"
+
+  - it: should set no affinity timeout in native mode
+    set:
+      mode: native
+      service.sessionAffinity: ClientIP
+      server.stateful: true
+      server.sessionTimeout: 14400000
+    asserts:
+      - equal:
+          path: spec.sessionAffinity
+          value: ClientIP
+      - notExists:
+          path: spec.sessionAffinityConfig
+
+  - it: should set no affinity timeout with sse
+    set:
+      server.transport: sse
+      service.sessionAffinity: ClientIP
+      server.stateful: true
+      server.sessionTimeout: 14400000
+    asserts:
+      - equal:
+          path: spec.sessionAffinity
+          value: ClientIP
+      - notExists:
+          path: spec.sessionAffinityConfig
+
+  - it: should set no affinity timeout for a stateless server
+    set:
+      server.stateful: false
+      service.sessionAffinity: ClientIP
+      server.sessionTimeout: 14400000
+    asserts:
+      - equal:
+          path: spec.sessionAffinity
+          value: ClientIP
+      - notExists:
+          path: spec.sessionAffinityConfig
+
+  - it: should set no affinity timeout when extraArgs turns --stateful off
+    set:
+      server.extraArgs:
+        - --stateful=false
+      service.sessionAffinity: ClientIP
+      server.stateful: true
+      server.sessionTimeout: 14400000
+    asserts:
+      - equal:
+          path: spec.sessionAffinity
+          value: ClientIP
+      - notExists:
+          path: spec.sessionAffinityConfig
+
+  - it: should set no affinity timeout with sessionAffinity unset
+    set:
+      server.stateful: true
+      server.sessionTimeout: 14400000
+      service.sessionAffinity: ""
+    asserts:
+      - notExists:
+          path: spec.sessionAffinityConfig
+
+  - it: should set no affinity timeout with sessionAffinity None
+    set:
+      server.stateful: true
+      server.sessionTimeout: 14400000
+      service.sessionAffinity: None
+    asserts:
+      - notExists:
+          path: spec.sessionAffinityConfig
