@@ -9,6 +9,9 @@ metadata:
     helm.sh/chart: {{ include "mcp-server.chart" . }}
     {{- include "mcp-server.testSelectorLabels" . | nindent 4 }}
     app.kubernetes.io/managed-by: {{ .Release.Service }}
+    {{- with include "mcp-server.commonLabels" (dict "labels" .Values.commonLabels) | trim }}
+    {{- . | nindent 4 }}
+    {{- end }}
   annotations:
     helm.sh/hook: test
     helm.sh/hook-delete-policy: before-hook-creation
@@ -16,9 +19,12 @@ spec:
   restartPolicy: Never
   automountServiceAccountToken: false
   enableServiceLinks: false
-  {{- with .Values.imagePullSecrets }}
+  {{- with include "mcp-server.imagePullSecrets" . }}
   imagePullSecrets:
-    {{- toYaml . | nindent 4 }}
+    {{- . | nindent 4 }}
+  {{- end }}
+  {{- with .Values.runtimeClassName }}
+  runtimeClassName: {{ . | quote }}
   {{- end }}
   securityContext:
     runAsNonRoot: true
@@ -28,7 +34,7 @@ spec:
       type: RuntimeDefault
   containers:
     - name: mcp-check
-      image: "{{ include "mcp-server.image" $test.image }}"
+      image: "{{ include "mcp-server.image" (dict "image" $test.image "global" .Values.global) }}"
       imagePullPolicy: {{ .Values.image.pullPolicy }}
       command:
         - node

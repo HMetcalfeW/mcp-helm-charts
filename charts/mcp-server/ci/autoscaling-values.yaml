@@ -1,0 +1,12 @@
+# CI install values for the autoscaler and the PodDisruptionBudget, on a stateless server.
+# The cluster has no metrics-server, so the autoscaler reads no usage and never scales.
+command: "uvx mcp-server-fetch"
+autoscaling:
+  enabled: true
+  targetCPUUtilizationPercentage: 80
+# The CPU target is a share of this request.
+resources:
+  requests:
+    cpu: 50m
+podDisruptionBudget:
+  enabled: true

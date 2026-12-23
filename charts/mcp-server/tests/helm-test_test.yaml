@@ -40,6 +40,13 @@ tests:
       - matchRegex:
           path: spec.containers[0].command[2]
           pattern: "tools/list"
+      - matchRegex:
+          path: spec.containers[0].command[2]
+          pattern: "server/discover"
+      # No tool is ever called.
+      - notMatchRegex:
+          path: spec.containers[0].command[2]
+          pattern: "tools/call"
       - equal:
           path: spec.containers[0].image
           value: supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
@@ -311,3 +318,93 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "(- |at '/)server[./]path\\b"
+
+  # ── Registry, pull secrets, labels and runtime class ────────────────────────
+  - it: should set no runtime class or pull secrets by default
+    asserts:
+      - notExists:
+          path: spec.runtimeClassName
+      - notExists:
+          path: spec.imagePullSecrets
+
+  - it: should run under the server pod's runtime class
+    set:
+      runtimeClassName: gvisor
+    asserts:
+      - equal:
+          path: spec.runtimeClassName
+          value: gvisor
+
+  - it: should use global.imageRegistry for the test image
+    set:
+      global.imageRegistry: global.example.com
+      image.registry: server.example.com
+      helmTest.image.tag: "1.0.0"
+    asserts:
+      - equal:
+          path: spec.containers[0].image
+          value: global.example.com/supercorp/supergateway:1.0.0
+
+  - it: should prefer helmTest.image.registry over global.imageRegistry, in native mode
+    set:
+      mode: native
+      global.imageRegistry: global.example.com
+      helmTest.image.registry: own.example.com
+      helmTest.image.tag: "1.0.0"
+    asserts:
+      - equal:
+          path: spec.containers[0].image
+          value: own.example.com/supercorp/supergateway:1.0.0
+
+  - it: should render with a null global
+    set:
+      global: null
+      helmTest.image.tag: "1.0.0"
+    asserts:
+      - equal:
+          path: spec.containers[0].image
+          value: supercorp/supergateway:1.0.0
+      - notExists:
+          path: spec.imagePullSecrets
+
+  - it: should merge the global and chart pull secrets without repeats
+    set:
+      global.imagePullSecrets:
+        - first
+        - name: shared
+      imagePullSecrets:
+        - name: shared
+        - name: own
+    asserts:
+      - equal:
+          path: spec.imagePullSecrets
+          value:
+            - name: first
+            - name: shared
+            - name: own
+
+  - it: should carry commonLabels and keep its own selector labels
+    chart:
+      version: 0.0.0
+    set:
+      commonLabels:
+        team: platform
+      podLabels:
+        team: search
+    asserts:
+      - equal:
+          path: metadata.labels
+          value:
+            helm.sh/chart: mcp-server-0.0.0
+            app.kubernetes.io/name: mcp-server-test
+            app.kubernetes.io/instance: test-release
+            app.kubernetes.io/managed-by: Helm
+            team: platform
+
+  - it: should fail when commonLabels sets a key the chart sets
+    set:
+      commonLabels:
+        app.kubernetes.io/instance: other
+    asserts:
+      - failedTemplate:
+          errorMessage: 'commonLabels: "app.kubernetes.io/instance" is set by the chart'

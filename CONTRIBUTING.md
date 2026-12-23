@@ -5,7 +5,7 @@ Fork the repository, branch, and open a pull request from your fork. [`AGENTS.md
 ## Prerequisites
 
 - [Helm](https://helm.sh/docs/intro/install/) v3.17+ and the [helm-unittest](https://github.com/helm-unittest/helm-unittest) plugin
-- [shellcheck](https://www.shellcheck.net/) and [Node.js](https://nodejs.org/) 18 or newer
+- [shellcheck](https://www.shellcheck.net/), [jq](https://jqlang.org/) and [Node.js](https://nodejs.org/) 18 or newer
 - [Ruby](https://www.ruby-lang.org/) (ships with macOS; `apt install ruby` on Debian and Ubuntu)
 - [kind](https://kind.sigs.k8s.io/), for install tests
 - [chart-testing (ct)](https://github.com/helm/chart-testing) with [yamllint](https://github.com/adrienverge/yamllint) and [Yamale](https://github.com/23andMe/Yamale), for `make ct-lint`
@@ -19,7 +19,7 @@ make ct-lint                       # chart-testing lint; run it for any change u
 make kind-test CHART=<chart-name>  # install into kind
 ```
 
-Pull requests run [`lint-test.yaml`](.github/workflows/lint-test.yaml): `make ci`, Trivy scans, and chart-testing lint and a kind install for each changed chart. `main` requires its `ci-ok` job and an up-to-date branch.
+Pull requests run [`lint-test.yaml`](.github/workflows/lint-test.yaml): `make ci` on Helm 3 and 4, Trivy scans, chart-testing lint and a kind install for each changed chart, and, on Helm 3 and 4, an install of every `ci/*-values.yaml` in a `restricted` namespace and an upgrade from the newest published chart. `main` requires its `ci-ok` job and an up-to-date branch.
 
 ## Adding a new chart
 

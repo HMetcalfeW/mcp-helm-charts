@@ -1,0 +1,142 @@
+suite: MCP Toolbox preset
+templates:
+  - templates/deployment.yaml
+  - templates/service.yaml
+  - templates/helm-test.yaml
+  - templates/secret.yaml
+  - templates/configmap.yaml
+  - templates/NOTES.txt
+release:
+  name: test-release
+  namespace: test-ns
+values:
+  - ../presets/toolbox.yaml
+tests:
+  - it: should run the pinned image with the SQLite tools on all interfaces
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: us-central1-docker.pkg.dev/database-toolbox/toolbox/toolbox:1.21.0@sha256:66d7c88632396bc803930cfe2d3a056df7a50bace5ffee68019c99cf8283bab2
+      - notExists:
+          path: spec.template.spec.containers[0].command
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: [--address, 0.0.0.0, --port, "8000", --prebuilt, sqlite, --disable-version-check]
+      - equal:
+          path: spec.template.spec.containers[0].ports
+          value:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+
+  - it: should check readiness on /healthz and the rest on the port
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+          value:
+            path: /healthz
+            port: http
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.tcpSocket.port
+          value: http
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.tcpSocket.port
+          value: http
+
+  - it: should keep the database in the writable /tmp
+    template: templates/configmap.yaml
+    asserts:
+      - equal:
+          path: data
+          value:
+            SQLITE_DATABASE: /tmp/demo.db
+
+  - it: should load the ConfigMap and keep the chart's hardening
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value:
+            - configMapRef:
+                name: test-release-mcp-server-config
+      - notExists:
+          path: spec.template.spec.containers[0].env
+      - equal:
+          path: spec.template.spec.securityContext.runAsUser
+          value: 10001
+      - equal:
+          path: spec.template.spec.securityContext.runAsNonRoot
+          value: true
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: true
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 128Mi
+
+  - it: should serve port 8000 from the Service
+    template: templates/service.yaml
+    asserts:
+      - equal:
+          path: spec.ports
+          value:
+            - port: 8000
+              targetPort: http
+              protocol: TCP
+              name: http
+
+  - it: should expect tools from the helm test
+    template: templates/helm-test.yaml
+    asserts:
+      - equal:
+          path: spec.containers[0].env
+          value:
+            - name: MCP_URL
+              value: http://test-release-mcp-server:8000/mcp
+            - name: MCP_EXPECT
+              value: tools
+
+  - it: should name the MCP path on port 8000 in the notes
+    template: templates/NOTES.txt
+    asserts:
+      - matchRegexRaw:
+          pattern: "svc\\.cluster\\.local:8000/mcp\\n"
+
+  - it: should create no Secret
+    template: templates/secret.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should render two replicas
+    template: templates/deployment.yaml
+    set:
+      replicaCount: 2
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 2
+
+  - it: should let the user's layer move the database
+    template: templates/configmap.yaml
+    set:
+      env.SQLITE_DATABASE: /tmp/other.db
+    asserts:
+      - equal:
+          path: data.SQLITE_DATABASE
+          value: /tmp/other.db
+
+  - it: should reject existingSecret together with secrets
+    template: templates/deployment.yaml
+    set:
+      existingSecret: toolbox
+      secrets:
+        DUMMY_KEY: dummy
+    asserts:
+      - failedTemplate:
+          errorPattern: "set existingSecret or secrets, not both"

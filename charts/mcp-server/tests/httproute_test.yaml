@@ -1,0 +1,442 @@
+suite: httproute
+templates:
+  - httproute.yaml
+release:
+  name: test-release
+  namespace: test-ns
+chart:
+  version: 0.0.0
+  appVersion: test
+set:
+  command: "uvx test-server"
+tests:
+  - it: should render nothing by default
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should render nothing when disabled, whatever else is set
+    set:
+      httpRoute.enabled: false
+      httpRoute.parentRefs:
+        - name: my-gateway
+      server.stateful: true
+      replicaCount: 2
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should render a route with one rule to the Service
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: my-gateway
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: HTTPRoute
+      - isAPIVersion:
+          of: gateway.networking.k8s.io/v1
+      - equal:
+          path: metadata
+          value:
+            name: test-release-mcp-server
+            labels:
+              helm.sh/chart: mcp-server-0.0.0
+              app.kubernetes.io/name: mcp-server
+              app.kubernetes.io/instance: test-release
+              app.kubernetes.io/version: test
+              app.kubernetes.io/managed-by: Helm
+      - equal:
+          path: spec
+          value:
+            parentRefs:
+              - name: my-gateway
+            rules:
+              - backendRefs:
+                  - name: test-release-mcp-server
+                    port: 8000
+
+  - it: should leave out empty hostnames, matches, filters and timeouts
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: my-gateway
+      httpRoute.hostnames: []
+      httpRoute.matches: []
+      httpRoute.filters: []
+      httpRoute.timeouts: {}
+      httpRoute.annotations: {}
+    asserts:
+      - notExists:
+          path: spec.hostnames
+      - notExists:
+          path: spec.rules[0].matches
+      - notExists:
+          path: spec.rules[0].filters
+      - notExists:
+          path: spec.rules[0].timeouts
+      - notExists:
+          path: metadata.annotations
+
+  - it: should render parentRefs, hostnames, matches, filters and timeouts
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: my-gateway
+          namespace: gateways
+          sectionName: https
+        - name: internal
+      httpRoute.hostnames:
+        - mcp.example.com
+        - "*.example.org"
+      httpRoute.matches:
+        - path:
+            type: PathPrefix
+            value: /mcp
+        - path:
+            type: Exact
+            value: /sse
+      httpRoute.filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            remove:
+              - x-debug
+      httpRoute.timeouts:
+        request: 60s
+        backendRequest: 30s
+    asserts:
+      - equal:
+          path: spec
+          value:
+            parentRefs:
+              - name: my-gateway
+                namespace: gateways
+                sectionName: https
+              - name: internal
+            hostnames:
+              - mcp.example.com
+              - "*.example.org"
+            rules:
+              - backendRefs:
+                  - name: test-release-mcp-server
+                    port: 8000
+                matches:
+                  - path:
+                      type: PathPrefix
+                      value: /mcp
+                  - path:
+                      type: Exact
+                      value: /sse
+                filters:
+                  - type: RequestHeaderModifier
+                    requestHeaderModifier:
+                      remove:
+                        - x-debug
+                timeouts:
+                  request: 60s
+                  backendRequest: 30s
+
+  - it: should point the backend at service.port and the full name
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: my-gateway
+      service.port: 80
+      server.port: 9000
+      fullnameOverride: "1234"
+    asserts:
+      - equal:
+          path: spec.rules[0].backendRefs
+          value:
+            - name: "1234"
+              port: 80
+
+  - it: should add annotations and labels beside the chart's own
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: my-gateway
+      httpRoute.annotations:
+        example.com/owner: platform
+      httpRoute.labels:
+        team: "true"
+    asserts:
+      - equal:
+          path: metadata.annotations
+          value:
+            example.com/owner: platform
+      - equal:
+          path: metadata.labels
+          value:
+            helm.sh/chart: mcp-server-0.0.0
+            app.kubernetes.io/name: mcp-server
+            app.kubernetes.io/instance: test-release
+            app.kubernetes.io/version: test
+            app.kubernetes.io/managed-by: Helm
+            team: "true"
+
+  - it: should fail on helm.sh/chart in httpRoute.labels
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: my-gateway
+      httpRoute.labels:
+        helm.sh/chart: mine
+    asserts:
+      - failedTemplate:
+          errorMessage: 'httpRoute.labels: "helm.sh/chart" is set by the chart'
+
+  - it: should fail on app.kubernetes.io/name in httpRoute.labels
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: my-gateway
+      httpRoute.labels:
+        app.kubernetes.io/name: mine
+    asserts:
+      - failedTemplate:
+          errorMessage: 'httpRoute.labels: "app.kubernetes.io/name" is set by the chart'
+
+  - it: should fail on app.kubernetes.io/instance in httpRoute.labels
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: my-gateway
+      httpRoute.labels:
+        app.kubernetes.io/instance: mine
+    asserts:
+      - failedTemplate:
+          errorMessage: 'httpRoute.labels: "app.kubernetes.io/instance" is set by the chart'
+
+  - it: should fail on app.kubernetes.io/version in httpRoute.labels
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: my-gateway
+      httpRoute.labels:
+        app.kubernetes.io/version: mine
+    asserts:
+      - failedTemplate:
+          errorMessage: 'httpRoute.labels: "app.kubernetes.io/version" is set by the chart'
+
+  - it: should fail on app.kubernetes.io/managed-by in httpRoute.labels
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: my-gateway
+      httpRoute.labels:
+        app.kubernetes.io/managed-by: mine
+    asserts:
+      - failedTemplate:
+          errorMessage: 'httpRoute.labels: "app.kubernetes.io/managed-by" is set by the chart'
+
+  - it: should put httpRoute.labels before commonLabels, writing a shared key once
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: my-gateway
+      commonLabels:
+        team: common
+        example.com/tier: backend
+      httpRoute.labels:
+        team: route
+        example.com/owner: platform
+    asserts:
+      - equal:
+          path: metadata.labels
+          value:
+            helm.sh/chart: mcp-server-0.0.0
+            app.kubernetes.io/name: mcp-server
+            app.kubernetes.io/instance: test-release
+            app.kubernetes.io/version: test
+            app.kubernetes.io/managed-by: Helm
+            example.com/tier: backend
+            team: route
+            example.com/owner: platform
+
+  - it: should fail on a chart key in httpRoute.labels with commonLabels set
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: my-gateway
+      commonLabels:
+        team: common
+      httpRoute.labels:
+        app.kubernetes.io/name: mine
+    asserts:
+      - failedTemplate:
+          errorMessage: 'httpRoute.labels: "app.kubernetes.io/name" is set by the chart'
+
+  - it: should fail on a chart key in commonLabels, even when httpRoute.labels names it too
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: my-gateway
+      commonLabels:
+        app.kubernetes.io/name: mine
+      httpRoute.labels:
+        app.kubernetes.io/name: mine
+    asserts:
+      - failedTemplate:
+          errorPattern: "commonLabels: \"app.kubernetes.io/name\" is set by the chart"
+
+  - it: should render the route in native mode
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: my-gateway
+      mode: native
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: spec.rules[0].backendRefs[0].port
+          value: 8000
+      - notExists:
+          path: spec.rules[0].matches
+
+  - it: should render the route with sse
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: my-gateway
+      server.transport: sse
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: spec.rules[0].backendRefs[0].port
+          value: 8000
+      - notExists:
+          path: spec.rules[0].matches
+
+  # ── Failures ────────────────────────────────────────────────────────────────
+
+  - it: should fail without parentRefs
+    set:
+      httpRoute.enabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "httpRoute.enabled needs httpRoute.parentRefs: name the Gateway the route attaches to"
+
+  - it: should fail with empty parentRefs in native mode
+    set:
+      mode: native
+      httpRoute.enabled: true
+      httpRoute.parentRefs: []
+    asserts:
+      - failedTemplate:
+          errorPattern: "httpRoute.enabled needs httpRoute.parentRefs: name the Gateway the route attaches to"
+
+  - it: should fail on two replicas with sse, even with ClientIP
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: my-gateway
+      server.transport: sse
+      replicaCount: 2
+      service.sessionAffinity: ClientIP
+    asserts:
+      - failedTemplate:
+          errorPattern: >-
+            httpRoute with replicaCount above 1 needs a stateless server:
+            a Gateway picks the pod itself, so service.sessionAffinity does not apply
+
+  - it: should fail on two replicas for a stateful server, even with ClientIP
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: my-gateway
+      server.stateful: true
+      replicaCount: 2
+      service.sessionAffinity: ClientIP
+    asserts:
+      - failedTemplate:
+          errorPattern: >-
+            httpRoute with replicaCount above 1 needs a stateless server:
+            a Gateway picks the pod itself, so service.sessionAffinity does not apply
+
+  - it: should fail on two replicas when --stateful is in extraArgs, even with ClientIP
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: my-gateway
+      server.extraArgs:
+        - --stateful
+      replicaCount: 2
+      service.sessionAffinity: ClientIP
+    asserts:
+      - failedTemplate:
+          errorPattern: >-
+            httpRoute with replicaCount above 1 needs a stateless server:
+            a Gateway picks the pod itself, so service.sessionAffinity does not apply
+
+  - it: should render with sse
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: my-gateway
+      server.transport: sse
+      replicaCount: 1
+    asserts:
+      - hasDocuments:
+          count: 1
+
+  - it: should render with one stateful replica
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: my-gateway
+      server.stateful: true
+      replicaCount: 1
+    asserts:
+      - hasDocuments:
+          count: 1
+
+  - it: should render with no stateful replica
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: my-gateway
+      server.stateful: true
+      replicaCount: 0
+    asserts:
+      - hasDocuments:
+          count: 1
+
+  - it: should render with two stateless replicas
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: my-gateway
+      replicaCount: 2
+    asserts:
+      - hasDocuments:
+          count: 1
+
+  - it: should render with two replicas in native mode, which the chart cannot check
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: my-gateway
+      mode: native
+      server.stateful: true
+      replicaCount: 2
+    asserts:
+      - hasDocuments:
+          count: 1
+
+  - it: should render with two replicas when extraArgs turns --stateful off
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: my-gateway
+      server.stateful: true
+      server.extraArgs:
+        - --stateful=false
+      replicaCount: 2
+    asserts:
+      - hasDocuments:
+          count: 1

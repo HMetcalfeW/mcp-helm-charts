@@ -1,0 +1,19 @@
+# GitHub MCP server v2.4.2. Each client sends its own token as "Authorization: Bearer <token>"; the cluster
+# holds none, and helm test expects 401. GitHub Enterprise: set env.GITHUB_HOST. The repository and automation
+# delete tools need a Secret with the key GITHUB_MCP_SERVER_MRTR_STATE_KEY: set existingSecret.
+# Sources at https://github.com/github/github-mcp-server/tree/v2.4.2: Dockerfile, cmd/github-mcp-server/main.go, pkg/http
+mode: native
+image:
+  repository: ghcr.io/github/github-mcp-server
+  tag: "v2.4.2@sha256:ee8e77d5aef64020a222d95900fc91064259dfd683b71db315c79a618d8eec97"
+nativeArgs:
+  - http
+  - --port
+  - "8082"
+server:
+  port: 8082
+  path: /
+service:
+  port: 8082
+helmTest:
+  expect: unauthorized
