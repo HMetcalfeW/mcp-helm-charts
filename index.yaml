@@ -4,6 +4,47 @@ entries:
   - annotations:
       artifacthub.io/category: ai-machine-learning
       artifacthub.io/changes: |
+        - kind: fixed
+          description: A release name, name override, ServiceAccount name, Secret name or extra port name such as on, true or 1234 no longer fails the install
+      artifacthub.io/images: |
+        - name: supergateway
+          image: supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Chart source
+          url: https://github.com/HMetcalfeW/mcp-helm-charts/tree/main/charts/mcp-server
+        - name: Model Context Protocol
+          url: https://modelcontextprotocol.io
+    apiVersion: v2
+    appVersion: 4.5.0
+    created: "2026-12-23T15:53:18.909415305Z"
+    description: Generic Helm chart for deploying MCP servers on Kubernetes — supergateway
+      (stdio wrapper) or native (server speaks HTTP directly)
+    digest: 105194fda52c4847c3cde264dd8d9f8dc62aabe812792d457998fb16735dde9d
+    home: https://github.com/HMetcalfeW/mcp-helm-charts
+    keywords:
+    - mcp
+    - model-context-protocol
+    - supergateway
+    - stdio
+    - streamable-http
+    - sse
+    - fastmcp
+    maintainers:
+    - name: Hunter Metcalfe
+      url: https://github.com/HMetcalfeW
+    name: mcp-server
+    sources:
+    - https://github.com/HMetcalfeW/mcp-helm-charts
+    - https://hub.docker.com/r/supercorp/supergateway
+    - https://github.com/supercorp-ai/supergateway
+    type: application
+    urls:
+    - https://github.com/HMetcalfeW/mcp-helm-charts/releases/download/mcp-server-0.5.2/mcp-server-0.5.2.tgz
+    version: 0.5.2
+  - annotations:
+      artifacthub.io/category: ai-machine-learning
+      artifacthub.io/changes: |
         - kind: security
           description: "With server.transport sse, a reply goes only to the client that asked; supergateway 3.4.1 sent every reply to every connected client"
         - kind: changed
@@ -217,4 +258,4 @@ entries:
     urls:
     - https://github.com/HMetcalfeW/mcp-helm-charts/releases/download/mcp-server-0.2.0/mcp-server-0.2.0.tgz
     version: 0.2.0
-generated: "2026-12-23T15:45:43.234339835Z"
+generated: "2026-12-23T15:53:18.909440953Z"
