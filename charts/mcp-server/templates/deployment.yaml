@@ -1,8 +1,8 @@
 {{- if eq .Values.mode "supergateway" }}
 {{- $command := required "command is required in supergateway mode — set to the stdio MCP server command (e.g., 'uvx mcp-server-fetch')" .Values.command -}}
 {{- end }}
-{{- if and (include "mcp-server.sticky" .) (gt (int .Values.replicaCount) 1) }}
-{{- fail "replicaCount above 1 needs a stateless server: with server.transport sse or server.stateful true, supergateway keeps each client's connection or session in one pod's memory, and the Service would send its next request to another pod" }}
+{{- if and (include "mcp-server.sticky" .) (gt (int .Values.replicaCount) 1) (ne (toString .Values.service.sessionAffinity) "ClientIP") }}
+{{- fail "replicaCount above 1 with server.transport sse or server.stateful true needs service.sessionAffinity ClientIP: supergateway keeps each client's connection or session in one pod's memory, and without it the Service would send the next request to another pod" }}
 {{- end }}
 {{- if and .Values.existingSecret .Values.secrets }}
 {{- fail "set existingSecret or secrets, not both: with existingSecret the chart creates no Secret, so the values under secrets would be dropped" }}
@@ -24,6 +24,15 @@
 {{- fail "extraVolumeMounts: /tmp is already mounted by the chart" }}
 {{- end }}
 {{- end }}
+{{- $containerNames := list .Chart.Name }}
+{{- range $list := list "initContainers" "extraContainers" }}
+{{- range index $.Values $list }}
+{{- if has .name $containerNames }}
+{{- fail (printf "%s: the container name %q is already in use" $list .name) }}
+{{- end }}
+{{- $containerNames = append $containerNames .name }}
+{{- end }}
+{{- end }}
 {{- $envNames := list }}
 {{- range .Values.extraEnv }}
 {{- $envNames = append $envNames .name }}
@@ -41,8 +50,21 @@ metadata:
   name: {{ include "mcp-server.fullname" . | quote }}
   labels:
     {{- include "mcp-server.labels" . | nindent 4 }}
+  {{- with .Values.deploymentAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
+  {{- /* The autoscaler owns the count: setting it here would reset it on every upgrade. */}}
+  {{- if not (.Values.autoscaling).enabled }}
   replicas: {{ .Values.replicaCount }}
+  {{- end }}
+  {{- if not (kindIs "invalid" .Values.revisionHistoryLimit) }}
+  revisionHistoryLimit: {{ int64 .Values.revisionHistoryLimit }}
+  {{- end }}
+  {{- with .Values.minReadySeconds }}
+  minReadySeconds: {{ int64 . }}
+  {{- end }}
   {{- with .Values.strategy }}
   strategy:
     {{- toYaml . | nindent 4 }}
@@ -70,6 +92,9 @@ spec:
       {{- end }}
       labels:
         {{- include "mcp-server.selectorLabels" . | nindent 8 }}
+        {{- with include "mcp-server.commonLabels" (dict "labels" .Values.commonLabels "except" .Values.podLabels) | trim }}
+        {{- . | nindent 8 }}
+        {{- end }}
         {{- with .Values.podLabels }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -81,17 +106,35 @@ spec:
       serviceAccountName: {{ include "mcp-server.serviceAccountName" . | quote }}
       automountServiceAccountToken: {{ .Values.serviceAccount.automount | default false }}
       enableServiceLinks: {{ .Values.enableServiceLinks | default false }}
-      {{- with .Values.imagePullSecrets }}
+      {{- with include "mcp-server.imagePullSecrets" . }}
       imagePullSecrets:
+        {{- . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.runtimeClassName }}
+      runtimeClassName: {{ . | quote }}
+      {{- end }}
+      {{- with .Values.hostAliases }}
+      hostAliases:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.dnsPolicy }}
+      dnsPolicy: {{ . }}
+      {{- end }}
+      {{- with .Values.dnsConfig }}
+      dnsConfig:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- with .Values.initContainers }}
+      initContainers:
+        {{- include "mcp-server.containers" (dict "containers" . "securityContext" $.Values.securityContext) | nindent 8 }}
+      {{- end }}
       containers:
         - name: {{ .Chart.Name | quote }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
-          image: "{{ include "mcp-server.image" .Values.image }}"
+          image: "{{ include "mcp-server.image" (dict "image" .Values.image "global" .Values.global) }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           {{- if eq .Values.mode "supergateway" }}
           args:
@@ -190,6 +233,9 @@ spec:
             {{- with .Values.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
+        {{- with .Values.extraContainers }}
+        {{- include "mcp-server.containers" (dict "containers" . "securityContext" $.Values.securityContext) | nindent 8 }}
+        {{- end }}
       volumes:
         - name: tmp
           emptyDir:
