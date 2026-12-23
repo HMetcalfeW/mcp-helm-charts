@@ -346,7 +346,7 @@ An unknown value, such as `comand` or `server.statefull`, fails the install or u
 
 ## Upgrading
 
-From 0.5.x or 0.6.0 there is nothing to change, unless a parent chart sets `global.imageRegistry` or `global.imagePullSecrets`: ignored until now, they apply to the server and test images. If you patched the Deployment's strategy by hand, set it in `strategy` too, or Helm 4 reports a conflict.
+From 0.5.x or 0.6.0 there is nothing to change, unless a parent chart sets `global.imageRegistry` or `global.imagePullSecrets`: ignored until now, they apply to the server and test images. If you patched the Deployment's strategy by hand, set it in `strategy` too, or Helm 3 resets it and Helm 4 reports a conflict.
 
 Pass your values file or use `--reset-then-reuse-values` (Helm 3.14 or newer). Do not use `--reuse-values`: it keeps the old release's values and does not pick up new defaults (from 0.3.x, that keeps the 3.4.1 image, which never stops its `streamableHttp` server processes). With `env` or `config.files`, or with `secrets` and no `existingSecret`, the pod restarts when the chart version changes. Changing `nameOverride` changes the Deployment's immutable selector: the upgrade fails, or resources are replaced under new names.
 

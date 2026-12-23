@@ -93,11 +93,12 @@ free_port() {
     s.listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); });'
 }
 
-# beside NAME MCP_EXPECT PORT PATH: one run of the script, its output and status kept in files.
+# beside NAME MCP_EXPECT PORT PATH: one run of the script, its output, status and seconds kept in files.
 beside() {
-  local got=0
+  local got=0 start=$SECONDS
   env "MCP_EXPECT=$2" "MCP_URL=http://127.0.0.1:$3/$4" node -e "$guard$check" >"$tmp/$1" 2>&1 || got=$?
   echo "$got" >"$tmp/$1.status"
+  echo "$((SECONDS - start))" >"$tmp/$1.seconds"
 }
 
 # judge NAME STATUS OUTPUT, as in expect.
@@ -244,6 +245,12 @@ wait "${runs[@]}"
 judge late-tools 0 "$legacy_ok"
 judge late-unauthorized 0 "answered 401"
 judge dead 1 "initialize: connect ECONNREFUSED"
+total=$((total + 1))
+took="$(cat "$tmp/dead.seconds")" # 10 s of tries, and room for a slow machine
+if ((took < 9 || took > 18)); then
+  echo "FAIL: dead: want about 10 s of tries, got ${took} s" >&2
+  failures=$((failures + 1))
+fi
 total=$((total + 1))
 want="initialize${nl}initialize${nl}notifications/initialized${nl}tools/list"
 got="$(LC_ALL=C sort "$tmp/late-requests")"
