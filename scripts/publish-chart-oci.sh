@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Publish one chart to an OCI registry and sign it with cosign, keyless. The archive is the one of the
-# chart's GitHub release, and a tag that exists is never pushed over, so a re-run completes the work.
+# chart's GitHub release and must have the SHA-256 that the published Helm index lists. A tag that
+# exists is never pushed over, so running it again completes the work.
 # Prints a Markdown line with the reference and digest; everything else goes to stderr.
-# Usage: scripts/publish-chart-oci.sh oci://<registry>/<path> <chart dir>
+# Usage: scripts/publish-chart-oci.sh oci://<registry>/<path> <chart dir> <index.yaml>
 # Reads GITHUB_REPOSITORY. Needs helm and cosign logged in to the registry, GH_TOKEN for gh,
 # and, to sign, the job's OIDC token.
 set -euo pipefail
@@ -12,9 +13,11 @@ fail() {
   exit 1
 }
 
-(($# == 2)) && [[ $1 == oci://?* ]] || fail 'usage: publish-chart-oci.sh oci://<registry>/<path> <chart dir>'
+(($# == 3)) && [[ $1 == oci://?* ]] ||
+  fail 'usage: publish-chart-oci.sh oci://<registry>/<path> <chart dir> <index.yaml>'
 remote="${1%/}"
 chart="${2%/}"
+index="$3"
 [[ -n ${GITHUB_REPOSITORY:-} ]] || fail 'GITHUB_REPOSITORY is not set'
 for tool in helm cosign gh ruby; do
   command -v "$tool" >/dev/null 2>&1 || fail "$tool not found"
@@ -42,6 +45,35 @@ puts %w[name version].map { |key|
 RUBY
 }
 
+# Fail unless the Helm index lists this version with the SHA-256 of the archive.
+check_index() { # INDEX NAME VERSION ARCHIVE
+  ruby -Eutf-8:utf-8 -ryaml -rdate -rdigest - "$@" <<'RUBY'
+# encoding: utf-8
+index_path, name, version, archive = ARGV
+begin
+  index = YAML.safe_load(File.read(index_path), permitted_classes: [Date, Time], aliases: true)
+rescue SystemCallError, ArgumentError, Psych::Exception => e
+  abort "#{index_path}: cannot be read as YAML: #{e.message}"
+end
+entries = index['entries'] if index.is_a?(Hash)
+abort "#{index_path}: not a Helm index: no entries mapping" unless entries.is_a?(Hash)
+releases = entries.fetch(name, [])
+unless releases.is_a?(Array) && releases.all? { |release| release.is_a?(Hash) }
+  abort "#{index_path}: entries.#{name} is not a list of releases"
+end
+
+entry = releases.find { |release| release['version'] == version }
+abort "#{index_path}: does not list #{name} #{version}" unless entry
+
+digest = entry['digest']
+unless digest.is_a?(String) && digest =~ /\A[0-9a-f]{64}\z/
+  abort "#{index_path}: #{name} #{version} has no SHA-256 digest"
+end
+actual = Digest::SHA256.file(archive).hexdigest
+abort "#{name}-#{version}.tgz has SHA-256 #{actual}, the index lists #{digest}" unless actual == digest
+RUBY
+}
+
 meta="$(read_chart "$chart/Chart.yaml")" || fail "cannot read the chart in $chart"
 read -r name version <<<"$meta"
 
@@ -57,6 +89,9 @@ archive="$work/release/$release.tgz"
 gh release download "$release" --repo "$GITHUB_REPOSITORY" --pattern "$release.tgz" --dir "$work/release" >&2 ||
   fail "cannot download $release.tgz from the GitHub release $release"
 [[ -f $archive ]] || fail "the GitHub release $release gave no $release.tgz"
+# Before any registry call: only what the Helm repository serves is pushed or signed.
+check_index "$index" "$name" "$version" "$archive" ||
+  fail "$release.tgz cannot be matched to the published index; nothing was pushed or signed"
 
 # Only helm's own "not found" for this very tag means it is absent. Any other error stops here.
 status=0

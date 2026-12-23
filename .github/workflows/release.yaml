@@ -1,8 +1,9 @@
 name: Release Charts
 
 # A merge that raises a chart version is tested, then waits for approval of the `release`
-# environment. With nothing unpublished the run ends at `detect`. A manual start is for retries, but
-# not of a failed GHCR step: the index already lists the chart then, so re-run the failed jobs instead.
+# environment; `sign-oci` then puts the charts on GHCR. With nothing unpublished a push ends at
+# `detect`. A manual start is for retries: with nothing unpublished it goes on to `sign-oci`, which
+# signs what the index already lists, without approval.
 on:
   push:
     branches:
@@ -70,9 +71,6 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: write
-      # Push charts to GHCR, and sign them with the run's own identity (no key).
-      packages: write
-      id-token: write
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -90,12 +88,6 @@ jobs:
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
         with:
           version: v3.17.1
-
-      - name: Install cosign
-        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
-        with:
-          # The action's own default is v3.1.5.
-          cosign-release: v3.1.7
 
       # The index as it is now, not as `detect` saw it: a run approved late must not publish an older version.
       - name: Refuse a version lower than a published one
@@ -123,6 +115,47 @@ jobs:
             exit 1
           fi
 
+  # A job of its own: chart-releaser downloads its binary without a checksum, so its job must not
+  # hold the signing rights.
+  sign-oci:
+    needs: [detect, release]
+    # !cancelled() drops the implicit success(), which a skipped `release` would fail.
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      (needs.release.result == 'success' ||
+      (needs.release.result == 'skipped' && github.event_name == 'workflow_dispatch' &&
+      needs.detect.result == 'success' && needs.detect.outputs.charts == ''))
+    runs-on: ubuntu-latest
+    concurrency:
+      group: sign-oci
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      # Push charts to GHCR, and sign them with the run's own identity (no key).
+      packages: write
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
+        with:
+          version: v3.17.1
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
+        with:
+          # The action's own default is v3.1.5.
+          cosign-release: v3.1.7
+
+      - name: Read the published index
+        run: |
+          git fetch --depth=1 origin gh-pages
+          git show FETCH_HEAD:index.yaml > "$RUNNER_TEMP/index.yaml"
+
       # helm and cosign each keep their own registry credentials.
       - name: Log in to GHCR
         env:
@@ -137,9 +170,10 @@ jobs:
         run: |
           echo '## Signed OCI charts' >> "$GITHUB_STEP_SUMMARY"
           for chart in charts/*/; do
-            if ! scripts/publish-chart-oci.sh "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts" "$chart" >> "$GITHUB_STEP_SUMMARY"; then
-              echo "::error::$chart is not published and signed on GHCR. Re-run the failed jobs of this run (within 30 days):" \
-                "a new run finds nothing to publish and does not get this far"
+            if ! scripts/publish-chart-oci.sh "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts" "$chart" \
+              "$RUNNER_TEMP/index.yaml" >> "$GITHUB_STEP_SUMMARY"; then
+              echo "::error::$chart is not published and signed on GHCR. For a passing fault, re-run the failed jobs" \
+                "(within 30 days); for a bug, merge the fix and start a run by hand"
               exit 1
             fi
           done

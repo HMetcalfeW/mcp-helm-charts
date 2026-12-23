@@ -88,7 +88,7 @@ mkdir -p "$9"
 cp "$STATE/releases/$3/$7" "$9/$7"
 STUB
 
-# fixture: chart demo 1.2.3 with a GitHub release, nothing in the registry yet
+# fixture: chart demo 1.2.3 with a GitHub release and in the index, nothing in the registry yet
 fixture() {
   cd "$tmp"
   rm -rf work "$STATE"
@@ -102,12 +102,20 @@ chart_version() { # VERSION
   printf '%s\n' 'name: demo' "version: $1" >charts/demo/Chart.yaml
   mkdir -p "$STATE/releases/demo-$1"
   printf 'archive of demo %s\n' "$1" >"$STATE/releases/demo-$1/demo-$1.tgz"
+  write_index "$1" "$(sha256 "$STATE/releases/demo-$1/demo-$1.tgz")"
+}
+sha256() { ruby -rdigest -e 'print Digest::SHA256.file(ARGV.first).hexdigest' "$1"; }
+# index.yaml lists an older release first, so the entry has to be picked by its version
+write_index() { # VERSION DIGEST (empty: an entry without one)
+  printf '%s\n' 'apiVersion: v1' 'entries:' '  demo:' \
+    '  - version: 1.0.0' "    digest: $(printf '0%.0s' {1..64})" \
+    "  - version: $1" ${2:+"    digest: $2"} >index.yaml
 }
 published() { cp "$STATE/releases/demo-1.2.3/demo-1.2.3.tgz" "$STATE/registry/demo:1.2.3"; }
 
 # run [ARG...]: run the publisher, keeping its status, stdout, stderr and calls
 run() {
-  (($#)) || set -- oci://ghcr.io/octo/charts charts/demo/
+  (($#)) || set -- oci://ghcr.io/octo/charts charts/demo/ index.yaml
   : >"$STATE/calls"
   status=0
   out="$(GITHUB_REPOSITORY="${repository-Octo/charts-repo}" PATH="${run_path-$tmp/bin:$PATH}" \
@@ -192,17 +200,33 @@ for error in \
   refuses "pull error '$error'" 'cannot tell whether' 0 0
 done
 
-# no release archive: the registry is not even asked
-missing() { # LABEL CHANGE MESSAGE
+# no release archive, or one the index does not vouch for: the registry is not even asked
+unasked() { # LABEL CHANGE MESSAGE
   fixture
   eval "$2"
   run
   refuses "$1" "$3" 0 0
   check "$1: no registry call" '[[ $(count helm) == 0 && $(count cosign) == 0 ]]'
 }
-missing 'no release' 'rm -r "$STATE/releases/demo-1.2.3"' 'cannot download demo-1.2.3.tgz'
-missing 'release without the archive' 'rm "$STATE/releases/demo-1.2.3/demo-1.2.3.tgz"' 'cannot download demo-1.2.3.tgz'
-missing 'gh downloads nothing' 'export NO_ASSET=1' 'gave no demo-1.2.3.tgz'
+unasked 'no release' 'rm -r "$STATE/releases/demo-1.2.3"' 'cannot download demo-1.2.3.tgz'
+unasked 'release without the archive' 'rm "$STATE/releases/demo-1.2.3/demo-1.2.3.tgz"' 'cannot download demo-1.2.3.tgz'
+unasked 'gh downloads nothing' 'export NO_ASSET=1' 'gave no demo-1.2.3.tgz'
+
+other="$(printf 'b%.0s' {1..64})"
+unasked 'version not in the index' 'write_index 1.2.2 "$other"' 'does not list demo 1.2.3'
+unasked 'chart not in the index' 'echo "entries: {}" >index.yaml' 'does not list demo 1.2.3'
+unasked 'other digest' 'write_index 1.2.3 "$other"' "the index lists $other"
+unasked 'archive changed since it was indexed' 'echo more >>"$STATE/releases/demo-1.2.3/demo-1.2.3.tgz"' 'has SHA-256'
+unasked 'other digest, published and signed' 'published; touch "$STATE/signed"; write_index 1.2.3 "$other"' 'has SHA-256'
+unasked 'no digest in the entry' 'write_index 1.2.3 ""' 'has no SHA-256 digest'
+unasked 'short digest in the entry' 'write_index 1.2.3 abc' 'has no SHA-256 digest'
+unasked 'number as digest' 'write_index 1.2.3 123' 'has no SHA-256 digest'
+unasked 'no index' 'rm index.yaml' 'cannot be read'
+unasked 'index is not YAML' 'echo "entries: [" >index.yaml' 'cannot be read'
+unasked 'index without entries' 'echo "apiVersion: v1" >index.yaml' 'no entries mapping'
+unasked 'index is not a mapping' 'echo "- demo" >index.yaml' 'no entries mapping'
+unasked 'entries of the chart not a list' 'printf "%s\n" "entries:" "  demo: 1.2.3" >index.yaml' 'is not a list of releases'
+unasked 'release not a mapping' 'printf "%s\n" "entries:" "  demo: [1.2.3]" >index.yaml' 'is not a list of releases'
 
 fixture
 export NO_DIGEST=1
@@ -255,9 +279,10 @@ rejects() { # LABEL CHANGE MESSAGE [ARG...]
   check "$label: no calls" '[[ -z $calls ]]'
 }
 rejects 'one argument' ':' 'usage:' oci://ghcr.io/octo/charts
-rejects 'three arguments' ':' 'usage:' oci://ghcr.io/octo/charts charts/demo extra
-rejects 'not an OCI remote' ':' 'usage:' https://ghcr.io/octo/charts charts/demo
-rejects 'empty OCI remote' ':' 'usage:' oci:// charts/demo
+rejects 'no index argument' ':' 'usage:' oci://ghcr.io/octo/charts charts/demo
+rejects 'four arguments' ':' 'usage:' oci://ghcr.io/octo/charts charts/demo index.yaml extra
+rejects 'not an OCI remote' ':' 'usage:' https://ghcr.io/octo/charts charts/demo index.yaml
+rejects 'empty OCI remote' ':' 'usage:' oci:// charts/demo index.yaml
 rejects 'no repository' 'repository=' 'GITHUB_REPOSITORY is not set'
 rejects 'no Chart.yaml' 'rm charts/demo/Chart.yaml' 'cannot be read'
 rejects 'bad YAML' 'echo "name: [" >charts/demo/Chart.yaml' 'cannot be read'
