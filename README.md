@@ -8,6 +8,7 @@ One Helm chart, `mcp-server`, that runs a stdio or HTTP [Model Context Protocol]
 
 ```bash
 helm repo add mcp-helm-charts https://hmetcalfew.github.io/mcp-helm-charts
+helm repo update
 helm install fetch mcp-helm-charts/mcp-server --set command="uvx mcp-server-fetch" --wait
 helm test fetch
 kubectl port-forward svc/fetch-mcp-server 8000:8000

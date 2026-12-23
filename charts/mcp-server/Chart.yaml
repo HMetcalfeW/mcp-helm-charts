@@ -31,7 +31,10 @@ annotations:
   artifacthub.io/images: |
     - name: supergateway
       image: supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
+  artifacthub.io/containsSecurityUpdates: "true"
   artifacthub.io/changes: |
+    - kind: security
+      description: "With server.transport sse, a reply goes only to the client that asked; supergateway 3.4.1 sent every reply to every connected client"
     - kind: changed
       description: "Breaking: unknown or misspelled values now fail the install or upgrade"
     - kind: changed

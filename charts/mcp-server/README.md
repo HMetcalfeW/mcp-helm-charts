@@ -176,6 +176,7 @@ An unknown value, such as `comand` or `server.statefull`, fails the install or u
 
 Upgrade with your values file, or with `--reset-then-reuse-values` (Helm 3.14 or newer). Do not use `--reuse-values`: it keeps the old defaults, including the 3.4.1 image, which never stops its `streamableHttp` server processes.
 
+- With `sse`, each connection now gets its own server process and sees only its own replies; 3.4.1 shared one process and sent every reply to every connected client. State in the server's memory no longer survives a reconnect.
 - Unknown values now fail. Fix or remove each key named, including your own top-level keys such as YAML anchors; `--reset-then-reuse-values` carries them over, so use a corrected values file.
 - Remove `image.tag: 3.4.1-uvx` if you set it: it keeps the process leak and ignores `server.healthCheck`.
 - `env.HOME: /tmp` and `--stateful --sessionTimeout` in `server.extraArgs` still work and are not doubled. Remove them unless you want sessions.
