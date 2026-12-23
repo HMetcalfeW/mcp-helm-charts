@@ -25,7 +25,7 @@ Add supergateway flags with `server.extraArgs`, but use a chart value where one 
 | `tools` (default) | `initialize` succeeds and `tools/list` returns at least one tool. No tool is called. |
 | `unauthorized` | A request without a token is answered 401. For a server that requires one, including supergateway with `SUPERGATEWAY_API_KEY`. Tools are not checked. |
 
-Run it once the pod is Ready (`--wait`): the test does not wait for the server. There is no test for the `sse` transport. Set `helmTest.enabled: false` where a NetworkPolicy or service mesh blocks traffic from another pod to the Service. The test pod runs the supergateway image in native mode too (`helmTest.image`). It uses your `imagePullSecrets`, `nodeSelector` and `tolerations`. It remains after the run and after `helm uninstall`: `kubectl delete pod fetch-mcp-server-test`.
+Run it once the pod is Ready (`--wait`): the test does not wait for the server. There is no test for the `sse` transport. The chart's [NetworkPolicy](#networkpolicy) admits the test pod; set `helmTest.enabled: false` where another policy or a service mesh blocks it. The test pod runs the supergateway image in native mode too (`helmTest.image`). It uses your `imagePullSecrets`, `nodeSelector` and `tolerations`. It remains after the run and after `helm uninstall`: `kubectl delete pod fetch-mcp-server-test`.
 
 ## Native mode
 
@@ -74,7 +74,28 @@ Alternatively, `secrets` makes the chart create the Secret. Keep those values in
 
 - In supergateway mode, a `SUPERGATEWAY_API_KEY` entry in your Secret, a long random string, requires `Authorization: Bearer <key>` from clients. The probes do not need it.
 - In native mode, only your server's own authentication protects it.
-- Traffic is plain HTTP, and the chart creates no NetworkPolicy and no Ingress. Limit access with your own NetworkPolicy. Do not expose the Service outside the cluster without an authenticating TLS proxy.
+- Traffic is plain HTTP, and the chart creates no Ingress. Its [NetworkPolicy](#networkpolicy) is off by default. Do not expose the Service outside the cluster without an authenticating TLS proxy.
+
+## NetworkPolicy
+
+With `networkPolicy.enabled: true`, only the `allowFrom` peers reach the server, on `server.port` and the `extraPorts` container ports, and the `helm test` pod on `server.port`. A network plugin that does not enforce NetworkPolicy accepts the object and ignores it. The default peer admits the release's namespace; add a `namespaceSelector` peer for a gateway elsewhere. `allowFrom: []` admits the test pod alone.
+
+Egress stays open until you set `egress`. A stdio server run with `uvx` or `npx` needs its package registry at start. This allows DNS to any destination, and HTTPS to any IPv4 address, private ones included, except 169.254.169.254:
+
+```yaml
+networkPolicy:
+  enabled: true
+  egress:
+    - ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+    - ports:
+        - {port: 443, protocol: TCP}
+      to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [169.254.169.254/32]
+```
 
 ## Sessions, replicas and rollout
 
@@ -127,7 +148,7 @@ A `preStop` hook runs within `terminationGracePeriodSeconds`; in supergateway mo
 
 ## Parameters
 
-An unknown value, such as `comand` or `server.statefull`, fails the install or upgrade. Keys inside free-form values (`env`, `secrets`, `resources`, annotations, labels, probes, security contexts, `extra*` entries other than `extraPorts`, `strategy`, `lifecycle`, scheduling) are not checked. `global` and `enabled` are accepted for [parent charts](https://helm.sh/docs/chart_template_guide/subcharts_and_globals/) and ignored.
+An unknown value, such as `comand` or `server.statefull`, fails the install or upgrade. Keys inside free-form values (`env`, `secrets`, `resources`, annotations, labels, probes, security contexts, `extra*` entries other than `extraPorts`, `networkPolicy` peers and egress rules, `strategy`, `lifecycle`, scheduling) are not checked. `global` and `enabled` are accepted for [parent charts](https://helm.sh/docs/chart_template_guide/subcharts_and_globals/) and ignored.
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
@@ -136,6 +157,7 @@ An unknown value, such as `comand` or `server.statefull`, fails the install or u
 | `nativeCommand`, `nativeArgs` | Native mode: an empty `nativeCommand` runs the image's ENTRYPOINT; `nativeArgs` replaces its CMD | `[]` |
 | `image.repository` | Image repository | `supercorp/supergateway` |
 | `image.tag` | Image tag | `4.5.0-uvx`, pinned by digest |
+| `image.digest` | `sha256:` digest; replaces one in `image.tag` | `""` |
 | `image.pullPolicy`, `imagePullSecrets` | How the image is pulled | `IfNotPresent`, `[]` |
 | `server.transport` | `streamableHttp` or `sse` (supergateway mode) | `streamableHttp` |
 | `server.port` | Port the container listens on | `8000` |
@@ -148,6 +170,7 @@ An unknown value, such as `comand` or `server.statefull`, fails the install or u
 | `helmTest.enabled` | Add the [`helm test`](#helm-test) pod | `true` |
 | `helmTest.expect` | `tools` or `unauthorized` | `tools` |
 | `helmTest.image.repository`, `.tag` | Image for the test pod; needs `node` | `supercorp/supergateway`, `4.5.0-uvx` pinned by digest |
+| `helmTest.image.digest` | As `image.digest`, for the test pod | `""` |
 | `replicaCount` | Number of pods | `1` |
 | `strategy` | Deployment strategy | `{}` |
 | `resources.requests` | CPU and memory requests | `50m`, `512Mi` |
@@ -155,8 +178,12 @@ An unknown value, such as `comand` or `server.statefull`, fails the install or u
 | `service.type` | `ClusterIP`, `NodePort` or `LoadBalancer` | `ClusterIP` |
 | `service.port` | Service port; forwards to `server.port` | `8000` |
 | `service.annotations` | Annotations on the Service | `{}` |
+| `service.appProtocol` | `appProtocol` of the `http` port; for agentgateway, `agentgateway.dev/mcp` (streamable HTTP) or `agentgateway.dev/mcp-sse` (SSE) | `""` |
 | `service.loadBalancerSourceRanges` | CIDRs allowed to reach a `LoadBalancer`, if the provider enforces it; fails with another type | `[]` |
 | `extraPorts` | Extra ports: `name` (unique, not `http`), `containerPort`, `servicePort` (default `containerPort`) | `[]` |
+| `networkPolicy.enabled` | Create the [NetworkPolicy](#networkpolicy) | `false` |
+| `networkPolicy.allowFrom` | Peers that may connect | `[{podSelector: {}}]` |
+| `networkPolicy.egress` | Egress rules; empty leaves egress open | `[]` |
 | `env`, `secrets` | String environment variables, in a ConfigMap or a Secret | `{}` |
 | `existingSecret` | Secret to load instead of `secrets` | `""` |
 | `extraEnv`, `extraEnvFrom` | A container's `env` and `envFrom` entries | `[]` |
@@ -171,10 +198,14 @@ An unknown value, such as `comand` or `server.statefull`, fails the install or u
 | `podSecurityContext`, `securityContext` | See [Security notes](#security-notes) | |
 | `terminationGracePeriodSeconds` | Seconds the pod has to stop | `15` |
 | `nodeSelector`, `tolerations`, `affinity` | Scheduling | empty |
+| `topologySpreadConstraints` | An entry without a `labelSelector` gets the chart's selector labels | `[]` |
+| `priorityClassName` | PriorityClass of the server pod | `""` |
 
-## Upgrading from 0.3.x
+## Upgrading
 
-Upgrade with your values file, or with `--reset-then-reuse-values` (Helm 3.14 or newer). Do not use `--reuse-values`: it keeps the old defaults, including the 3.4.1 image, which never stops its `streamableHttp` server processes.
+Pass your values file or use `--reset-then-reuse-values` (Helm 3.14 or newer). Do not use `--reuse-values`: it keeps the old release's values and does not pick up new defaults (from 0.3.x, that keeps the 3.4.1 image, which never stops its `streamableHttp` server processes). With `env`, or with `secrets` and no `existingSecret`, the pod restarts when the chart version changes. Changing `nameOverride` changes the Deployment's immutable selector: the upgrade fails, or resources are replaced under new names.
+
+### From 0.3.x
 
 - With `sse`, each connection now gets its own server process and sees only its own replies; 3.4.1 shared one process and sent every reply to every connected client. State in the server's memory no longer survives a reconnect. A server that exits no longer restarts the pod.
 - Unknown values now fail. Fix or remove each key named, including your own top-level keys such as YAML anchors; `--reset-then-reuse-values` carries them over, so use a corrected values file.
@@ -194,5 +225,3 @@ Upgrade with your values file, or with `--reset-then-reuse-values` (Helm 3.14 or
 - A server that calls the Kubernetes API needs `serviceAccount.automount: true`; one that reads `*_SERVICE_HOST` variables needs `enableServiceLinks: true`.
 - `replicaCount` above 1 with `sse` or sessions now fails to render.
 - The `app.kubernetes.io/version` label changes from `latest` to `4.5.0`. It is not in the selector.
-
-On any upgrade, with `env`, or with `secrets` and no `existingSecret`, the pod restarts when the chart version changes. Changing `nameOverride` changes the Deployment's immutable selector: the upgrade fails, or resources are replaced under new names.

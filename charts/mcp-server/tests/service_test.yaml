@@ -153,6 +153,42 @@ tests:
           path: spec.ports[1].port
           value: 8000
 
+  - it: should set appProtocol on the http port only
+    set:
+      service.appProtocol: agentgateway.dev/mcp
+      extraPorts:
+        - name: second
+          containerPort: 8001
+    asserts:
+      - equal:
+          path: spec.ports
+          value:
+            - name: http
+              port: 8000
+              targetPort: http
+              protocol: TCP
+              appProtocol: agentgateway.dev/mcp
+            - name: second
+              port: 8001
+              targetPort: second
+              protocol: TCP
+
+  - it: should set appProtocol in native mode
+    set:
+      mode: native
+      service.appProtocol: "true"
+    asserts:
+      - equal:
+          path: spec.ports[0].appProtocol
+          value: "true"
+
+  - it: should reject a service.appProtocol that is not a string
+    set:
+      service.appProtocol: 5
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)service[./]appProtocol\\b"
+
   - it: should use nameOverride in the name and selector
     set:
       nameOverride: fetch

@@ -148,6 +148,70 @@ tests:
           path: spec.containers[0].imagePullPolicy
           value: Always
 
+  - it: should add helmTest.image.digest in place of the digest in the default tag
+    set:
+      helmTest.image.digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    asserts:
+      - equal:
+          path: spec.containers[0].image
+          value: supercorp/supergateway:4.5.0-uvx@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+  - it: should render repository@digest with a null helmTest.image.tag
+    set:
+      helmTest.image.tag: null
+      helmTest.image.digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    asserts:
+      - equal:
+          path: spec.containers[0].image
+          value: supercorp/supergateway@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+  - it: should use each image's own digest in native mode
+    set:
+      mode: native
+      image.digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      helmTest.image.tag: "1.0.0"
+      helmTest.image.digest: sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+    asserts:
+      - equal:
+          path: spec.containers[0].image
+          value: supercorp/supergateway:1.0.0@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+
+  - it: should carry neither the priority class nor the spread constraints
+    set:
+      priorityClassName: platform
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+    asserts:
+      - notExists:
+          path: spec.priorityClassName
+      - notExists:
+          path: spec.topologySpreadConstraints
+
+  # 57 characters and "-test": cut to 58 and suffixed, it would be itself again.
+  - it: should not take the server's name label when the nameOverride ends in -test
+    set:
+      nameOverride: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-test
+    asserts:
+      - equal:
+          path: metadata.labels["app.kubernetes.io/name"]
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-test
+
+  - it: should reject a helmTest.image.digest that is not a string
+    set:
+      helmTest.image.digest: 5
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)helmTest[./]image[./]digest\\b"
+
+  - it: should reject a helmTest.image.digest without its algorithm
+    set:
+      helmTest.image.digest: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)helmTest[./]image[./]digest\\b"
+
   - it: should render nothing when helmTest is disabled
     set:
       helmTest.enabled: false

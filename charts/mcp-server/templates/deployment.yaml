@@ -75,6 +75,9 @@ spec:
         {{- end }}
     spec:
       terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . | quote }}
+      {{- end }}
       serviceAccountName: {{ include "mcp-server.serviceAccountName" . | quote }}
       automountServiceAccountToken: {{ .Values.serviceAccount.automount | default false }}
       enableServiceLinks: {{ .Values.enableServiceLinks | default false }}
@@ -88,7 +91,7 @@ spec:
         - name: {{ .Chart.Name | quote }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          image: "{{ include "mcp-server.image" .Values.image }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           {{- if eq .Values.mode "supergateway" }}
           args:
@@ -210,4 +213,15 @@ spec:
       {{- with .Values.tolerations }}
       tolerations:
         {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- range . }}
+        {{- $constraint := . }}
+        {{- if kindIs "invalid" .labelSelector }}
+        {{- $selector := dict "matchLabels" (include "mcp-server.selectorLabels" $ | fromYaml) }}
+        {{- $constraint = set (deepCopy .) "labelSelector" $selector }}
+        {{- end }}
+        {{- toYaml (list $constraint) | nindent 8 }}
+        {{- end }}
       {{- end }}
