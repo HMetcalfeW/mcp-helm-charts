@@ -90,15 +90,23 @@ jobs:
           version: v3.17.1
 
       # The index as it is now, not as `detect` saw it: a run approved late must not publish an older version.
-      - name: Refuse a version lower than a published one
+      # A release that a failed run left keeps its asset, so the index must get that archive's digest.
+      - name: Package the unpublished charts
+        id: package
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           git fetch origin gh-pages
           git show FETCH_HEAD:index.yaml > "$RUNNER_TEMP/index.yaml"
-          scripts/list-unpublished-charts.sh "$RUNNER_TEMP/index.yaml"
+          packaged=$(scripts/package-unpublished-charts.sh "$RUNNER_TEMP/index.yaml" .cr-release-packages)
+          echo "packaged=${packaged:+true}" >> "$GITHUB_OUTPUT"
 
+      # `cr upload` fails on an empty folder.
       - name: Run chart-releaser
+        if: steps.package.outputs.packaged == 'true'
         uses: helm/chart-releaser-action@92c6b97fa9f664492a2592e0d1d80bc6bf378957  # v1.9.0
         with:
+          skip_packaging: true
           # Without this, a re-run fails on the release that the first run already made.
           skip_existing: true
         env:
@@ -110,8 +118,8 @@ jobs:
           git show FETCH_HEAD:index.yaml > "$RUNNER_TEMP/index.yaml"
           missing=$(scripts/list-unpublished-charts.sh "$RUNNER_TEMP/index.yaml")
           if [[ -n "$missing" ]]; then
-            echo "::error::not in the published index: ${missing//$'\n'/ }. While main has not moved, re-run or start a new run;" \
-              "once it has, re-run the failed jobs of its first release run (within 30 days) or bump the version"
+            echo "::error::not in the published index: ${missing//$'\n'/ }. While main has this version, re-run the failed jobs" \
+              "(within 30 days) or start a new run; a release left without its archive must be deleted first"
             exit 1
           fi
 

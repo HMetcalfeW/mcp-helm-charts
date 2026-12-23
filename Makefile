@@ -75,6 +75,10 @@ test-summarize-unpublished-charts: ## Test the script that summarizes what a rel
 test-publish-chart-oci: ## Test the script that publishes and signs a chart on an OCI registry
 	bash scripts/tests/test-publish-chart-oci.sh
 
+.PHONY: test-package-unpublished-charts
+test-package-unpublished-charts: ## Test the script that packages what a release uploads and indexes
+	bash scripts/tests/test-package-unpublished-charts.sh
+
 # ── Helm Test Script ─────────────────────────────────────────────────────────
 .PHONY: test-mcp-check
 test-mcp-check: ## Test the mcp-server helm test script against a mock server (needs node)
@@ -113,7 +117,7 @@ kind-teardown: ## Delete kind test cluster
 
 # ── CI ───────────────────────────────────────────────────────────────────────
 .PHONY: ci
-ci: lint test test-mcp-check test-alias test-install-charts test-list-unpublished-charts test-summarize-unpublished-charts test-publish-chart-oci check-skills check-presets ## Run lint + unit + script + skill + preset checks (CI shortcut)
+ci: lint test test-mcp-check test-alias test-install-charts test-list-unpublished-charts test-summarize-unpublished-charts test-publish-chart-oci test-package-unpublished-charts check-skills check-presets ## Run lint + unit + script + skill + preset checks (CI shortcut)
 
 # ── Help ─────────────────────────────────────────────────────────────────────
 .PHONY: help
