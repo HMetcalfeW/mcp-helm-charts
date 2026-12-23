@@ -10,6 +10,8 @@ nativeArgs: []
 
 # Native mode: set repository and tag to your server's image.
 image:
+  # Registry put before repository; wins over global.imageRegistry.
+  registry: ""
   repository: supercorp/supergateway
   tag: "4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9"
   # sha256:<64 hex>; replaces a digest in tag.
@@ -17,6 +19,14 @@ image:
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
+
+# Values a parent chart shares with its subcharts; they can also be set here.
+# global:
+#   # Registry for the server and test images; their own registry wins.
+#   imageRegistry: registry.example.com
+#   # Pull secrets for the server and test pods, listed ahead of imagePullSecrets.
+#   imagePullSecrets:
+#     - name: registry
 
 server:
   # streamableHttp or sse (supergateway mode).
@@ -36,11 +46,38 @@ server:
   # Extra supergateway flags. Readable in the pod spec: no credentials.
   extraArgs: []
 
-# Must stay 1 with sse or stateful sessions.
+# Above 1 with sse or stateful sessions needs service.sessionAffinity ClientIP.
 replicaCount: 1
 
 # For {type: Recreate}, set it at the first install: see "Sessions, replicas and rollout" in README.md.
 strategy: {}
+# Old ReplicaSets to keep; unset leaves the Kubernetes default.
+# revisionHistoryLimit: 10
+# Seconds a new pod must stay ready to count as available; 0 leaves it unset.
+minReadySeconds: 0
+# Annotations on the Deployment, not its pods.
+deploymentAnnotations: {}
+
+# PodDisruptionBudget for the server pods.
+podDisruptionBudget:
+  enabled: false
+  # A number or percentage; set at most one of the two. Neither: maxUnavailable 1.
+  minAvailable: ""
+  maxUnavailable: ""
+  # IfHealthyBudget or AlwaysAllow; empty leaves the Kubernetes default.
+  unhealthyPodEvictionPolicy: ""
+
+# HorizontalPodAutoscaler for a stateless server; it replaces replicaCount.
+autoscaling:
+  enabled: false
+  # Replica bounds.
+  minReplicas: 1
+  maxReplicas: 3
+  # Average use as a percentage of the resource request; 0 drops the metric.
+  targetCPUUtilizationPercentage: 80
+  targetMemoryUtilizationPercentage: 0
+  # As in the autoscaler's spec.behavior.
+  behavior: {}
 
 # In supergateway mode, /tmp and every server process count against the memory limit.
 resources:
@@ -53,11 +90,23 @@ resources:
 service:
   type: ClusterIP
   port: 8000
+  # Fixed port for type NodePort or LoadBalancer; 0 leaves it unset.
+  nodePort: 0
   annotations: {}
+  # Labels on the Service only.
+  labels: {}
   # appProtocol of the http port. agentgateway: agentgateway.dev/mcp (streamable HTTP) or agentgateway.dev/mcp-sse (SSE).
   appProtocol: ""
-  # Needs type LoadBalancer.
+  # Both need type LoadBalancer.
   loadBalancerSourceRanges: []
+  loadBalancerClass: ""
+  # Cluster or Local; the external one needs type NodePort or LoadBalancer.
+  internalTrafficPolicy: ""
+  externalTrafficPolicy: ""
+  # As in a Service spec.
+  trafficDistribution: ""
+  # None or ClientIP; ClientIP keeps each client address on one pod.
+  sessionAffinity: ""
 
 # Additional ports, for a server with one MCP endpoint per port. servicePort defaults to containerPort.
 extraPorts: []
@@ -74,6 +123,22 @@ networkPolicy:
     - podSelector: {}
   # NetworkPolicy egress rules; empty leaves egress open.
   egress: []
+
+# Gateway API v1 HTTPRoute to the Service; the cluster needs the Gateway API CRDs.
+httpRoute:
+  enabled: false
+  # Gateways to attach to, such as name: my-gateway; required when enabled.
+  parentRefs: []
+  # Host names the route matches.
+  hostnames: []
+  # Added to the HTTPRoute.
+  annotations: {}
+  labels: {}
+  # For the route's one rule; no matches means every path.
+  matches: []
+  filters: []
+  # request and backendRequest durations, such as 30s.
+  timeouts: {}
 
 # Non-sensitive variables, stored in a ConfigMap.
 env: {}
@@ -97,6 +162,40 @@ extraEnvFrom: []
 # As in a pod spec. The volume name tmp and the mount path /tmp are taken.
 extraVolumes: []
 extraVolumeMounts: []
+
+# Files from a ConfigMap, mounted read-only as volume config: no credentials.
+config:
+  # Where the files appear.
+  mountPath: /config
+  # File name to content.
+  files: {}
+  # files:
+  #   server.yaml: |
+  #     key: value
+
+# A PersistentVolumeClaim, kept on uninstall, mounted as volume data.
+persistence:
+  # Adds podSecurityContext.fsGroup when that is unset.
+  enabled: false
+  # Use this claim; none is created.
+  existingClaim: ""
+  # Storage the claim requests.
+  size: 1Gi
+  # Empty uses the cluster's default class.
+  storageClass: ""
+  # Without ReadWriteMany: one replica and strategy Recreate.
+  accessModes:
+    - ReadWriteOnce
+  # Where the volume appears.
+  mountPath: /data
+  # Added to the claim.
+  annotations: {}
+
+# As in a pod spec, name and image required. Readable in the pod spec: no credentials.
+# One without a securityContext key gets the chart's securityContext.
+initContainers: []
+# Listed after the server container.
+extraContainers: []
 
 # Startup and liveness check the port; readiness requests the health path.
 # A handler set here replaces the check; null removes the probe.
@@ -125,6 +224,8 @@ helmTest:
   expect: tools
   # Needs node. Used in both modes.
   image:
+    # Registry put before repository; wins over global.imageRegistry.
+    registry: ""
     repository: supercorp/supergateway
     tag: "4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9"
     digest: ""
@@ -141,6 +242,8 @@ fullnameOverride: ""
 
 podAnnotations: {}
 podLabels: {}
+# Labels on every object and pod; never part of a selector.
+commonLabels: {}
 
 # Inject *_SERVICE_HOST and *_SERVICE_PORT variables for the namespace's Services.
 enableServiceLinks: false
@@ -169,3 +272,10 @@ affinity: {}
 # An entry without a labelSelector gets the chart's selector labels.
 topologySpreadConstraints: []
 priorityClassName: ""
+# RuntimeClass of the server and test pods.
+runtimeClassName: ""
+# As in a pod spec.
+hostAliases: []
+dnsConfig: {}
+# ClusterFirst, ClusterFirstWithHostNet, Default or None; empty leaves it unset.
+dnsPolicy: ""
