@@ -230,7 +230,7 @@ service: {sessionAffinity: ClientIP}
 
 ```yaml
 command: "uvx mcp-server-fetch"
-resources: {requests: {cpu: 500m}} # utilization is a share of this; the default 50m scales out early
+resources: {requests: {cpu: 500m}} # the target is a share of this; at the default 50m, readiness checks alone scale an idle server out
 autoscaling: {enabled: true} # 1 to 3 pods at 80% CPU
 podDisruptionBudget: {enabled: true} # maxUnavailable: 1
 ```
