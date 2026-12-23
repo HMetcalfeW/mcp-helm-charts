@@ -2610,7 +2610,7 @@ tests:
         - '--stateful=true'
     asserts:
       - failedTemplate:
-          errorPattern: "replicaCount above 1 needs a stateless server"
+          errorPattern: "replicaCount above 1 with server.transport sse or server.stateful true needs service.sessionAffinity ClientIP"
 
   - it: should fail on replicas with a quoted --stateful="true"
     template: deployment.yaml
@@ -2620,7 +2620,7 @@ tests:
         - '--stateful="true"'
     asserts:
       - failedTemplate:
-          errorPattern: "replicaCount above 1 needs a stateless server"
+          errorPattern: "replicaCount above 1 with server.transport sse or server.stateful true needs service.sessionAffinity ClientIP"
 
   - it: should fail on replicas with --stateful true as two arguments
     template: deployment.yaml
@@ -2631,7 +2631,7 @@ tests:
         - 'true'
     asserts:
       - failedTemplate:
-          errorPattern: "replicaCount above 1 needs a stateless server"
+          errorPattern: "replicaCount above 1 with server.transport sse or server.stateful true needs service.sessionAffinity ClientIP"
 
   - it: should fail on replicas with a --stateful that follows --stateful=false
     template: deployment.yaml
@@ -2642,7 +2642,7 @@ tests:
         - '--stateful'
     asserts:
       - failedTemplate:
-          errorPattern: "replicaCount above 1 needs a stateless server"
+          errorPattern: "replicaCount above 1 with server.transport sse or server.stateful true needs service.sessionAffinity ClientIP"
 
   - it: should fail on replicas with --stateful before another flag
     template: deployment.yaml
@@ -2654,7 +2654,7 @@ tests:
         - 'none'
     asserts:
       - failedTemplate:
-          errorPattern: "replicaCount above 1 needs a stateless server"
+          errorPattern: "replicaCount above 1 with server.transport sse or server.stateful true needs service.sessionAffinity ClientIP"
 
   # ── Health check ────────────────────────────────────────────────────────────
   - it: should leave the server unchecked with healthCheck gateway
@@ -2848,7 +2848,7 @@ tests:
       server.stateful: true
     asserts:
       - failedTemplate:
-          errorPattern: "replicaCount above 1 needs a stateless server"
+          errorPattern: "replicaCount above 1 with server.transport sse or server.stateful true needs service.sessionAffinity ClientIP"
 
   - it: should fail on replicas with the sse transport
     template: deployment.yaml
@@ -2857,7 +2857,7 @@ tests:
       server.transport: sse
     asserts:
       - failedTemplate:
-          errorPattern: "replicaCount above 1 needs a stateless server"
+          errorPattern: "replicaCount above 1 with server.transport sse or server.stateful true needs service.sessionAffinity ClientIP"
 
   - it: should fail on replicas with --stateful in extraArgs
     template: deployment.yaml
@@ -2867,7 +2867,7 @@ tests:
         - "--stateful"
     asserts:
       - failedTemplate:
-          errorPattern: "replicaCount above 1 needs a stateless server"
+          errorPattern: "replicaCount above 1 with server.transport sse or server.stateful true needs service.sessionAffinity ClientIP"
 
   # ── Values from an older release ────────────────────────────────────────────
   # `helm upgrade --reuse-values` from 0.3.x renders without the newer keys.
@@ -3571,3 +3571,624 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "(- |at '/)enableServiceLinks\\b"
+
+  # ── Sticky servers with replicas ────────────────────────────────────────────
+  - it: should allow replicas for the sse transport with ClientIP affinity
+    template: deployment.yaml
+    set:
+      replicaCount: 2
+      server.transport: sse
+      service.sessionAffinity: ClientIP
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 2
+
+  - it: should allow replicas for stateful sessions with ClientIP affinity
+    template: deployment.yaml
+    set:
+      replicaCount: 2
+      server.stateful: true
+      service.sessionAffinity: ClientIP
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 2
+
+  - it: should fail on replicas for the sse transport with affinity None
+    template: deployment.yaml
+    set:
+      replicaCount: 2
+      server.transport: sse
+      service.sessionAffinity: None
+    asserts:
+      - failedTemplate:
+          errorMessage: >-
+            replicaCount above 1 with server.transport sse or server.stateful true needs
+            service.sessionAffinity ClientIP: supergateway keeps each client's connection or session in one
+            pod's memory, and without it the Service would send the next request to another pod
+
+  - it: should fail on replicas for stateful sessions with affinity None
+    template: deployment.yaml
+    set:
+      replicaCount: 2
+      server.stateful: true
+      service.sessionAffinity: None
+    asserts:
+      - failedTemplate:
+          errorPattern: "needs service.sessionAffinity ClientIP"
+
+  # ── Deployment and pod settings ─────────────────────────────────────────────
+  - it: should set the Deployment and pod settings in supergateway mode
+    template: deployment.yaml
+    set:
+      deploymentAnnotations:
+        reloader.stakater.com/auto: "true"
+      revisionHistoryLimit: 3
+      minReadySeconds: 10
+      runtimeClassName: gvisor
+      hostAliases:
+        - ip: 10.0.0.1
+          hostnames: [api.internal]
+      dnsPolicy: None
+      dnsConfig:
+        nameservers: [10.0.0.2]
+    asserts:
+      - equal:
+          path: metadata.annotations
+          value:
+            reloader.stakater.com/auto: "true"
+      - notExists:
+          path: spec.template.metadata.annotations
+      - equal:
+          path: spec.revisionHistoryLimit
+          value: 3
+      - equal:
+          path: spec.minReadySeconds
+          value: 10
+      - equal:
+          path: spec.template.spec.runtimeClassName
+          value: gvisor
+      - equal:
+          path: spec.template.spec.hostAliases
+          value:
+            - ip: 10.0.0.1
+              hostnames: [api.internal]
+      - equal:
+          path: spec.template.spec.dnsPolicy
+          value: None
+      - equal:
+          path: spec.template.spec.dnsConfig
+          value:
+            nameservers: [10.0.0.2]
+
+  - it: should set the Deployment and pod settings in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      deploymentAnnotations:
+        argocd.argoproj.io/sync-wave: "1"
+      revisionHistoryLimit: 0
+      minReadySeconds: 5
+      runtimeClassName: "true"
+      hostAliases:
+        - ip: 10.0.0.1
+          hostnames: [api.internal]
+      dnsPolicy: ClusterFirstWithHostNet
+      dnsConfig:
+        searches: [internal]
+    asserts:
+      - equal:
+          path: metadata.annotations
+          value:
+            argocd.argoproj.io/sync-wave: "1"
+      - equal:
+          path: spec.revisionHistoryLimit
+          value: 0
+      - equal:
+          path: spec.minReadySeconds
+          value: 5
+      - equal:
+          path: spec.template.spec.runtimeClassName
+          value: "true"
+      - equal:
+          path: spec.template.spec.hostAliases
+          value:
+            - ip: 10.0.0.1
+              hostnames: [api.internal]
+      - equal:
+          path: spec.template.spec.dnsPolicy
+          value: ClusterFirstWithHostNet
+      - equal:
+          path: spec.template.spec.dnsConfig
+          value:
+            searches: [internal]
+
+  - it: should leave minReadySeconds 0 and a null revisionHistoryLimit unset
+    template: deployment.yaml
+    set:
+      minReadySeconds: 0
+      revisionHistoryLimit: null
+    asserts:
+      - notExists:
+          path: spec.minReadySeconds
+      - notExists:
+          path: spec.revisionHistoryLimit
+
+  - it: should leave replicas to the autoscaler in supergateway mode
+    template: deployment.yaml
+    set:
+      autoscaling.enabled: true
+      replicaCount: 2
+    asserts:
+      - isKind:
+          of: Deployment
+      - notExists:
+          path: spec.replicas
+
+  - it: should leave replicas to the autoscaler in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      autoscaling.enabled: true
+    asserts:
+      - notExists:
+          path: spec.replicas
+
+  # ── Added containers ────────────────────────────────────────────────────────
+  # The exact objects: no env, envFrom or volume mount of the server's is added.
+  - it: should give added containers the chart's securityContext and nothing else
+    template: deployment.yaml
+    set:
+      env.LOG_LEVEL: debug
+      secrets.API_TOKEN: dummy-value
+      extraEnv:
+        - name: EXAMPLE
+          value: "on"
+      extraVolumeMounts:
+        - name: cache
+          mountPath: /cache
+      securityContext.runAsUser: 2000
+      initContainers:
+        - name: setup
+          image: busybox:1
+          command: ["true"]
+      extraContainers:
+        - name: helper
+          image: busybox:1
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers
+          value:
+            - name: setup
+              image: busybox:1
+              command: ["true"]
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                runAsUser: 2000
+                capabilities:
+                  drop: [ALL]
+                seccompProfile:
+                  type: RuntimeDefault
+      - lengthEqual:
+          path: spec.template.spec.containers
+          count: 2
+      - equal:
+          path: spec.template.spec.containers[0].name
+          value: mcp-server
+      - equal:
+          path: spec.template.spec.containers[1]
+          value:
+            name: helper
+            image: busybox:1
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              runAsUser: 2000
+              capabilities:
+                drop: [ALL]
+              seccompProfile:
+                type: RuntimeDefault
+
+  - it: should keep an added container's own securityContext, even an empty one, in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      initContainers:
+        - name: setup
+          image: busybox:1
+          securityContext:
+            runAsUser: 3000
+      extraContainers:
+        - name: helper
+          image: busybox:1
+          securityContext: {}
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].securityContext
+          value:
+            runAsUser: 3000
+      - equal:
+          path: spec.template.spec.containers[1].securityContext
+          value: {}
+
+  - it: should give added containers the chart's securityContext in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      initContainers:
+        - name: setup
+          image: busybox:1
+      extraContainers:
+        - name: helper
+          image: busybox:1
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].securityContext.readOnlyRootFilesystem
+          value: true
+      - equal:
+          path: spec.template.spec.containers[1].securityContext.allowPrivilegeEscalation
+          value: false
+
+  - it: should pass a native sidecar through, in order with the other init containers
+    template: deployment.yaml
+    set:
+      initContainers:
+        - name: proxy
+          image: busybox:1
+          restartPolicy: Always
+          securityContext:
+            runAsNonRoot: true
+        - name: setup
+          image: busybox:1
+          securityContext:
+            runAsNonRoot: true
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers
+          value:
+            - name: proxy
+              image: busybox:1
+              restartPolicy: Always
+              securityContext:
+                runAsNonRoot: true
+            - name: setup
+              image: busybox:1
+              securityContext:
+                runAsNonRoot: true
+      - lengthEqual:
+          path: spec.template.spec.containers
+          count: 1
+
+  - it: should fail when an init container name repeats
+    template: deployment.yaml
+    set:
+      initContainers:
+        - name: setup
+          image: busybox:1
+        - name: setup
+          image: busybox:1
+    asserts:
+      - failedTemplate:
+          errorMessage: 'initContainers: the container name "setup" is already in use'
+
+  - it: should fail when an extra container takes an init container's name
+    template: deployment.yaml
+    set:
+      initContainers:
+        - name: helper
+          image: busybox:1
+      extraContainers:
+        - name: helper
+          image: busybox:1
+    asserts:
+      - failedTemplate:
+          errorMessage: 'extraContainers: the container name "helper" is already in use'
+
+  - it: should fail when an extra container is named mcp-server
+    template: deployment.yaml
+    set:
+      mode: native
+      extraContainers:
+        - name: mcp-server
+          image: busybox:1
+    asserts:
+      - failedTemplate:
+          errorMessage: 'extraContainers: the container name "mcp-server" is already in use'
+
+  - it: should fail when an init container is named mcp-server
+    template: deployment.yaml
+    set:
+      initContainers:
+        - name: mcp-server
+          image: busybox:1
+    asserts:
+      - failedTemplate:
+          errorMessage: 'initContainers: the container name "mcp-server" is already in use'
+
+  # ── Registry and pull secrets ───────────────────────────────────────────────
+  - it: should put image.registry before the repository
+    template: deployment.yaml
+    set:
+      image.registry: mirror.example.com
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: mirror.example.com/supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
+
+  - it: should use global.imageRegistry in native mode, but not for added containers
+    template: deployment.yaml
+    set:
+      mode: native
+      global.imageRegistry: global.example.com:5000
+      image.repository: org/server
+      image.tag: "1.0.0"
+      initContainers:
+        - name: setup
+          image: busybox:1
+      extraContainers:
+        - name: helper
+          image: busybox:1
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: global.example.com:5000/org/server:1.0.0
+      - equal:
+          path: spec.template.spec.initContainers[0].image
+          value: busybox:1
+      - equal:
+          path: spec.template.spec.containers[1].image
+          value: busybox:1
+
+  - it: should prefer image.registry over global.imageRegistry, with a digest
+    template: deployment.yaml
+    set:
+      global.imageRegistry: global.example.com
+      image.registry: own.example.com
+      image.repository: org/server
+      image.tag: "1.0.0"
+      image.digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: own.example.com/org/server:1.0.0@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+  - it: should put the registry before a repository@digest without a tag
+    template: deployment.yaml
+    set:
+      global.imageRegistry: global.example.com
+      image.repository: org/server
+      image.tag: null
+      image.digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: global.example.com/org/server@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+  - it: should render with a null global
+    template: deployment.yaml
+    set:
+      global: null
+      image.repository: org/server
+      image.tag: "1.0.0"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: org/server:1.0.0
+      - notExists:
+          path: spec.template.spec.imagePullSecrets
+
+  - it: should render with null global keys
+    template: deployment.yaml
+    set:
+      global:
+        imageRegistry: null
+        imagePullSecrets: null
+      image.repository: org/server
+      image.tag: "1.0.0"
+      imagePullSecrets:
+        - name: own
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: org/server:1.0.0
+      - equal:
+          path: spec.template.spec.imagePullSecrets
+          value:
+            - name: own
+
+  - it: should list global pull secrets first, then the chart's, without repeats
+    template: deployment.yaml
+    set:
+      global.imagePullSecrets:
+        - first
+        - name: shared
+        - first
+      imagePullSecrets:
+        - name: shared
+        - name: own
+    asserts:
+      - equal:
+          path: spec.template.spec.imagePullSecrets
+          value:
+            - name: first
+            - name: shared
+            - name: own
+
+  - it: should use global pull secrets alone in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      global.imagePullSecrets: ["true"]
+    asserts:
+      - equal:
+          path: spec.template.spec.imagePullSecrets
+          value:
+            - name: "true"
+
+  # ── commonLabels ────────────────────────────────────────────────────────────
+  - it: should add commonLabels to the Deployment and pod but to no selector
+    template: deployment.yaml
+    chart:
+      version: 0.0.0
+      appVersion: test
+    set:
+      commonLabels:
+        team: platform
+        enabled: "true"
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+    asserts:
+      - equal:
+          path: metadata.labels
+          value:
+            helm.sh/chart: mcp-server-0.0.0
+            app.kubernetes.io/name: mcp-server
+            app.kubernetes.io/instance: test-release
+            app.kubernetes.io/version: test
+            app.kubernetes.io/managed-by: Helm
+            team: platform
+            enabled: "true"
+      - equal:
+          path: spec.template.metadata.labels
+          value:
+            app.kubernetes.io/name: mcp-server
+            app.kubernetes.io/instance: test-release
+            team: platform
+            enabled: "true"
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            app.kubernetes.io/name: mcp-server
+            app.kubernetes.io/instance: test-release
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints[0].labelSelector
+          value:
+            matchLabels:
+              app.kubernetes.io/name: mcp-server
+              app.kubernetes.io/instance: test-release
+
+  # A repeated key would fail to parse.
+  - it: should let podLabels win over commonLabels on the pod, in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      commonLabels:
+        team: platform
+        tier: backend
+      podLabels:
+        team: search
+    asserts:
+      - equal:
+          path: metadata.labels.team
+          value: platform
+      - equal:
+          path: spec.template.metadata.labels
+          value:
+            app.kubernetes.io/name: mcp-server
+            app.kubernetes.io/instance: test-release
+            tier: backend
+            team: search
+
+  - it: should render the pod labels when podLabels covers every common label
+    template: deployment.yaml
+    set:
+      commonLabels.team: platform
+      podLabels.team: search
+    asserts:
+      - equal:
+          path: spec.template.metadata.labels
+          value:
+            app.kubernetes.io/name: mcp-server
+            app.kubernetes.io/instance: test-release
+            team: search
+
+  - it: should fail when commonLabels sets helm.sh/chart
+    template: deployment.yaml
+    set:
+      commonLabels:
+        helm.sh/chart: other
+    asserts:
+      - failedTemplate:
+          errorMessage: 'commonLabels: "helm.sh/chart" is set by the chart'
+
+  - it: should fail when commonLabels sets app.kubernetes.io/name
+    template: deployment.yaml
+    set:
+      commonLabels:
+        app.kubernetes.io/name: other
+    asserts:
+      - failedTemplate:
+          errorMessage: 'commonLabels: "app.kubernetes.io/name" is set by the chart'
+
+  - it: should fail when commonLabels sets app.kubernetes.io/instance
+    template: deployment.yaml
+    set:
+      commonLabels:
+        app.kubernetes.io/instance: other
+    asserts:
+      - failedTemplate:
+          errorMessage: 'commonLabels: "app.kubernetes.io/instance" is set by the chart'
+
+  - it: should fail when commonLabels sets app.kubernetes.io/version
+    template: deployment.yaml
+    set:
+      commonLabels:
+        app.kubernetes.io/version: other
+    asserts:
+      - failedTemplate:
+          errorMessage: 'commonLabels: "app.kubernetes.io/version" is set by the chart'
+
+  - it: should fail when commonLabels sets app.kubernetes.io/managed-by
+    template: deployment.yaml
+    set:
+      commonLabels:
+        app.kubernetes.io/managed-by: other
+      podLabels:
+        app.kubernetes.io/managed-by: other
+    asserts:
+      - failedTemplate:
+          errorMessage: 'commonLabels: "app.kubernetes.io/managed-by" is set by the chart'
+
+  # `helm upgrade --reuse-values` from 0.6.0 renders without the newer keys.
+  - it: should render without the keys added in 0.7.0
+    template: deployment.yaml
+    set:
+      global: null
+      image.registry: null
+      commonLabels: null
+      deploymentAnnotations: null
+      revisionHistoryLimit: null
+      minReadySeconds: null
+      runtimeClassName: null
+      hostAliases: null
+      dnsPolicy: null
+      dnsConfig: null
+      initContainers: null
+      extraContainers: null
+      autoscaling: null
+      service.sessionAffinity: null
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 1
+      - lengthEqual:
+          path: spec.template.spec.containers
+          count: 1
+      - notExists:
+          path: spec.template.spec.initContainers
+      - notExists:
+          path: spec.minReadySeconds
+
+  - it: should fail on sticky replicas without the sessionAffinity key
+    template: deployment.yaml
+    set:
+      replicaCount: 2
+      server.stateful: true
+      service.sessionAffinity: null
+    asserts:
+      - failedTemplate:
+          errorPattern: "needs service.sessionAffinity ClientIP"
