@@ -3,6 +3,7 @@ templates:
   - deployment.yaml
   # Loaded so the checksum annotations can include them.
   - configmap.yaml
+  - configmap-files.yaml
   - secret.yaml
 release:
   name: test-release
