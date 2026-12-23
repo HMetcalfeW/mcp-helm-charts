@@ -188,6 +188,29 @@ tests:
           path: spec.containers[0].env[0].value
           value: http://test-release-mcp-server:8000/sse
 
+  # ── Names that YAML reads as another type ───────────────────────────────────
+  - it: should keep the release name 1234 a string in the instance label
+    release:
+      name: "1234"
+    asserts:
+      - equal:
+          path: metadata.labels["app.kubernetes.io/instance"]
+          value: "1234"
+
+  - it: should keep the release name true a string in the instance label
+    release:
+      name: "true"
+    asserts:
+      - equal:
+          path: metadata.labels["app.kubernetes.io/instance"]
+          value: "true"
+
+  - it: should keep a normal release name in the instance label
+    asserts:
+      - equal:
+          path: metadata.labels["app.kubernetes.io/instance"]
+          value: "test-release"
+
   # The schema error wording differs between Helm and helm-unittest versions, so
   # each pattern matches only the path of the rejected key.
   - it: should reject an unknown helmTest.expect

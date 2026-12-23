@@ -72,6 +72,48 @@ tests:
           value: http
         template: deployment.yaml
 
+  # ── Names that YAML reads as another type ───────────────────────────────────
+  - it: should keep the port names true and 1e3 strings
+    set:
+      extraPorts:
+        - name: "true"
+          containerPort: 8001
+        - name: "1e3"
+          containerPort: 8002
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].ports[1].name
+          value: "true"
+        template: deployment.yaml
+      - equal:
+          path: spec.template.spec.containers[0].ports[2].name
+          value: "1e3"
+        template: deployment.yaml
+      - equal:
+          path: spec.ports[1]
+          value: {port: 8001, targetPort: "true", protocol: TCP, name: "true"}
+        template: service.yaml
+      - equal:
+          path: spec.ports[2]
+          value: {port: 8002, targetPort: "1e3", protocol: TCP, name: "1e3"}
+        template: service.yaml
+
+  - it: should keep the port name true a string in native mode
+    set:
+      mode: native
+      extraPorts:
+        - name: "true"
+          containerPort: 8001
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].ports[1].name
+          value: "true"
+        template: deployment.yaml
+      - equal:
+          path: spec.ports[1]
+          value: {port: 8001, targetPort: "true", protocol: TCP, name: "true"}
+        template: service.yaml
+
   - it: should reject an extra port named http
     set:
       extraPorts:

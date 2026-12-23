@@ -38,7 +38,7 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "mcp-server.fullname" . }}
+  name: {{ include "mcp-server.fullname" . | quote }}
   labels:
     {{- include "mcp-server.labels" . | nindent 4 }}
 spec:
@@ -75,7 +75,7 @@ spec:
         {{- end }}
     spec:
       terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
-      serviceAccountName: {{ include "mcp-server.serviceAccountName" . }}
+      serviceAccountName: {{ include "mcp-server.serviceAccountName" . | quote }}
       automountServiceAccountToken: {{ .Values.serviceAccount.automount | default false }}
       enableServiceLinks: {{ .Values.enableServiceLinks | default false }}
       {{- with .Values.imagePullSecrets }}
@@ -85,7 +85,7 @@ spec:
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
       containers:
-        - name: {{ .Chart.Name }}
+        - name: {{ .Chart.Name | quote }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
@@ -135,7 +135,7 @@ spec:
               containerPort: {{ .Values.server.port }}
               protocol: TCP
             {{- range .Values.extraPorts }}
-            - name: {{ .name }}
+            - name: {{ .name | quote }}
               containerPort: {{ .containerPort }}
               protocol: TCP
             {{- end }}
@@ -157,7 +157,7 @@ spec:
             {{- end }}
             {{- if or .Values.secrets .Values.existingSecret }}
             - secretRef:
-                name: {{ .Values.existingSecret | default (printf "%s-secrets" (include "mcp-server.fullname" .)) }}
+                name: {{ .Values.existingSecret | default (printf "%s-secrets" (include "mcp-server.fullname" .)) | quote }}
             {{- end }}
             {{- with .Values.extraEnvFrom }}
             {{- toYaml . | nindent 12 }}
