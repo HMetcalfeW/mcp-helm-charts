@@ -45,7 +45,7 @@ annotations:
     - kind: added
       description: helm test passes a server that speaks only MCP 2026-07-28, which has no initialize; older servers get the same requests as before
     - kind: changed
-      description: The helm test result names the MCP version, and a failure names the request and the server's error
+      description: A passing helm test that lists tools names the MCP version, and a failure names the request and the server's error
     - kind: added
       description: An opt-in PodDisruptionBudget under podDisruptionBudget
     - kind: added
@@ -59,13 +59,18 @@ annotations:
     - kind: added
       description: hostAliases, dnsPolicy, dnsConfig, runtimeClassName, revisionHistoryLimit, minReadySeconds and deploymentAnnotations
     - kind: added
-      description: image.registry, helmTest.image.registry, global.imageRegistry and global.imagePullSecrets, for registry mirrors
+      description: image.registry and helmTest.image.registry, for registry mirrors
+    - kind: changed
+      description: global.imageRegistry and global.imagePullSecrets, ignored before, now apply to the server and helm test pods. The registry goes
+        before the repository of each of their images without its own, even one that names a host, and a value of the wrong type fails the install
+    - kind: changed
+      description: imagePullSecrets entries may be plain names, and a name listed twice is rendered once
     - kind: added
       description: commonLabels on every object
     - kind: added
       description: config.files, mounted read-only from a ConfigMap
     - kind: added
-      description: An opt-in PersistentVolumeClaim under persistence, kept on uninstall
+      description: An opt-in PersistentVolumeClaim under persistence, kept on uninstall by default
     - kind: added
       description: service.nodePort, labels, internalTrafficPolicy, externalTrafficPolicy, trafficDistribution and loadBalancerClass
     - kind: added
