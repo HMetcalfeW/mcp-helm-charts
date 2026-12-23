@@ -1,0 +1,357 @@
+suite: horizontal pod autoscaler
+templates:
+  - hpa.yaml
+release:
+  name: test-release
+  namespace: test-ns
+set:
+  command: "uvx test-server"
+  autoscaling.enabled: true
+tests:
+  - it: should render nothing by default
+    set:
+      autoscaling.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  # `helm upgrade --reuse-values` from an older release renders without the key.
+  - it: should render nothing without the autoscaling values
+    set:
+      autoscaling: null
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should target the Deployment with a CPU metric only, by default
+    chart:
+      version: 0.0.0
+      appVersion: test
+    asserts:
+      - isKind:
+          of: HorizontalPodAutoscaler
+      - isAPIVersion:
+          of: autoscaling/v2
+      - equal:
+          path: metadata
+          value:
+            name: test-release-mcp-server
+            labels:
+              helm.sh/chart: mcp-server-0.0.0
+              app.kubernetes.io/name: mcp-server
+              app.kubernetes.io/instance: test-release
+              app.kubernetes.io/version: test
+              app.kubernetes.io/managed-by: Helm
+      - equal:
+          path: spec
+          value:
+            scaleTargetRef:
+              apiVersion: apps/v1
+              kind: Deployment
+              name: test-release-mcp-server
+            minReplicas: 1
+            maxReplicas: 3
+            metrics:
+              - type: Resource
+                resource:
+                  name: cpu
+                  target:
+                    type: Utilization
+                    averageUtilization: 80
+
+  - it: should set a memory metric alone
+    set:
+      autoscaling.targetCPUUtilizationPercentage: 0
+      autoscaling.targetMemoryUtilizationPercentage: 70
+    asserts:
+      - equal:
+          path: spec.metrics
+          value:
+            - type: Resource
+              resource:
+                name: memory
+                target:
+                  type: Utilization
+                  averageUtilization: 70
+
+  - it: should list CPU before memory
+    set:
+      autoscaling.minReplicas: 2
+      autoscaling.maxReplicas: 9
+      autoscaling.targetCPUUtilizationPercentage: 60
+      autoscaling.targetMemoryUtilizationPercentage: 70
+    asserts:
+      - equal:
+          path: spec.minReplicas
+          value: 2
+      - equal:
+          path: spec.maxReplicas
+          value: 9
+      - equal:
+          path: spec.metrics
+          value:
+            - type: Resource
+              resource:
+                name: cpu
+                target:
+                  type: Utilization
+                  averageUtilization: 60
+            - type: Resource
+              resource:
+                name: memory
+                target:
+                  type: Utilization
+                  averageUtilization: 70
+
+  - it: should pass behavior through
+    set:
+      autoscaling.behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 600
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 60
+    asserts:
+      - equal:
+          path: spec.behavior
+          value:
+            scaleDown:
+              stabilizationWindowSeconds: 600
+              policies:
+                - type: Pods
+                  value: 1
+                  periodSeconds: 60
+
+  - it: should render in native mode, which the chart cannot check for sessions
+    set:
+      mode: native
+      server.stateful: true
+    asserts:
+      - hasDocuments:
+          count: 1
+
+  - it: should accept maxReplicas equal to minReplicas
+    set:
+      autoscaling.minReplicas: 2
+      autoscaling.maxReplicas: 2
+    asserts:
+      - hasDocuments:
+          count: 1
+
+  - it: should fail for the sse transport
+    set:
+      server.transport: sse
+    asserts:
+      - failedTemplate:
+          errorMessage: >-
+            autoscaling needs a stateless server:
+            with server.transport sse or server.stateful true, scaling in ends every session in the removed pod
+
+  - it: should fail for a stateful server
+    set:
+      server.stateful: true
+    asserts:
+      - failedTemplate:
+          errorMessage: >-
+            autoscaling needs a stateless server:
+            with server.transport sse or server.stateful true, scaling in ends every session in the removed pod
+
+  - it: should fail when extraArgs makes the server stateful
+    set:
+      server.extraArgs: ["--stateful"]
+    asserts:
+      - failedTemplate:
+          errorMessage: >-
+            autoscaling needs a stateless server:
+            with server.transport sse or server.stateful true, scaling in ends every session in the removed pod
+
+  - it: should fail when maxReplicas is below minReplicas
+    set:
+      autoscaling.minReplicas: 3
+      autoscaling.maxReplicas: 2
+    asserts:
+      - failedTemplate:
+          errorMessage: "autoscaling.maxReplicas must not be below autoscaling.minReplicas"
+
+  - it: should fail without a target
+    set:
+      autoscaling.targetCPUUtilizationPercentage: 0
+    asserts:
+      - failedTemplate:
+          errorMessage: "autoscaling needs a target: set targetCPUUtilizationPercentage or targetMemoryUtilizationPercentage"
+
+  - it: should fail on a CPU target without a CPU request
+    set:
+      resources.requests.cpu: null
+    asserts:
+      - failedTemplate:
+          errorMessage: "autoscaling.targetCPUUtilizationPercentage needs resources.requests.cpu: utilization is a share of the request"
+
+  - it: should fail on a memory target without a memory request
+    set:
+      autoscaling.targetMemoryUtilizationPercentage: 70
+      resources.requests.memory: null
+      resources.limits.memory: null
+    asserts:
+      - failedTemplate:
+          errorMessage: "autoscaling.targetMemoryUtilizationPercentage needs resources.requests.memory: utilization is a share of the request"
+
+  - it: should fail when resources is null
+    set:
+      resources: null
+    asserts:
+      - failedTemplate:
+          errorMessage: "autoscaling.targetCPUUtilizationPercentage needs resources.requests.cpu: utilization is a share of the request"
+
+  - it: should fail when resources.requests is null
+    set:
+      resources.requests: null
+    asserts:
+      - failedTemplate:
+          errorMessage: "autoscaling.targetCPUUtilizationPercentage needs resources.requests.cpu: utilization is a share of the request"
+
+  - it: should not need the request of a dropped metric
+    set:
+      resources.requests.memory: null
+      resources.limits.memory: null
+    asserts:
+      - hasDocuments:
+          count: 1
+
+  - it: should accept requests written as numbers
+    set:
+      autoscaling.targetMemoryUtilizationPercentage: 70
+      resources.requests.cpu: 1
+      resources.requests.memory: 536870912
+    asserts:
+      - lengthEqual:
+          path: spec.metrics
+          count: 2
+
+  - it: should accept extra containers that set the request
+    set:
+      extraContainers:
+        - name: proxy
+          image: example.com/proxy:1
+          resources:
+            requests:
+              cpu: 10m
+    asserts:
+      - hasDocuments:
+          count: 1
+
+  - it: should fail on an extra container without resources, naming it
+    set:
+      extraContainers:
+        - name: first
+          image: example.com/first:1
+          resources:
+            requests:
+              cpu: 10m
+        - name: proxy
+          image: example.com/proxy:1
+    asserts:
+      - failedTemplate:
+          errorMessage: >-
+            autoscaling.targetCPUUtilizationPercentage needs resources.requests.cpu in extraContainers "proxy":
+            utilization is a share of the request
+
+  - it: should fail on an extra container with empty resources
+    set:
+      extraContainers:
+        - name: proxy
+          image: example.com/proxy:1
+          resources: null
+    asserts:
+      - failedTemplate:
+          errorMessage: >-
+            autoscaling.targetCPUUtilizationPercentage needs resources.requests.cpu in extraContainers "proxy":
+            utilization is a share of the request
+
+  - it: should fail on an extra container without the memory request
+    set:
+      autoscaling.targetMemoryUtilizationPercentage: 70
+      extraContainers:
+        - name: proxy
+          image: example.com/proxy:1
+          resources:
+            requests:
+              cpu: 10m
+    asserts:
+      - failedTemplate:
+          errorMessage: >-
+            autoscaling.targetMemoryUtilizationPercentage needs resources.requests.memory in extraContainers "proxy":
+            utilization is a share of the request
+
+  - it: should accept a server container with a limit and no request
+    set:
+      autoscaling.targetMemoryUtilizationPercentage: 70
+      resources.requests: null
+      resources.limits.cpu: 500m
+    asserts:
+      - lengthEqual:
+          path: spec.metrics
+          count: 2
+
+  - it: should not count the limit of another resource
+    set:
+      resources.requests: null
+    asserts:
+      - failedTemplate:
+          errorMessage: "autoscaling.targetCPUUtilizationPercentage needs resources.requests.cpu: utilization is a share of the request"
+
+  - it: should accept added containers with a limit and no request
+    set:
+      extraContainers:
+        - name: proxy
+          image: example.com/proxy:1
+          resources:
+            limits:
+              cpu: 100m
+      initContainers:
+        - name: logs
+          image: example.com/logs:1
+          restartPolicy: Always
+          resources:
+            limits:
+              cpu: 100m
+    asserts:
+      - hasDocuments:
+          count: 1
+
+  - it: should accept a native sidecar that sets the request
+    set:
+      initContainers:
+        - name: logs
+          image: example.com/logs:1
+          restartPolicy: Always
+          resources:
+            requests:
+              cpu: 10m
+    asserts:
+      - hasDocuments:
+          count: 1
+
+  - it: should fail on a native sidecar without the request, naming it
+    set:
+      initContainers:
+        - name: setup
+          image: example.com/setup:1
+        - name: logs
+          image: example.com/logs:1
+          restartPolicy: Always
+    asserts:
+      - failedTemplate:
+          errorMessage: >-
+            autoscaling.targetCPUUtilizationPercentage needs resources.requests.cpu in initContainers "logs":
+            utilization is a share of the request
+
+  - it: should not need the request of a plain init container
+    set:
+      initContainers:
+        - name: setup
+          image: example.com/setup:1
+    asserts:
+      - hasDocuments:
+          count: 1
