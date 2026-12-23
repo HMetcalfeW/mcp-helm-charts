@@ -33,6 +33,6 @@ annotations:
       image: supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
   artifacthub.io/changes: |
     - kind: added
-      description: helm test checks MCP 2026-07-28 servers, which have no initialize; it asks server/discover first, then falls back to initialize
+      description: helm test passes a server that speaks only MCP 2026-07-28, which has no initialize; older servers get the same requests as before
     - kind: changed
       description: The helm test result names the MCP version, and a failure names the request and the server's error

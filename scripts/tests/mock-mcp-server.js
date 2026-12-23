@@ -9,7 +9,13 @@ const MODERN = '2026-07-28';
 const VERSION = '2025-03-26';
 const TOOLS = [{ name: 'echo', inputSchema: { type: 'object' } }];
 // Servers without initialize.
-const MODERN_ONLY = ['modern', 'modernsse', 'modernempty', 'modernnotools', 'moderncut'];
+const MODERN_ONLY = ['modern', 'modernsse', 'modern200', 'modernsession', 'modernempty', 'modernnotools', 'moderncut'];
+// Older servers that refuse initialize but still list their tools.
+const BROKEN_INIT = ['noinit', 'anything', 'otherversion'];
+// The methods of MCP 2025-06-18 that the check sends.
+const KNOWN = ['initialize', 'notifications/initialized', 'tools/list'];
+// Set when the fragile server gets a method it does not know; it stays broken.
+let crashed = false;
 
 function reply(res, status, message, headers = {}) {
   res.writeHead(status, { 'content-type': 'application/json', ...headers });
@@ -20,8 +26,8 @@ function refuse(res, status, id, error, headers) {
   reply(res, status, { jsonrpc: '2.0', id, error }, headers);
 }
 
-function unsupported(res, id, supported) {
-  refuse(res, 400, id, { code: -32022, message: 'Unsupported protocol version', data: { supported } });
+function unsupported(res, id, supported, headers) {
+  refuse(res, 400, id, { code: -32022, message: 'Unsupported protocol version', data: { supported } }, headers);
 }
 
 // An event stream with CRLF, a comment, an unrelated message and a ping with the
@@ -57,7 +63,8 @@ function modern(req, res, mode, { id, method, params }) {
   const meta = params?._meta;
   if (
     meta?.['io.modelcontextprotocol/protocolVersion'] !== MODERN ||
-    typeof meta['io.modelcontextprotocol/clientCapabilities'] !== 'object'
+    typeof meta['io.modelcontextprotocol/clientCapabilities'] !== 'object' ||
+    typeof meta['io.modelcontextprotocol/clientInfo'] !== 'object'
   ) {
     return refuse(res, 400, id, { code: -32602, message: 'Invalid params' });
   }
@@ -74,55 +81,75 @@ function modern(req, res, mode, { id, method, params }) {
   return mode === 'modernsse' ? stream(res, message) : reply(res, 200, message);
 }
 
-// How a server without 2026-07-28 turns server/discover down.
-function refuseProbe(req, res, mode, id) {
-  const invalid = { code: -32602, message: 'Invalid request parameters' };
-  switch (mode) {
-    case 'refuse400':
-      return refuse(res, 400, null, { code: -32000, message: 'Bad Request: Server not initialized' });
-    case 'refuse200':
-      return refuse(res, 200, id, invalid);
-    case 'refusesession':
-      return refuse(res, 400, null, { code: -32600, message: 'Bad Request: Missing session ID' }, { 'mcp-session-id': 's-probe' });
-    case 'anything':
-      return reply(res, 200, { jsonrpc: '2.0', id, result: {} });
-    case 'html':
-      res.writeHead(200, { 'content-type': 'text/html' });
-      return res.end('<!doctype html>');
-    case 'hangup':
-      return req.socket.destroy();
-    default:
-      return reply(res, 400);
+// A server of 2026-07-28 only, asked for anything without _meta.
+function modernOnly(res, mode, { id, method }) {
+  if (mode === 'modern200' && method === 'initialize') {
+    return refuse(res, 200, id, { code: -32601, message: 'Method not found' });
   }
+  return unsupported(res, id, [MODERN], mode === 'modernsession' ? { 'mcp-session-id': `s-${mode}` } : {});
+}
+
+// It reads neither _meta nor the headers of 2026-07-28, so it lists its tools
+// for any tools/list.
+function brokenInit(res, mode, { id, method }) {
+  if (method === 'tools/list') return reply(res, 200, { jsonrpc: '2.0', id, result: { tools: TOOLS } });
+  if (method === 'server/discover' && mode !== 'noinit') {
+    const result = mode === 'anything' ? {} : { supportedVersions: ['2099-01-01'] };
+    return reply(res, 200, { jsonrpc: '2.0', id, result });
+  }
+  return refuse(res, 400, id, { code: -32000, message: 'Bad Request' });
+}
+
+// The answer to initialize of an older server.
+function hello(res, mode, id, session) {
+  if (mode === 'rpcerror') return refuse(res, 200, id, { code: -32603, message: 'boom' });
+  if (mode === 'html') {
+    res.writeHead(200, { 'content-type': 'text/html' });
+    return res.end('<!doctype html>');
+  }
+  if (mode === 'cut') return cut(res, session);
+  const protocolVersion = { trailingver: `${VERSION}\n`, newlinever: `${VERSION}\nOK: forged` }[mode] ?? VERSION;
+  const result = { protocolVersion, capabilities: {}, serverInfo: { name: 'mock', version: '1' } };
+  const send = mode === 'sse' ? stream : (r, message, headers) => reply(r, 200, message, headers);
+  return send(res, { jsonrpc: '2.0', id, result }, session);
+}
+
+// tools/list of an older server.
+function list(res, mode, id) {
+  if (mode === 'nolist') return reply(res, 500);
+  if (mode === 'longerror') {
+    return refuse(res, 500, id, { code: -32603, message: `${'x'.repeat(200)}BEYOND-THE-CUT` });
+  }
+  // An error status, labelled as a stream, whose body ends after the 5 s the
+  // check gives it.
+  if (mode === 'slowerror') {
+    res.writeHead(500, { 'content-type': 'text/event-stream' });
+    res.write('{"error":');
+    return setTimeout(() => res.end('"BEYOND-THE-CUT"}'), 10000);
+  }
+  if (mode === 'garbled') return res.end('not JSON');
+  const tools = mode === 'newlinename' ? [{ ...TOOLS[0], name: 'echo\nOK: forged' }] : TOOLS;
+  const message = { jsonrpc: '2.0', id, result: { tools: mode === 'empty' ? [] : tools } };
+  return mode === 'sse' ? stream(res, message) : reply(res, 200, message);
 }
 
 // The initialize-based side.
 function legacy(req, res, mode, { id, method, params }) {
   const session = mode === 'json' ? {} : { 'mcp-session-id': `s-${mode}` };
-  if (method === 'server/discover') return refuseProbe(req, res, mode, id);
+  if (method === 'server/discover') {
+    return mode === 'rpcerror' ? refuse(res, 200, id, { code: -32602, message: 'Invalid params' }) : reply(res, 400);
+  }
   // Nothing of 2026-07-28 may leak into these requests.
   if (req.headers['mcp-method'] || params?._meta) return reply(res, 400);
   const init = method === 'initialize';
-  const send = mode === 'sse' ? stream : (r, message, headers) => reply(r, 200, message, headers);
 
   if (init && req.headers['mcp-session-id']) return reply(res, 400);
   if (!init && req.headers['mcp-protocol-version'] !== VERSION) return reply(res, 400);
   if (!init && req.headers['mcp-session-id'] !== session['mcp-session-id']) return reply(res, 400);
 
-  if (init) {
-    if (mode === 'latecheck') return reply(res, 401);
-    if (mode === 'rpcerror') return refuse(res, 200, id, { code: -32603, message: 'boom' });
-    if (mode === 'cut') return cut(res, session);
-    const result = { protocolVersion: VERSION, capabilities: {}, serverInfo: { name: 'mock', version: '1' } };
-    return send(res, { jsonrpc: '2.0', id, result }, session);
-  }
+  if (init) return hello(res, mode, id, session);
   if (method === 'notifications/initialized') return reply(res, mode === 'noready' ? 500 : 202);
-  if (mode === 'nolist') return reply(res, 500);
-  if (mode === 'longerror') {
-    return refuse(res, 500, id, { code: -32603, message: `${'x'.repeat(200)}BEYOND-THE-CUT` });
-  }
-  if (mode === 'garbled') return res.end('not JSON');
-  return send(res, { jsonrpc: '2.0', id, result: { tools: mode === 'empty' ? [] : TOOLS } });
+  return list(res, mode, id);
 }
 
 function handle(req, res, body) {
@@ -135,10 +162,17 @@ function handle(req, res, body) {
   console.error(body.method);
   if (!(req.headers.accept || '').includes('text/event-stream')) return reply(res, 406);
   if (mode === 'unauthorized' && !req.headers.authorization) return reply(res, 401);
+  if (mode === 'error400') return reply(res, 400);
   if (mode === 'error500') return reply(res, 500);
+  if (mode === 'hangup') return req.socket.destroy();
+  if (mode === 'fragile') {
+    crashed ||= !KNOWN.includes(body.method);
+    if (crashed) return reply(res, 500);
+  }
   if (mode === 'neither') return unsupported(res, body.id, ['2099-01-01']);
+  if (BROKEN_INIT.includes(mode)) return brokenInit(res, mode, body);
   if (MODERN_ONLY.includes(mode)) {
-    return body.params?._meta ? modern(req, res, mode, body) : unsupported(res, body.id, [MODERN]);
+    return body.params?._meta ? modern(req, res, mode, body) : modernOnly(res, mode, body);
   }
   if (mode === 'both' && body.params?._meta) return modern(req, res, mode, body);
   return legacy(req, res, mode, body);

@@ -1,7 +1,0 @@
-# CI install values for a server without MCP 2026-07-28, so ct install covers the helm
-# test's fallback to initialize, with a session to close.
-# Pinned because newer releases speak 2026-07-28; this one requires mcp<2,>=1.29.0.
-# Source: https://pypi.org/pypi/mcp-server-fetch/2026.10.10/json
-command: "uvx mcp-server-fetch==2026.10.10"
-server:
-  stateful: true
