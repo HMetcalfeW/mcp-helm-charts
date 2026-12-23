@@ -105,7 +105,7 @@ env:
 - `config.files` go into a ConfigMap, so no credentials. A change to a file rolls the pod.
 - They mount as a read-only folder that hides what the image has at `config.mountPath`. For one file beside the image's own, use `extraVolumes` with a `subPath` mount.
 - `persistence` needs no other setting: the chart creates the claim `<fullname>-data` and adds an `fsGroup` so UID 10001 can write, unless you set one or clear the user and group IDs.
-- Without `ReadWriteMany`, the chart uses `strategy.type: Recreate`, so an upgrade stops the old pod first, and more than one replica, autoscaling or another strategy fails. To turn persistence on for a release installed with Helm 4, [patch the strategy](#sessions-replicas-and-rollout) first.
+- Without `ReadWriteMany`, the chart uses `strategy.type: Recreate`, so an upgrade stops the old pod first, and more than one replica, autoscaling or another strategy fails. On Helm 4, a release from 0.6.0 or older needs [two upgrades](#rollout) to turn it on.
 - The claim stays after `helm uninstall`. A new install with the same release name and namespace adopts it; any other needs `persistence.existingClaim`.
 - `kubectl delete pvc fetch-mcp-server-data` removes it. To let Helm delete it instead, set the annotation `helm.sh/resource-policy: ""` under `persistence.annotations`; any other value still keeps it.
 - The volumes are named `config` and `data`: do not reuse the names in `extraVolumes`.
@@ -243,12 +243,7 @@ podDisruptionBudget: {enabled: true} # maxUnavailable: 1
 
 ### Rollout
 
-Set `strategy.type: Recreate`, if you need it, at the first install. On a release installed with Helm 4, changing to it later fails with `spec.strategy.rollingUpdate: Forbidden`. Patch the Deployment first, then upgrade:
-
-```bash
-kubectl patch deployment fetch-mcp-server --type=merge \
-  -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}'
-```
+`strategy.type: Recreate` and `persistence` can be turned on in any upgrade, except that on Helm 4 a release last deployed by 0.6.0 or older must first be upgraded to 0.7.0 without them. In one step it fails with `spec.strategy.rollingUpdate: Forbidden`, and the running pod stays.
 
 A `preStop` hook runs within `terminationGracePeriodSeconds`; in supergateway mode, leave more than 5 seconds after it for server processes to stop.
 
@@ -301,7 +296,7 @@ An unknown value, such as `comand` or `server.statefull`, fails the install or u
 | `server.sessionTimeout` | Idle session lifetime in milliseconds, at least `1000` | `1800000` |
 | `server.extraArgs` | Extra supergateway flags | `[]` |
 | `replicaCount` | Number of pods; see [Several replicas](#several-replicas) | `1` |
-| `strategy` | Deployment strategy; see [Rollout](#rollout) | `{}` |
+| `strategy` | Deployment strategy; empty is a 25% rolling update, or `Recreate` where persistence needs it. See [Rollout](#rollout) | `{}` |
 | `revisionHistoryLimit`, `minReadySeconds`, `deploymentAnnotations` | On the Deployment | unset, `0`, `{}` |
 | `podDisruptionBudget.enabled` | Create a PodDisruptionBudget | `false` |
 | `podDisruptionBudget.minAvailable`, `.maxUnavailable`, `.unhealthyPodEvictionPolicy` | Set at most one of the first two, a number or percentage; neither means `maxUnavailable: 1`. The policy is `IfHealthyBudget` or `AlwaysAllow` | `""` |

@@ -40,13 +40,18 @@ tests:
           path: spec.template.spec.containers[0].name
           value: mcp-server
 
-  - it: should set no Deployment annotations or strategy by default
+  - it: should set no Deployment annotations, and Kubernetes' default strategy
     template: deployment.yaml
     asserts:
       - notExists:
           path: metadata.annotations
-      - notExists:
+      - equal:
           path: spec.strategy
+          value:
+            type: RollingUpdate
+            rollingUpdate:
+              maxSurge: 25%
+              maxUnavailable: 25%
 
   - it: should default to 1 replica and a 15 second grace period
     template: deployment.yaml
@@ -2944,8 +2949,13 @@ tests:
           value:
             - name: HOME
               value: /tmp
-      - notExists:
+      - equal:
           path: spec.strategy
+          value:
+            type: RollingUpdate
+            rollingUpdate:
+              maxSurge: 25%
+              maxUnavailable: 25%
       - notExists:
           path: spec.template.spec.containers[0].envFrom
       - notExists:
@@ -2953,6 +2963,98 @@ tests:
       - lengthEqual:
           path: spec.template.spec.volumes
           count: 1
+
+  # ── Rollout strategy ────────────────────────────────────────────────────────
+  - it: should write out the default strategy in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+    asserts:
+      - equal:
+          path: spec.strategy
+          value:
+            type: RollingUpdate
+            rollingUpdate:
+              maxSurge: 25%
+              maxUnavailable: 25%
+
+  - it: should write out the default strategy with autoscaling
+    template: deployment.yaml
+    set:
+      autoscaling.enabled: true
+    asserts:
+      - equal:
+          path: spec.strategy
+          value:
+            type: RollingUpdate
+            rollingUpdate:
+              maxSurge: 25%
+              maxUnavailable: 25%
+
+  - it: should write out the default strategy for strategy null
+    template: deployment.yaml
+    set:
+      strategy: null
+    asserts:
+      - equal:
+          path: spec.strategy
+          value:
+            type: RollingUpdate
+            rollingUpdate:
+              maxSurge: 25%
+              maxUnavailable: 25%
+
+  - it: should render a user's Recreate without the default rollingUpdate
+    template: deployment.yaml
+    set:
+      strategy:
+        type: Recreate
+    asserts:
+      - equal:
+          path: spec.strategy
+          value:
+            type: Recreate
+
+  - it: should render a full user strategy as written
+    template: deployment.yaml
+    set:
+      strategy:
+        type: RollingUpdate
+        rollingUpdate:
+          maxSurge: 1
+          maxUnavailable: 0
+    asserts:
+      - equal:
+          path: spec.strategy
+          value:
+            type: RollingUpdate
+            rollingUpdate:
+              maxSurge: 1
+              maxUnavailable: 0
+
+  - it: should not fill in a user strategy that only names the type
+    template: deployment.yaml
+    set:
+      strategy:
+        type: RollingUpdate
+    asserts:
+      - equal:
+          path: spec.strategy
+          value:
+            type: RollingUpdate
+
+  - it: should not fill in a user rollingUpdate without a type
+    template: deployment.yaml
+    set:
+      strategy:
+        rollingUpdate:
+          maxUnavailable: 1
+    asserts:
+      - equal:
+          path: spec.strategy
+          value:
+            rollingUpdate:
+              maxUnavailable: 1
 
   # ── Pass-through values ─────────────────────────────────────────────────────
   - it: should list extraEnv after HOME
@@ -4241,8 +4343,13 @@ tests:
               name: test-release-mcp-server-files
       - exists:
           path: spec.template.metadata.annotations["checksum/files"]
-      - notExists:
+      - equal:
           path: spec.strategy
+          value:
+            type: RollingUpdate
+            rollingUpdate:
+              maxSurge: 25%
+              maxUnavailable: 25%
       - equal:
           path: spec.template.spec.securityContext
           value:
@@ -4276,8 +4383,13 @@ tests:
               name: test-release-mcp-server-files
       - exists:
           path: spec.template.metadata.annotations["checksum/files"]
-      - notExists:
+      - equal:
           path: spec.strategy
+          value:
+            type: RollingUpdate
+            rollingUpdate:
+              maxSurge: 25%
+              maxUnavailable: 25%
       - equal:
           path: spec.template.spec.securityContext
           value:
@@ -4483,14 +4595,19 @@ tests:
           value:
             type: Recreate
 
-  - it: should set no strategy with ReadWriteMany
+  - it: should keep the default strategy with ReadWriteMany
     template: deployment.yaml
     set:
       persistence.enabled: true
       persistence.accessModes: [ReadWriteMany]
     asserts:
-      - notExists:
+      - equal:
           path: spec.strategy
+          value:
+            type: RollingUpdate
+            rollingUpdate:
+              maxSurge: 25%
+              maxUnavailable: 25%
       - equal:
           path: spec.template.spec.securityContext.fsGroup
           value: 10001
@@ -4525,8 +4642,13 @@ tests:
     asserts:
       - notExists:
           path: spec.replicas
-      - notExists:
+      - equal:
           path: spec.strategy
+          value:
+            type: RollingUpdate
+            rollingUpdate:
+              maxSurge: 25%
+              maxUnavailable: 25%
 
   - it: should allow zero replicas with a ReadWriteOnce claim
     template: deployment.yaml
