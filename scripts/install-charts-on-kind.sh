@@ -3,7 +3,7 @@
 # With --upgrade-from, install each chart's newest version in that repository instead, upgrade it
 # to the tree and run helm test. Both use ci/install-values.yaml as it was at that version's tag:
 # an upgrading user brings their old values, and the old schema rejects keys added since.
-# Run from the repository root, against a throwaway cluster.
+# Run from the repository root. It refuses a kube context that is not a kind cluster (kind-*).
 # Usage: scripts/install-charts-on-kind.sh [--upgrade-from REPO_URL] NAMESPACE
 set -euo pipefail
 
@@ -27,23 +27,36 @@ fi
 namespace="$1"
 releases=0
 
+# This installs and uninstalls, so it must not reach a real cluster. Every later call names the
+# context checked here, so switching the current one mid-run cannot redirect it.
+context="$(kubectl config current-context)" || context=''
+[[ $context == kind-* ]] ||
+  die "kube context '${context:-<none>}' is not a kind cluster, and this script installs and uninstalls releases:" \
+    "create one with 'kind create cluster', or run 'kubectl config use-context kind-<name>'"
+# helm would take this server over the one in the context
+unset HELM_KUBEAPISERVER
+
+kube() {
+  kubectl --context "$context" "$@"
+}
+
 # Each command may fail without hiding the ones after it. Events show what admission refused.
 diagnose() {
   local pod
   echo "==> diagnostics for namespace ${namespace}"
-  kubectl get pods --namespace "$namespace" -o wide || true
-  kubectl get events --namespace "$namespace" --sort-by=.lastTimestamp || true
-  kubectl describe pods --namespace "$namespace" || true
-  for pod in $(kubectl get pods --namespace "$namespace" -o name); do
-    kubectl logs --namespace "$namespace" "$pod" --all-containers --prefix --tail=200 || true
-    kubectl logs --namespace "$namespace" "$pod" --all-containers --prefix --tail=200 --previous || true
+  kube get pods --namespace "$namespace" -o wide || true
+  kube get events --namespace "$namespace" --sort-by=.lastTimestamp || true
+  kube describe pods --namespace "$namespace" || true
+  for pod in $(kube get pods --namespace "$namespace" -o name); do
+    kube logs --namespace "$namespace" "$pod" --all-containers --prefix --tail=200 || true
+    kube logs --namespace "$namespace" "$pod" --all-containers --prefix --tail=200 --previous || true
   done
 }
 
 # run_helm VERB RELEASE ARGS...: run it in the namespace; on failure print diagnostics and stop
 run_helm() {
   echo "==> helm $*"
-  helm "$@" --namespace "$namespace" --timeout 180s && return 0
+  helm "$@" --namespace "$namespace" --kube-context "$context" --timeout 180s && return 0
   echo "::error::helm $1 $2 failed in namespace ${namespace}" >&2
   diagnose
   exit 1

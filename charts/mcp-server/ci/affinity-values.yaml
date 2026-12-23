@@ -1,0 +1,8 @@
+# CI install values for stateful sessions on two replicas, so helm test runs one
+# session across the Service with ClientIP affinity.
+command: "uvx mcp-server-fetch"
+server:
+  stateful: true
+replicaCount: 2
+service:
+  sessionAffinity: ClientIP

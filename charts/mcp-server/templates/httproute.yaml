@@ -11,9 +11,13 @@ kind: HTTPRoute
 metadata:
   name: {{ include "mcp-server.fullname" . | quote }}
   labels:
-    {{- include "mcp-server.labels" . | nindent 4 }}
-    {{- /* The chart's keys win, and none is written twice. */}}
-    {{- $chartLabels := include "mcp-server.labels" . | fromYaml }}
+    {{- /* The chart's keys win, then httpRoute.labels, then commonLabels; none is written twice. */}}
+    {{- $own := include "mcp-server.labels" (dict "Chart" .Chart "Release" .Release "Values" (omit .Values "commonLabels")) }}
+    {{- $own | nindent 4 }}
+    {{- with include "mcp-server.commonLabels" (dict "labels" .Values.commonLabels "except" $route.labels) | trim }}
+    {{- . | nindent 4 }}
+    {{- end }}
+    {{- $chartLabels := fromYaml $own }}
     {{- range $key, $value := $route.labels }}
     {{- if not (hasKey $chartLabels $key) }}
     {{- dict $key $value | toYaml | nindent 4 }}

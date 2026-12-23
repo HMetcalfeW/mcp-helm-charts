@@ -9,7 +9,7 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/install-charts-test.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 failures=0
 url=https://charts.example.com/repo
-flags='--namespace ns --timeout 180s'
+flags='--namespace ns --kube-context kind-chart-testing --timeout 180s'
 
 # the fixture is its own repository, whatever the caller's git settings are
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
@@ -28,15 +28,21 @@ for arg in "$@"; do
   if [[ $previous == -f ]]; then line="$line $(cat "$arg")"; else line="$line $arg"; fi
   previous="$arg"
 done
-echo "$line" >>"$CALLS"
+echo "$line${HELM_KUBEAPISERVER:+ with HELM_KUBEAPISERVER}" >>"$CALLS"
 if [[ -n ${FAIL_ON:-} && $line == "helm ${FAIL_ON}"* ]]; then exit 1; fi
 case "$1 $2" in
   'show chart') cat "$3/Chart.yaml" ;;
   'search repo') echo "$SEARCH" ;;
 esac
 SH
+# Reading the current context touches no cluster, so it is not logged. An empty $CONTEXT is none set.
 cat >"$tmp/bin/kubectl" <<'SH'
 #!/usr/bin/env bash
+if [[ "$*" == 'config current-context' ]]; then
+  [[ -n $CONTEXT ]] || { echo 'error: current-context is not set' >&2; exit 1; }
+  echo "$CONTEXT"
+  exit 0
+fi
 echo "kubectl $*" >>"$CALLS"
 if [[ -n ${KUBECTL_FAILS:-} && "$*" != *'-o name' ]]; then exit 1; fi
 if [[ "$*" == *'-o name' ]]; then echo pod/server; fi
@@ -65,7 +71,8 @@ fixture() {
   git tag demo-0.1.0
   echo demo-in-tree >charts/demo/ci/install-values.yaml
   : >"$CALLS"
-  export FAIL_ON='' KUBECTL_FAILS=''
+  export FAIL_ON='' KUBECTL_FAILS='' CONTEXT=kind-chart-testing
+  unset HELM_KUBEAPISERVER
   export SEARCH='[{"name":"published/demo","version":"0.1.0"}]'
 }
 
@@ -91,13 +98,43 @@ calls() {
 }
 
 diagnostics=(
-  'kubectl get pods --namespace ns -o wide'
-  'kubectl get events --namespace ns --sort-by=.lastTimestamp'
-  'kubectl describe pods --namespace ns'
-  'kubectl get pods --namespace ns -o name'
-  'kubectl logs --namespace ns pod/server --all-containers --prefix --tail=200'
-  'kubectl logs --namespace ns pod/server --all-containers --prefix --tail=200 --previous'
+  'kubectl --context kind-chart-testing get pods --namespace ns -o wide'
+  'kubectl --context kind-chart-testing get events --namespace ns --sort-by=.lastTimestamp'
+  'kubectl --context kind-chart-testing describe pods --namespace ns'
+  'kubectl --context kind-chart-testing get pods --namespace ns -o name'
+  'kubectl --context kind-chart-testing logs --namespace ns pod/server --all-containers --prefix --tail=200'
+  'kubectl --context kind-chart-testing logs --namespace ns pod/server --all-containers --prefix --tail=200 --previous'
 )
+
+# ── Kube context ─────────────────────────────────────────────────────────────
+for context in prod docker-desktop my-kind-cluster kind KIND-ci ''; do
+  for mode in install upgrade; do
+    label="${mode} refused on context '${context}'"
+    fixture
+    export CONTEXT="$context"
+    args=(ns)
+    [[ $mode == install ]] || args=(--upgrade-from "$url" ns)
+    run 1 "::error::kube context '${context:-<none>}' is not a kind cluster" "${args[@]}"
+    calls
+  done
+done
+
+label='every cluster call names the context that was checked'
+fixture
+export CONTEXT=kind-other FAIL_ON='test ci-1'
+run 1 'helm test ci-1 failed' ns
+other='--namespace ns --kube-context kind-other --timeout 180s'
+calls "helm install ci-1 charts/demo -f demo-in-tree --wait $other" \
+  "helm test ci-1 --logs $other" \
+  "${diagnostics[@]//kind-chart-testing/kind-other}"
+
+label='HELM_KUBEAPISERVER cannot redirect helm'
+fixture
+export HELM_KUBEAPISERVER=https://cluster.example.com
+run 0 '1 releases passed' ns
+calls "helm install ci-1 charts/demo -f demo-in-tree --wait $flags" \
+  "helm test ci-1 --logs $flags" \
+  "helm uninstall ci-1 --wait $flags"
 
 # ── Install ──────────────────────────────────────────────────────────────────
 label='every values file of every chart, one release at a time'

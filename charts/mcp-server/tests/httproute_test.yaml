@@ -182,6 +182,64 @@ tests:
             app.kubernetes.io/managed-by: Helm
             team: "true"
 
+  - it: should put httpRoute.labels before commonLabels, writing a shared key once
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: my-gateway
+      commonLabels:
+        team: common
+        example.com/tier: backend
+      httpRoute.labels:
+        team: route
+        example.com/owner: platform
+    asserts:
+      - equal:
+          path: metadata.labels
+          value:
+            helm.sh/chart: mcp-server-0.0.0
+            app.kubernetes.io/name: mcp-server
+            app.kubernetes.io/instance: test-release
+            app.kubernetes.io/version: test
+            app.kubernetes.io/managed-by: Helm
+            example.com/tier: backend
+            team: route
+            example.com/owner: platform
+
+  - it: should keep the chart's labels with commonLabels and httpRoute.labels set
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: my-gateway
+      commonLabels:
+        team: common
+      httpRoute.labels:
+        app.kubernetes.io/name: mine
+        app.kubernetes.io/managed-by: mine
+    asserts:
+      - equal:
+          path: metadata.labels
+          value:
+            helm.sh/chart: mcp-server-0.0.0
+            app.kubernetes.io/name: mcp-server
+            app.kubernetes.io/instance: test-release
+            app.kubernetes.io/version: test
+            app.kubernetes.io/managed-by: Helm
+            team: common
+
+  - it: should fail on a chart key in commonLabels, even when httpRoute.labels names it too
+    set:
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: my-gateway
+      commonLabels:
+        app.kubernetes.io/name: mine
+      httpRoute.labels:
+        app.kubernetes.io/name: mine
+    asserts:
+      - failedTemplate:
+          errorPattern: "commonLabels: \"app.kubernetes.io/name\" is set by the chart"
+
   - it: should render the route in native mode
     set:
       httpRoute.enabled: true
