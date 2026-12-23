@@ -42,6 +42,7 @@ fi
 
 failures=0
 total=0
+clock="" # code run before the script
 nl=$'\n'
 
 # expect STATUS OUTPUT MCP_EXPECT PATH [REQUEST...]: OUTPUT is part of the one line printed,
@@ -49,6 +50,7 @@ nl=$'\n'
 #   I  initialize       N  notifications/initialized  L  tools/list
 #   D  server/discover
 #   X=VERSION  DELETE of the path's session, with that protocol version header
+#   A  the mock answered a DELETE that the script should have given up on
 expect() {
   local status="$1" want="$2" mcp_expect="$3" path="$4" got=0 output log want_log="" request line
   shift 4
@@ -58,6 +60,7 @@ expect() {
       I) line="initialize" ;;
       N) line="notifications/initialized" ;;
       L) line="tools/list" ;;
+      A) line="DELETE answered" ;;
       X=*) line="DELETE /$path s-$path ${request#X=}" ;;
       *) line="unknown request $request" ;;
     esac
@@ -66,7 +69,7 @@ expect() {
   local -a vars=("MCP_EXPECT=$mcp_expect")
   [[ "$path" == "-" ]] || vars+=("MCP_URL=http://127.0.0.1:$port/$path")
   : >"$tmp/requests"
-  output="$(env -u MCP_URL "${vars[@]}" node -e "$check" 2>&1)" || got=$?
+  output="$(env -u MCP_URL "${vars[@]}" node -e "$clock$check" 2>&1)" || got=$?
   log="$(cat "$tmp/requests")"
   total=$((total + 1))
   # BEYOND-THE-CUT is what the mock puts where the line must not reach: past the 200
@@ -109,12 +112,25 @@ expect 1       "$refused 200"                             tools         anything
 expect 1       "$refused 200"                             tools         otherversion   I D
 expect 1       "initialize: $unsupported; server/discover: $unsupported" \
                                                           tools         neither        I D
-expect 1       "initialize: HTTP 500; server/discover: HTTP 500" \
-                                                          tools         error500       I D
-expect 1       'initialize: HTTP 200 {"code":-32603,"message":"boom"}; server/discover: HTTP 200 {"code":-32602' \
-                                                          tools         rpcerror       I D
-expect 1       "initialize: HTTP 200; server/discover: HTTP 400" \
-                                                          tools         html           I D
+expect 1       "$refused 200"                             tools         stringversions I D # not a list
+expect 1       "$refused 500"                             tools         discovererror  I D # names 2026-07-28
+
+# The 2026-07-28 side of these is healthy: only a refused initialize reaches it.
+expect 0       "$modern_ok"                               tools         init400        I D L
+expect 0       "$modern_ok"                               tools         init404        I D L
+expect 0       "$modern_ok"                               tools         init405        I D L
+expect 0       "$modern_ok"                               tools         initunsupported I D L
+expect 1       "initialize: HTTP 429"                     tools         init429        I
+expect 1       "initialize: HTTP 500"                     tools         init500        I
+expect 1       "initialize: HTTP 503"                     tools         init503        I
+expect 1       "initialize: HTTP 500"                     tools         init500result  I # has a result
+expect 1       "initialize: HTTP 200"                     tools         initempty      I # no result, no error
+expect 1       "initialize: HTTP 200"                     tools         initnull       I
+expect 1       'initialize: HTTP 200 {"code":-32603,"message":"boom"}' \
+                                                          tools         initinternal   I
+expect 1       'initialize: HTTP 400 {"code":-32603'      tools         init400internal I
+expect 1       "initialize: HTTP 500"                     tools         error500       I
+expect 1       "initialize: HTTP 200"                     tools         html           I
 
 # Tokens: initialize alone decides.
 expect 0       "answered 401"                             unauthorized  unauthorized   I
@@ -139,10 +155,18 @@ expect 1       "tools/list: HTTP 500"                     tools         nolist  
 expect 1       'tools/list: HTTP 500 {"code":-32603,"message":"xxx' \
                                                           tools         longerror      I N L "X=$v"
 expect 1       "tools/list: HTTP 500"                     tools         slowerror      I N L "X=$v" # 5 s for the body
+expect 1       'tools/list: HTTP 500 "in time"'           tools         lateerror      I N L "X=$v"
+expect 1       "tools/list: HTTP 500"                     tools         cuterror       I N L "X=$v" # body cut off
 expect 1       "tools/list: HTTP 200"                     tools         garbled        I N L "X=$v"
 expect 1       "tools/list returned no tools"             tools         empty          I N L "X=$v"
 expect 1       "MCP_EXPECT must be tools or unauthorized" bogus         json
 expect 1       "MCP_URL is not set"                       tools         -
+# The limits of 60 s a request and 5 s a DELETE, on a clock 20 times as fast.
+clock='const real = AbortSignal.timeout; AbortSignal.timeout = (ms) => real(ms / 20);'
+expect 1       "initialize: The operation was aborted due to timeout" \
+                                                          tools         late           I
+expect 0       "$legacy_ok"                               tools         slowdelete     I N L "X=$v"
+clock=""
 stop_mock # nothing listens on the port now
 expect 1       "initialize: connect ECONNREFUSED"         tools         json
 
