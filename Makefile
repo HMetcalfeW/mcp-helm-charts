@@ -62,6 +62,11 @@ check-presets: ## Test the preset checker, then lint, render and check every cha
 	bash scripts/tests/test-check-presets.sh
 	bash scripts/check-presets.sh
 
+# ── Release Check ────────────────────────────────────────────────────────────
+.PHONY: test-list-unpublished-charts
+test-list-unpublished-charts: ## Test the script that lists unpublished chart versions
+	bash scripts/tests/test-list-unpublished-charts.sh
+
 # ── Helm Test Script ─────────────────────────────────────────────────────────
 .PHONY: test-mcp-check
 test-mcp-check: ## Test the mcp-server helm test script against a mock server (needs node)
@@ -90,7 +95,7 @@ kind-teardown: ## Delete kind test cluster
 
 # ── CI ───────────────────────────────────────────────────────────────────────
 .PHONY: ci
-ci: lint test test-mcp-check check-skills check-presets ## Run lint + unit + script + skill + preset checks (CI shortcut)
+ci: lint test test-mcp-check test-list-unpublished-charts check-skills check-presets ## Run lint + unit + script + skill + preset checks (CI shortcut)
 
 # ── Help ─────────────────────────────────────────────────────────────────────
 .PHONY: help

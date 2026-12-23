@@ -7,8 +7,8 @@ compatibility: "Needs helm, helm-unittest and shellcheck on PATH. ct is optional
 
 # release-chart
 
-Prepare one chart version as a normal change. The maintainer merges it and later releases
-it by hand; nothing here tags, merges or publishes. Read `AGENTS.md` first; it owns the
+Prepare one chart version as a normal change. The maintainer merges it and approves the
+release; nothing here tags, merges or publishes. Read `AGENTS.md` first; it owns the
 commands and git rules. Do the work in a git worktree of its own.
 
 ## Steps
@@ -57,11 +57,13 @@ commands and git rules. Do the work in a git worktree of its own.
 
 ## What happens after
 
-The maintainer merges the PR, which publishes nothing. To release, the maintainer starts the
-Release Charts workflow (`release.yaml`) by hand from `main`. It runs the full test suite
-first, then publishes `<chart>-<version>` to GitHub Pages with chart-releaser, and Artifact
-Hub picks it up from the repository. Agents never tag, merge, publish, start that workflow,
-approve a PR or edit the workflows to speed this up.
+The maintainer merges the PR. A merge that raises a chart version starts the Release Charts
+workflow (`release.yaml`). Its run summary shows what will go out; it runs the full test
+suite, then waits for the maintainer to approve the `release` environment. After that,
+chart-releaser publishes `<chart>-<version>` to GitHub Pages, and Artifact Hub picks it up
+from the repository. When two runs wait, the maintainer rejects the older and approves the
+newer; `gh workflow run release.yaml --ref main` is the retry. Agents never tag, merge,
+publish, start that workflow, approve a PR or edit the workflows to speed this up.
 
 ## Stop and ask when
 

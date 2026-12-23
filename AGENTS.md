@@ -8,9 +8,10 @@ directly. Section 9 says which git rules apply to whom.
 
 This repository holds Helm charts for Model Context Protocol (MCP) servers. It has one chart,
 `mcp-server`, a generic chart that wraps a stdio server with supergateway or runs a native HTTP
-server. A merge to `main` publishes nothing. The maintainer starts the Release Charts workflow
-by hand from `main`; it runs the full test suite first, then chart-releaser builds each new
-chart version, GitHub Pages serves it, and Artifact Hub lists it.
+server. A merge to `main` that raises a chart's version starts the Release Charts workflow. It
+runs the full test suite, then waits for the maintainer to approve the `release` environment;
+nothing is published before that. chart-releaser then builds each new chart version, GitHub
+Pages serves it, and Artifact Hub lists it.
 
 ## 2. Commands
 
@@ -19,6 +20,7 @@ make ci                              # local gate: lint + helm-unittest + script
 make lint                            # helm lint + shellcheck
 make test CHART=<chart>              # helm-unittest for one chart (omit CHART for all)
 make test-mcp-check                  # run the mcp-server helm test script against a mock server (needs node)
+make test-list-unpublished-charts    # test the script the release workflow finds new chart versions with (needs ruby)
 make check-skills                    # test the skill checker, then check the skills and agent instructions (needs ruby)
 make check-presets                   # test the preset checker, then lint, render and check every chart preset (needs ruby)
 make template CHART=mcp-server       # render a chart, with its ci/install-values.yaml if present
@@ -135,8 +137,9 @@ and tell the maintainer.
   `gh pr edit <n> --base main` and merge `origin/main` into the child branch (merge, not
   rebase), so its diff shrinks to its own files.
 - Never push to `main`, force-push, tag, merge a PR or approve one.
-- Never enable or start the Release Charts workflow, and never approve its `release`
-  deployment; the maintainer does that.
+- A merge that raises a chart version starts the Release Charts workflow. Never start, re-run
+  or enable it yourself, and never approve or reject its `release` deployment; the maintainer
+  does that.
 - Use conventional commits with a scope, such as `fix(mcp-server): ...`, with a first line
   under 72 characters.
 - No `Co-Authored-By` trailers and no "Generated with" lines.

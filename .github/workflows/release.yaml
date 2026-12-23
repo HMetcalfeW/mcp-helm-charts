@@ -1,15 +1,15 @@
 name: Release Charts
 
-# Started by hand only: a merge to main publishes nothing.
+# A merge that raises a chart version is tested, then waits for approval of the `release`
+# environment. With nothing unpublished the run ends at `detect`. A manual start is for retries.
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: release
-  cancel-in-progress: false
 
 jobs:
   # A job of its own, so another ref fails loudly instead of showing as skipped.
@@ -23,16 +23,82 @@ jobs:
             exit 1
           fi
 
-  test:
+  detect:
     needs: main-only
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      charts: ${{ steps.list.outputs.charts }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      # An index that cannot be fetched or read fails the job; it never counts as empty.
+      - name: Read the published index
+        run: |
+          git fetch --depth=1 origin gh-pages
+          git show FETCH_HEAD:index.yaml > "$RUNNER_TEMP/index.yaml"
+
+      - name: List unpublished chart versions
+        id: list
+        run: |
+          charts=$(scripts/list-unpublished-charts.sh "$RUNNER_TEMP/index.yaml")
+          echo "charts=${charts//$'\n'/ }" >> "$GITHUB_OUTPUT"
+
+      - name: Summarize what would be published
+        env:
+          CHARTS: ${{ steps.list.outputs.charts }}
+        run: |
+          ruby -Eutf-8:utf-8 -ryaml -rdate - <<'RUBY' >> "$GITHUB_STEP_SUMMARY"
+          # encoding: utf-8
+          def load_yaml(path)
+            YAML.safe_load(File.read(path), permitted_classes: [Date, Time], aliases: true)
+          end
+
+          listed = ENV.fetch('CHARTS').split
+          entries = load_yaml("#{ENV.fetch('RUNNER_TEMP')}/index.yaml").fetch('entries')
+          repo = "#{ENV.fetch('GITHUB_SERVER_URL')}/#{ENV.fetch('GITHUB_REPOSITORY')}"
+          puts listed.empty? ? 'Nothing to publish: the index lists every chart version.' : '## To be published'
+
+          Dir.glob('charts/*/Chart.yaml').sort.each do |path|
+            chart = load_yaml(path)
+            name, version = chart.values_at('name', 'version')
+            next unless listed.include?("#{name}=#{version}")
+
+            puts '', "### #{name} #{version}", ''
+            last = entries.fetch(name, []).dig(0, 'version') # Helm sorts the highest version first
+            # gh-pages is not protected, so its text is checked before it goes into Markdown
+            abort "index.yaml: unsafe version #{last.inspect}" if last && last !~ /\A[A-Za-z0-9.+_-]+\z/
+            if last
+              diff = "#{repo}/compare/#{name}-#{last}...#{ENV.fetch('GITHUB_SHA')}"
+              puts "Last published: #{last} ([diff since that release](#{diff}))"
+            else
+              puts 'Last published: none, this is the first release'
+            end
+            changes = chart.dig('annotations', 'artifacthub.io/changes').to_s
+            changes = '(no artifacthub.io/changes)' if changes.strip.empty?
+            # an indented block, so nothing in the text is read as Markdown
+            puts '', changes.split(/\r\n?|\n/).map { |line| "    #{line}" }
+          end
+          RUBY
+
+  test:
+    needs: detect
+    if: needs.detect.outputs.charts != ''
     uses: ./.github/workflows/lint-test.yaml
     with:
       all-charts: true
 
+  # Skipped whenever `test` is, so an empty list asks for no approval.
   release:
     needs: test
     runs-on: ubuntu-latest
     environment: release
+    # Here, not on the workflow: a run that waits for approval must not hold up later tests.
+    concurrency:
+      group: release
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
@@ -65,13 +131,8 @@ jobs:
         run: |
           git fetch origin gh-pages
           git show FETCH_HEAD:index.yaml > "$RUNNER_TEMP/index.yaml"
-          missing=0
-          for chart in charts/*/Chart.yaml; do  # with no charts the literal glob makes yq fail
-            name=$(yq -e '.name' "$chart")
-            version=$(yq -e '.version' "$chart")
-            if ! n="$name" v="$version" yq -e '.entries[strenv(n)][] | select(.version == strenv(v))' "$RUNNER_TEMP/index.yaml" > /dev/null; then
-              echo "::error::$name $version is not in the published index: re-run the failed jobs of its first release run, or bump the version"
-              missing=1
-            fi
-          done
-          exit "$missing"
+          missing=$(scripts/list-unpublished-charts.sh "$RUNNER_TEMP/index.yaml")
+          if [[ -n "$missing" ]]; then
+            echo "::error::not in the published index: ${missing//$'\n'/ }. Re-run the failed jobs of its first release run, or bump the version"
+            exit 1
+          fi
