@@ -1,7 +1,8 @@
 name: Release Charts
 
 # A merge that raises a chart version is tested, then waits for approval of the `release`
-# environment. With nothing unpublished the run ends at `detect`. A manual start is for retries.
+# environment. With nothing unpublished the run ends at `detect`. A manual start is for retries, but
+# not of a failed GHCR step: the index already lists the chart then, so re-run the failed jobs instead.
 on:
   push:
     branches:
@@ -69,6 +70,9 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: write
+      # Push charts to GHCR, and sign them with the run's own identity (no key).
+      packages: write
+      id-token: write
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -86,6 +90,12 @@ jobs:
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
         with:
           version: v3.17.1
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
+        with:
+          # The action's own default is v3.1.5.
+          cosign-release: v3.1.7
 
       # The index as it is now, not as `detect` saw it: a run approved late must not publish an older version.
       - name: Refuse a version lower than a published one
@@ -112,3 +122,24 @@ jobs:
               "once it has, re-run the failed jobs of its first release run (within 30 days) or bump the version"
             exit 1
           fi
+
+      # helm and cosign each keep their own registry credentials.
+      - name: Log in to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GHCR_TOKEN"
+          cosign login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GHCR_TOKEN"
+
+      - name: Publish and sign each chart on GHCR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo '## Signed OCI charts' >> "$GITHUB_STEP_SUMMARY"
+          for chart in charts/*/; do
+            if ! scripts/publish-chart-oci.sh "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts" "$chart" >> "$GITHUB_STEP_SUMMARY"; then
+              echo "::error::$chart is not published and signed on GHCR. Re-run the failed jobs of this run (within 30 days):" \
+                "a new run finds nothing to publish and does not get this far"
+              exit 1
+            fi
+          done

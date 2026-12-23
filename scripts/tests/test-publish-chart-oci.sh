@@ -1,0 +1,275 @@
+#!/usr/bin/env bash
+# Tests for scripts/publish-chart-oci.sh, with stub helm, cosign and gh. PUBLISHER=/path runs them against another copy.
+# shellcheck disable=SC2016 # stub bodies are literal, and each case's change is eval'd inside its fixture
+# shellcheck disable=SC2034 # some variables are read only by eval'd conditions
+set -euo pipefail
+
+publisher="${PUBLISHER:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/publish-chart-oci.sh}"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/publish-oci-test.XXXXXX")"
+trap 'rm -rf "$tmp"' EXIT
+failures=0
+
+export STATE="$tmp/state"
+digest="sha256:$(printf 'a%.0s' {1..64})"
+export DIGEST="$digest"
+ref=ghcr.io/octo/charts/demo
+verify="cosign verify --certificate-identity https://github.com/Octo/charts-repo/.github/workflows/release.yaml@refs/heads/main \
+--certificate-oidc-issuer https://token.actions.githubusercontent.com $ref@$digest"
+sign="cosign sign --yes $ref@$digest"
+
+# The stubs log each call to $STATE/calls. $STATE/registry holds one file per tag, $STATE/releases the
+# release assets, and $STATE/signed exists once the chart is signed. FAIL_* and NO_* variables break them.
+mkdir "$tmp/bin"
+stub() { # NAME, body on stdin
+  {
+    printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' "printf '%s\\n' \"${1} \$*\" >>\"\$STATE/calls\""
+    cat
+  } >"$tmp/bin/$1"
+  chmod +x "$tmp/bin/$1"
+}
+stub helm <<'STUB'
+report() { [[ -n ${NO_DIGEST:-} ]] || printf 'Digest: %s\n' "$DIGEST" >&2; }
+case "$1" in
+  pull) # pull REMOTE/NAME --version V --destination DIR
+    name="${2##*/}" repository="${2#oci://}"
+    tag="${4//+/_}"
+    if [[ -n ${FAIL_PULL:-} ]]; then
+      printf '%s\n' "$FAIL_PULL" >&2
+      exit 1
+    fi
+    if [[ ! -f $STATE/registry/$name:$tag ]]; then
+      echo "Error: $repository:$tag: not found" >&2
+      exit 1
+    fi
+    cp "$STATE/registry/$name:$tag" "$6/$name-$4.tgz"
+    echo "Pulled: $repository:$tag" >&2
+    report
+    ;;
+  push) # push ARCHIVE REMOTE
+    if [[ -n ${FAIL_PUSH:-} ]]; then
+      echo 'Error: unexpected status: 500 Internal Server Error' >&2
+      exit 1
+    fi
+    base="${2##*/}"
+    base="${base%.tgz}"
+    name="${base%%-[0-9]*}"
+    version="${base#"$name"-}"
+    cp "$2" "$STATE/registry/$name:${version//+/_}"
+    echo "Pushed: ${3#oci://}/$name:${version//+/_}" >&2
+    report
+    ;;
+esac
+STUB
+stub cosign <<'STUB'
+case "$1" in
+  verify)
+    if [[ -f $STATE/signed && -z ${FAIL_VERIFY:-} ]]; then
+      echo '[{"critical":{}}]'
+    else
+      echo 'Error: no signatures found' >&2
+      exit 10
+    fi
+    ;;
+  sign)
+    [[ -z ${FAIL_SIGN:-} ]] || exit 1
+    echo 'tlog entry created'
+    touch "$STATE/signed"
+    ;;
+esac
+STUB
+stub gh <<'STUB'
+# release download TAG --repo R --pattern FILE --dir DIR
+[[ -z ${NO_ASSET:-} ]] || exit 0
+if [[ $5 != Octo/charts-repo || ! -f $STATE/releases/$3/$7 ]]; then
+  echo 'release not found' >&2
+  exit 1
+fi
+mkdir -p "$9"
+cp "$STATE/releases/$3/$7" "$9/$7"
+STUB
+
+# fixture: chart demo 1.2.3 with a GitHub release, nothing in the registry yet
+fixture() {
+  cd "$tmp"
+  rm -rf work "$STATE"
+  mkdir -p work/charts/demo "$STATE/registry" "$STATE/releases"
+  cd work
+  chart_version 1.2.3
+  : >"$STATE/calls"
+  unset FAIL_PULL FAIL_PUSH FAIL_SIGN FAIL_VERIFY NO_DIGEST NO_ASSET
+}
+chart_version() { # VERSION
+  printf '%s\n' 'name: demo' "version: $1" >charts/demo/Chart.yaml
+  mkdir -p "$STATE/releases/demo-$1"
+  printf 'archive of demo %s\n' "$1" >"$STATE/releases/demo-$1/demo-$1.tgz"
+}
+published() { cp "$STATE/releases/demo-1.2.3/demo-1.2.3.tgz" "$STATE/registry/demo:1.2.3"; }
+
+# run [ARG...]: run the publisher, keeping its status, stdout, stderr and calls
+run() {
+  (($#)) || set -- oci://ghcr.io/octo/charts charts/demo/
+  : >"$STATE/calls"
+  status=0
+  out="$(GITHUB_REPOSITORY="${repository-Octo/charts-repo}" PATH="${run_path-$tmp/bin:$PATH}" \
+    "$BASH" "$publisher" "$@" 2>"$tmp/err")" || status=$?
+  err="$(<"$tmp/err")"
+  calls="$(<"$STATE/calls")"
+}
+check() { # LABEL CONDITION
+  if ! eval "$2"; then
+    echo "FAIL $1: $2"
+    printf '  status %s\n  stdout: %s\n  stderr: %s\n  calls: %s\n' "$status" "$out" "$err" "$calls"
+    failures=$((failures + 1))
+  fi
+}
+count() { grep -c "^$1" <<<"$calls" || true; }
+verbs() { awk '{print $1 ($1 == "gh" ? "" : " " $2)}' <<<"$calls" | paste -s -d , -; }
+succeeds() { # LABEL VERBS [TAG]
+  check "$1" '[[ $status == 0 ]]'
+  check "$1" "[[ \$(verbs) == '$2' ]]"
+  check "$1" "[[ \$out == '- \`$ref:${3:-1.2.3}\` \`$digest\`' ]]"
+}
+# refuses LABEL MESSAGE PUSHES SIGNS: fails with MESSAGE, prints nothing for the summary
+refuses() {
+  check "$1" '[[ $status != 0 && -z $out ]]'
+  check "$1" "[[ \$err == *'$2'* ]]"
+  check "$1" "[[ \$(count 'helm push') == $3 && \$(count 'cosign sign') == $4 ]]"
+}
+
+# first publish: the release's own bytes are pushed, then signed and verified by digest
+fixture
+run
+succeeds 'first publish' 'gh,helm pull,helm push,cosign verify,cosign sign,cosign verify'
+check 'first publish: bytes' 'cmp -s "$STATE/releases/demo-1.2.3/demo-1.2.3.tgz" "$STATE/registry/demo:1.2.3"'
+check 'first publish: download' '[[ $calls == "gh release download demo-1.2.3 --repo Octo/charts-repo --pattern demo-1.2.3.tgz --dir "* ]]'
+check 'first publish: push' '[[ $calls == *"/release/demo-1.2.3.tgz oci://ghcr.io/octo/charts"* ]]'
+check 'first publish: sign by digest' 'grep -Fxq -- "$sign" <<<"$calls"'
+check 'first publish: verify by digest and identity' '[[ $(grep -Fxc -- "$verify" <<<"$calls") == 2 ]]'
+
+# the same again: nothing to push or sign
+run
+succeeds 'published and signed' 'gh,helm pull,cosign verify'
+
+fixture
+published
+run
+succeeds 'published, unsigned' 'gh,helm pull,cosign verify,cosign sign,cosign verify'
+check 'published, unsigned: sign by digest' 'grep -Fxq -- "$sign" <<<"$calls"'
+
+# a build part is + in the version and _ in the tag
+fixture
+chart_version 1.2.3+4
+run
+succeeds 'build part' 'gh,helm pull,helm push,cosign verify,cosign sign,cosign verify' 1.2.3_4
+run
+succeeds 'build part, again' 'gh,helm pull,cosign verify' 1.2.3_4
+
+# a tag with other bytes is never pushed over, signed or not
+fixture
+echo 'other bytes' >"$STATE/registry/demo:1.2.3"
+run
+refuses 'other bytes' 'a tag is never overwritten' 0 0
+check 'other bytes: untouched' '[[ $(<"$STATE/registry/demo:1.2.3") == "other bytes" ]]'
+touch "$STATE/signed"
+run
+refuses 'other bytes, signed' 'a tag is never overwritten' 0 0
+
+# only the exact "not found" of this tag may lead to a push
+for error in \
+  'Error: failed to authorize: failed to fetch anonymous token: unexpected status from GET request to https://ghcr.io/token: 403 Forbidden' \
+  'Error: failed to authorize: failed to fetch oauth token: unexpected status: 401 Unauthorized' \
+  'Error: unexpected status from HEAD request to https://ghcr.io/v2/octo/charts/demo/manifests/1.2.3: 500 Internal Server Error' \
+  'Error: failed to do request: Head "https://ghcr.io/v2/octo/charts/demo/manifests/1.2.3": dial tcp: lookup ghcr.io: no such host' \
+  'Error: docker-credential-desktop: executable file not found in $PATH' \
+  'Error: ghcr.io/octo/charts/demo:1.2.30: not found' \
+  'Error: ghcr.io/octo/charts/other:1.2.3: not found' \
+  'Error: ghcr.io/octo/charts/demo:1.2.3: not found, or access denied' \
+  'not found' \
+  ' '; do
+  fixture
+  export FAIL_PULL="$error"
+  run
+  refuses "pull error '$error'" 'cannot tell whether' 0 0
+done
+
+# no release archive: the registry is not even asked
+missing() { # LABEL CHANGE MESSAGE
+  fixture
+  eval "$2"
+  run
+  refuses "$1" "$3" 0 0
+  check "$1: no registry call" '[[ $(count helm) == 0 && $(count cosign) == 0 ]]'
+}
+missing 'no release' 'rm -r "$STATE/releases/demo-1.2.3"' 'cannot download demo-1.2.3.tgz'
+missing 'release without the archive' 'rm "$STATE/releases/demo-1.2.3/demo-1.2.3.tgz"' 'cannot download demo-1.2.3.tgz'
+missing 'gh downloads nothing' 'export NO_ASSET=1' 'gave no demo-1.2.3.tgz'
+
+fixture
+export NO_DIGEST=1
+run
+refuses 'no digest after push' 'printed no digest' 1 0
+run
+refuses 'no digest after pull' 'printed no digest' 0 0
+
+fixture
+export DIGEST=sha256:abc
+run
+refuses 'short digest' 'printed no digest' 1 0
+export DIGEST="$digest"
+
+# each failure, then a re-run that completes the work
+fixture
+export FAIL_PUSH=1
+run
+refuses 'push fails' 'helm push of' 1 0
+unset FAIL_PUSH
+run
+succeeds 're-run after a failed push' 'gh,helm pull,helm push,cosign verify,cosign sign,cosign verify'
+
+fixture
+export FAIL_SIGN=1
+run
+refuses 'sign fails' 'cosign sign failed' 1 1
+unset FAIL_SIGN
+run
+succeeds 're-run after a failed sign' 'gh,helm pull,cosign verify,cosign sign,cosign verify'
+
+fixture
+export FAIL_VERIFY=1
+run
+refuses 'verify fails after signing' 'does not verify after signing' 1 1
+check 'verify fails after signing: verified twice' '[[ $(count "cosign verify") == 2 ]]'
+unset FAIL_VERIFY
+run
+succeeds 're-run after a failed verify' 'gh,helm pull,cosign verify'
+
+# bad input: nothing is called
+rejects() { # LABEL CHANGE MESSAGE [ARG...]
+  local label="$1" change="$2" message="$3"
+  shift 3
+  fixture
+  eval "$change"
+  run "$@"
+  unset repository run_path
+  refuses "$label" "$message" 0 0
+  check "$label: no calls" '[[ -z $calls ]]'
+}
+rejects 'one argument' ':' 'usage:' oci://ghcr.io/octo/charts
+rejects 'three arguments' ':' 'usage:' oci://ghcr.io/octo/charts charts/demo extra
+rejects 'not an OCI remote' ':' 'usage:' https://ghcr.io/octo/charts charts/demo
+rejects 'empty OCI remote' ':' 'usage:' oci:// charts/demo
+rejects 'no repository' 'repository=' 'GITHUB_REPOSITORY is not set'
+rejects 'no Chart.yaml' 'rm charts/demo/Chart.yaml' 'cannot be read'
+rejects 'bad YAML' 'echo "name: [" >charts/demo/Chart.yaml' 'cannot be read'
+rejects 'not a mapping' 'echo "- demo" >charts/demo/Chart.yaml' 'not a mapping'
+rejects 'no version' 'echo "name: demo" >charts/demo/Chart.yaml' 'version nil'
+rejects 'unsafe name' 'printf "%s\n" "name: \"de*o\"" "version: 1.2.3" >charts/demo/Chart.yaml' 'name "de*o" must'
+rejects 'unsafe version' 'printf "%s\n" "name: demo" "version: \"1 2\"" >charts/demo/Chart.yaml' 'version "1 2" must'
+mkdir "$tmp/no-tools"
+rejects 'no tools' 'run_path="$tmp/no-tools"' 'helm not found'
+
+if ((failures)); then
+  echo "test-publish-chart-oci: ${failures} failed"
+  exit 1
+fi
+echo "test-publish-chart-oci: all passed"
