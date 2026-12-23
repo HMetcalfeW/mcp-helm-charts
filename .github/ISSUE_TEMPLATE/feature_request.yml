@@ -1,0 +1,33 @@
+name: Feature or example request
+description: Ask for a chart setting, or a tested example for an MCP server
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Never paste a secret, token or password.
+  - type: textarea
+    id: request
+    attributes:
+      label: What do you need?
+      description: The setting or behaviour, or the MCP server you want to run, and why the chart cannot do it today.
+    validations:
+      required: true
+  - type: input
+    id: upstream-url
+    attributes:
+      label: Server repository or image URL
+      description: For an example request. The image must come from the upstream project or Docker's `mcp/` namespace.
+  - type: textarea
+    id: values
+    attributes:
+      label: Values you use today
+      description: Remove every secret.
+      render: yaml
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I checked ROADMAP.md and open issues
+          required: true

@@ -10,7 +10,7 @@ This repository holds Helm charts for Model Context Protocol (MCP) servers. It h
 `mcp-server`, a generic chart that wraps a stdio server with supergateway or runs a native HTTP
 server. A merge to `main` publishes nothing. The maintainer starts the Release Charts workflow
 by hand from `main`; it runs the full test suite first, then chart-releaser builds each new
-chart version, GitHub Pages serves it, and Artifact Hub lists it. Releases are on hold for now.
+chart version, GitHub Pages serves it, and Artifact Hub lists it.
 
 ## 2. Commands
 
@@ -155,7 +155,7 @@ starting work, change it only through the `ws` command, and never commit it.
 
 ## 11. Planned work
 
-See [ROADMAP.md](ROADMAP.md) for the charts planned next.
+See [ROADMAP.md](ROADMAP.md) for planned work.
 
 ## 12. Skills
 
