@@ -72,7 +72,7 @@ Set `artifacthub.io/containsSecurityUpdates: "true"` only on a version that cont
 
 A merge to `main` that raises a chart version starts the **Release Charts** workflow. Its run summary shows what will go out: each version, its changes and a diff since the last release. It runs the full test suite, installing every chart, then waits for approval of the `release` environment before [chart-releaser-action](https://github.com/helm/chart-releaser-action) publishes to the Helm repository on GitHub Pages.
 
-When two runs wait, the maintainer rejects the older and approves the newer; the `release` job refuses a version lower than a published one. A version stays unpublished, and later merges ask for approval again, until a run publishes it. To retry, re-run the failed jobs, or start a new run with `gh workflow run release.yaml --ref main`. If a release was created but the index was not updated, a new run works only while `main` has not moved. Once it has, re-run the failed jobs of the first release run (GitHub allows that for 30 days) or bump the version.
+When two runs wait, the maintainer rejects the older and approves the newer; the `release` job refuses a version lower than a published one, ignoring prerelease parts. A version stays unpublished, and later merges ask for approval again, until a run publishes it. To retry, re-run the failed jobs, or start a new run with `gh workflow run release.yaml --ref main`. If a release was created but the index was not updated, a new run works only while `main` has not moved. Once it has, re-run the failed jobs of the first release run (GitHub allows that for 30 days) or bump the version.
 
 ## Agent skills
 

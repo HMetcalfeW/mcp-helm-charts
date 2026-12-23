@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Print <name>=<version> for each chart (CHARTS/*/Chart.yaml) whose version the Helm index lacks.
-# Fails when such a version is lower than one the index has for that chart.
+# Fails when such a version is lower, prerelease parts aside, than one the index has for that chart.
 # Usage: scripts/list-unpublished-charts.sh <index.yaml> [CHARTS]   (CHARTS defaults to ./charts)
 set -euo pipefail
 

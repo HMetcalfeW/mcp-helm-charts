@@ -31,7 +31,7 @@ Dir.glob('charts/*/Chart.yaml').sort.each do |path|
   puts '', "### #{name} #{version}", ''
   last = entries.fetch(name, []).dig(0, 'version') # Helm sorts the highest version first
   # gh-pages is not protected, so its text is checked before it goes into Markdown
-  abort "index.yaml: unsafe version #{last.inspect}" if last && last !~ /\A[A-Za-z0-9.+_-]+\z/
+  abort "index.yaml: unsafe version #{last.inspect}" if last && !(last.is_a?(String) && last =~ /\A[A-Za-z0-9.+_-]+\z/)
   if last
     diff = "#{repo}/compare/#{name}-#{last}...#{ENV.fetch('GITHUB_SHA')}"
     puts "Last published: #{last} ([diff since that release](#{diff}))"
