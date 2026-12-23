@@ -1,0 +1,146 @@
+suite: persistent volume claim
+templates:
+  - pvc.yaml
+release:
+  name: test-release
+  namespace: test-ns
+set:
+  command: "uvx test-server"
+  persistence.enabled: true
+tests:
+  - it: should render nothing by default
+    set:
+      persistence.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  # `helm upgrade --reuse-values` from an older release renders without the key.
+  - it: should render nothing without the persistence values
+    set:
+      persistence: null
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should render no claim for existingClaim
+    set:
+      persistence.existingClaim: my-claim
+      persistence.annotations:
+        example.com/owner: platform
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should render a kept 1Gi ReadWriteOnce claim in the default class
+    chart:
+      version: 0.0.0
+      appVersion: test
+    asserts:
+      - isKind:
+          of: PersistentVolumeClaim
+      - isAPIVersion:
+          of: v1
+      - equal:
+          path: metadata
+          value:
+            name: test-release-mcp-server-data
+            labels:
+              helm.sh/chart: mcp-server-0.0.0
+              app.kubernetes.io/name: mcp-server
+              app.kubernetes.io/instance: test-release
+              app.kubernetes.io/version: test
+              app.kubernetes.io/managed-by: Helm
+            annotations:
+              helm.sh/resource-policy: keep
+      - equal:
+          path: spec
+          value:
+            accessModes: [ReadWriteOnce]
+            resources:
+              requests:
+                storage: 1Gi
+
+  - it: should render the size, class and access modes, in native mode too
+    set:
+      mode: native
+      persistence.size: 20Gi
+      persistence.storageClass: "1234"
+      persistence.accessModes: [ReadWriteMany, ReadWriteOncePod]
+    asserts:
+      - equal:
+          path: spec
+          value:
+            accessModes: [ReadWriteMany, ReadWriteOncePod]
+            storageClassName: "1234"
+            resources:
+              requests:
+                storage: 20Gi
+
+  - it: should render the defaults with only persistence.enabled, as after an upgrade with reused values
+    set:
+      persistence.size: null
+      persistence.storageClass: null
+      persistence.accessModes: null
+      persistence.annotations: null
+      persistence.existingClaim: null
+    asserts:
+      - equal:
+          path: spec
+          value:
+            accessModes: [ReadWriteOnce]
+            resources:
+              requests:
+                storage: 1Gi
+      - equal:
+          path: metadata.annotations
+          value:
+            helm.sh/resource-policy: keep
+
+  - it: should add the user's annotations to the keep policy
+    set:
+      persistence.annotations:
+        example.com/owner: platform
+    asserts:
+      - equal:
+          path: metadata.annotations
+          value:
+            example.com/owner: platform
+            helm.sh/resource-policy: keep
+
+  - it: should let the user's value for the keep policy win
+    set:
+      persistence.annotations:
+        helm.sh/resource-policy: delete
+    asserts:
+      - equal:
+          path: metadata.annotations
+          value:
+            helm.sh/resource-policy: delete
+
+  - it: should leave the keep policy out for an empty value, and keep the other annotations
+    set:
+      persistence.annotations:
+        example.com/owner: platform
+        helm.sh/resource-policy: ""
+    asserts:
+      - equal:
+          path: metadata.annotations
+          value:
+            example.com/owner: platform
+
+  - it: should render no annotations when the empty keep policy is the only one
+    set:
+      persistence.annotations:
+        helm.sh/resource-policy: ""
+    asserts:
+      - notExists:
+          path: metadata.annotations
+
+  - it: should reject an annotation that is not a string
+    set:
+      persistence.annotations:
+        example.com/number: 5
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)persistence[./]annotations"

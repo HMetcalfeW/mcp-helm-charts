@@ -14,14 +14,64 @@
 {{- end }}
 {{- $portNames = append $portNames .name }}
 {{- end }}
+{{- $files := (.Values.config).files }}
+{{- $configPath := (.Values.config).mountPath | default "/config" }}
+{{- $persistence := .Values.persistence | default dict }}
+{{- $dataPath := $persistence.mountPath | default "/data" }}
 {{- range .Values.extraVolumes }}
 {{- if eq .name "tmp" }}
 {{- fail "extraVolumes: the name tmp is taken by the chart's own /tmp volume" }}
+{{- end }}
+{{- if or (and $files (eq .name "config")) (and $persistence.enabled (eq .name "data")) }}
+{{- fail (printf "extraVolumes: the name %s is taken by the chart's own volume" .name) }}
 {{- end }}
 {{- end }}
 {{- range .Values.extraVolumeMounts }}
 {{- if eq (clean .mountPath) "/tmp" }}
 {{- fail "extraVolumeMounts: /tmp is already mounted by the chart" }}
+{{- end }}
+{{- end }}
+{{- $mounted := list "/tmp" }}
+{{- range .Values.extraVolumeMounts }}
+{{- $mounted = append $mounted (clean .mountPath) }}
+{{- end }}
+{{- $chartMounts := list }}
+{{- if $files }}
+{{- $chartMounts = append $chartMounts (dict "key" "config" "path" $configPath) }}
+{{- end }}
+{{- if $persistence.enabled }}
+{{- $chartMounts = append $chartMounts (dict "key" "persistence" "path" $dataPath) }}
+{{- end }}
+{{- range $chartMounts }}
+{{- if has (clean .path) $mounted }}
+{{- fail (printf "%s.mountPath %q is already mounted" .key .path) }}
+{{- end }}
+{{- $mounted = append $mounted (clean .path) }}
+{{- end }}
+{{- $strategy := .Values.strategy }}
+{{- $podSecurity := .Values.podSecurityContext }}
+{{- if $persistence.enabled }}
+{{- if not (has "ReadWriteMany" $persistence.accessModes) }}
+{{- if or (gt (int .Values.replicaCount) 1) (.Values.autoscaling).enabled }}
+{{- fail "persistence with more than one replica needs ReadWriteMany in persistence.accessModes: a ReadWriteOnce volume attaches to one node" }}
+{{- end }}
+{{- /* A strategy without a type is RollingUpdate to Kubernetes. */}}
+{{- if and $strategy (ne (toString $strategy.type) "Recreate") }}
+{{- fail "persistence with a ReadWriteOnce volume needs strategy.type Recreate: a rolling update starts the new pod while the old one still holds the volume" }}
+{{- end }}
+{{- $strategy = $strategy | default (dict "type" "Recreate") }}
+{{- end }}
+{{- $podSecurity = deepCopy ($podSecurity | default dict) }}
+{{- if kindIs "invalid" $podSecurity.fsGroup }}
+{{- /* Not "default": group 0 is a set value. */}}
+{{- $group := $podSecurity.runAsGroup }}
+{{- if kindIs "invalid" $group }}
+{{- $group = 10001 }}
+{{- end }}
+{{- $_ := set $podSecurity "fsGroup" $group }}
+{{- if kindIs "invalid" $podSecurity.fsGroupChangePolicy }}
+{{- $_ := set $podSecurity "fsGroupChangePolicy" "OnRootMismatch" }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- $containerNames := list .Chart.Name }}
@@ -65,7 +115,7 @@ spec:
   {{- with .Values.minReadySeconds }}
   minReadySeconds: {{ int64 . }}
   {{- end }}
-  {{- with .Values.strategy }}
+  {{- with $strategy }}
   strategy:
     {{- toYaml . | nindent 4 }}
   {{- end }}
@@ -80,6 +130,9 @@ spec:
       {{- end }}
       {{- if and .Values.secrets (not .Values.existingSecret) }}
       {{- $_ := set $annotations "checksum/secret" (include (print $.Template.BasePath "/secret.yaml") . | sha256sum) }}
+      {{- end }}
+      {{- if $files }}
+      {{- $_ := set $annotations "checksum/files" (include (print $.Template.BasePath "/configmap-files.yaml") . | sha256sum) }}
       {{- end }}
       {{- with .Values.podAnnotations }}
       {{- range $k, $v := . }}
@@ -125,7 +178,7 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       securityContext:
-        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+        {{- toYaml $podSecurity | nindent 8 }}
       {{- with .Values.initContainers }}
       initContainers:
         {{- include "mcp-server.containers" (dict "containers" . "securityContext" $.Values.securityContext) | nindent 8 }}
@@ -230,6 +283,15 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            {{- if $files }}
+            - name: config
+              mountPath: {{ $configPath | quote }}
+              readOnly: true
+            {{- end }}
+            {{- if $persistence.enabled }}
+            - name: data
+              mountPath: {{ $dataPath | quote }}
+            {{- end }}
             {{- with .Values.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -245,6 +307,16 @@ spec:
             {{- else }}
             sizeLimit: 128Mi
             {{- end }}
+        {{- if $files }}
+        - name: config
+          configMap:
+            name: {{ include "mcp-server.fullname" . }}-files
+        {{- end }}
+        {{- if $persistence.enabled }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ $persistence.existingClaim | default (printf "%s-data" (include "mcp-server.fullname" .)) | quote }}
+        {{- end }}
         {{- with .Values.extraVolumes }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
