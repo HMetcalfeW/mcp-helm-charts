@@ -78,9 +78,9 @@ Alternatively, `secrets` makes the chart create the Secret. Keep those values in
 
 ## NetworkPolicy
 
-With `networkPolicy.enabled: true`, only the `allowFrom` peers reach the server, on `server.port` and the `extraPorts` container ports, and the `helm test` pod on `server.port`. The default peer admits the release's namespace; add a `namespaceSelector` peer for a gateway elsewhere. `allowFrom: []` admits the test pod alone.
+With `networkPolicy.enabled: true`, only the `allowFrom` peers reach the server, on `server.port` and the `extraPorts` container ports, and the `helm test` pod on `server.port`. A network plugin that does not enforce NetworkPolicy accepts the object and ignores it. The default peer admits the release's namespace; add a `namespaceSelector` peer for a gateway elsewhere. `allowFrom: []` admits the test pod alone.
 
-Egress stays open until you set `egress`. A stdio server run with `uvx` or `npx` needs its package registry at start. This allows DNS to any destination, and HTTPS to any IPv4 address except 169.254.169.254, private ones included:
+Egress stays open until you set `egress`. A stdio server run with `uvx` or `npx` needs its package registry at start. This allows DNS to any destination, and HTTPS to any IPv4 address, private ones included, except 169.254.169.254:
 
 ```yaml
 networkPolicy:

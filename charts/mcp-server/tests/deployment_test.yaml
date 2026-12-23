@@ -171,6 +171,16 @@ tests:
           path: spec.template.spec.containers[0].image
           value: "supercorp/supergateway@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
+  - it: should render repository@digest with a null tag
+    template: deployment.yaml
+    set:
+      image.tag: null
+      image.digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: "supercorp/supergateway@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
   - it: should render repository@digest with a tag that is only a digest, in native mode
     template: deployment.yaml
     set:

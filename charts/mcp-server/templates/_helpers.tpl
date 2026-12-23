@@ -68,7 +68,7 @@ Takes an image's values: repository, tag and digest.
 */}}
 {{- define "mcp-server.image" -}}
 {{- if .digest -}}
-{{ .repository }}{{ with regexReplaceAll "@.*" (toString .tag) "" }}:{{ . }}{{ end }}@{{ .digest }}
+{{ .repository }}{{ with regexReplaceAll "@.*" (toString (.tag | default "")) "" }}:{{ . }}{{ end }}@{{ .digest }}
 {{- else -}}
 {{ .repository }}:{{ .tag }}
 {{- end -}}

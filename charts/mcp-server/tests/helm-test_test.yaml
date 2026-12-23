@@ -156,6 +156,15 @@ tests:
           path: spec.containers[0].image
           value: supercorp/supergateway:4.5.0-uvx@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 
+  - it: should render repository@digest with a null helmTest.image.tag
+    set:
+      helmTest.image.tag: null
+      helmTest.image.digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    asserts:
+      - equal:
+          path: spec.containers[0].image
+          value: supercorp/supergateway@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
   - it: should use each image's own digest in native mode
     set:
       mode: native
