@@ -19,6 +19,7 @@ make ci                              # local gate: lint + helm-unittest + script
 make lint                            # helm lint + shellcheck
 make test CHART=<chart>              # helm-unittest for one chart (omit CHART for all)
 make test-mcp-check                  # run the mcp-server helm test script against a mock server (needs node)
+make test-install-charts             # test the kind install and upgrade script against stubs (needs jq)
 make check-skills                    # test the skill checker, then check the skills and agent instructions (needs ruby)
 make check-presets                   # test the preset checker, then lint, render and check every chart preset (needs ruby)
 make template CHART=mcp-server       # render a chart, with its ci/install-values.yaml if present
@@ -39,9 +40,11 @@ make kind-teardown                   # deletes that kind cluster
   updates them.
 - `make ci` does not run everything CI does. It skips `ct lint` (the version-increment
   check), the Trivy scans (rendered-manifest misconfiguration, plus vulnerabilities and
-  secrets across the tree) and `ct install` on kind. For any change under `charts/`, also
-  run `make ct-lint`; it needs `ct` and a fetched `origin/main` to compare against. Say
-  which of these you could not run.
+  secrets across the tree), the second Helm version of the `make-ci` matrix, `ct install` on
+  kind, and two jobs that run on kind with Helm 3 and 4: `install-matrix` (every
+  `ci/*-values.yaml` in a `restricted` namespace) and `upgrade` (from the newest published
+  chart). For any change under `charts/`, also run `make ct-lint`; it needs `ct` and a
+  fetched `origin/main` to compare against. Say which of these you could not run.
 - `ci-ok` is the required check on `main`, and a branch must be up to date with `main` to
   merge. The check runs on every PR and passes only when every other job in `lint-test.yaml`
   succeeded; add a new job to its `needs`.
@@ -58,11 +61,17 @@ charts/<chart>/
   templates/    chart templates and NOTES.txt
   files/        scripts that templates embed, if any
   tests/        helm-unittest suites, one per template
-  ci/           install-values.yaml for ct lint and ct install
+  ci/           *-values.yaml files that CI installs; install-values.yaml is the basic one
+  presets/      optional values files, one per named server
 scripts/        repository check scripts
 scripts/tests/  regression tests for the scripts
 .github/        workflows, PR template, CODEOWNERS
 ```
+
+A preset is `presets/<name>.yaml` (lower case, digits and `-`): one YAML document with
+`mode: native`, every image pinned by version tag and `sha256` digest, and no credentials.
+Each has a `tests/preset_<name>_test.yaml` suite and a `ci/preset-<name>-values.yaml`
+symlink to it, so CI installs it. `make check-presets` enforces the mode and the pins.
 
 ## 4. Chart rules
 
@@ -85,9 +94,10 @@ scripts/tests/  regression tests for the scripts
 
 - Every behaviour change ships a positive test and a negative test.
 - One helm-unittest suite per template, at `charts/<chart>/tests/<template>_test.yaml`.
-  `mcp-server` has three more: `deployment_defaults_test.yaml`, for shipped defaults that other
+  `mcp-server` has more: `deployment_defaults_test.yaml`, for shipped defaults that other
   suites override suite-wide, `extra_ports_test.yaml`, for `extraPorts` across the Deployment
-  and Service, and `values_schema_test.yaml`, for the closed schema.
+  and Service, `values_schema_test.yaml`, for the closed schema, `common_labels_test.yaml`,
+  for `commonLabels` on every object, and `preset_<name>_test.yaml`, one per preset.
   `helm-test_test.yaml` covers the `helm test` pod, and `make test-mcp-check` runs the script it
   embeds, `files/mcp-check.js`.
 - For new and changed tests, negative cases use `failedTemplate`: one for each `required`

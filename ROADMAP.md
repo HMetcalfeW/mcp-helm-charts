@@ -6,19 +6,19 @@ One hardened chart that runs any MCP server and proves the install with a real M
 
 In order:
 
-1. Charts published as signed OCI artifacts, with automatic pull requests for image updates.
-2. One maintained example for the GitHub MCP server.
+1. Charts published as signed OCI artifacts.
+2. Automatic pull requests for image updates, a weekly image scan and a check of the published chart.
 
 ## Later, if users ask
 
-- HTTPRoute
-- PodDisruptionBudget
-- Autoscaling for stateless servers
-- More server examples
+- More presets
+- An `MCPServer`, once the SIG Apps operator releases `v1`
+- Metrics, once supergateway has them
 
 ## Not planned
 
 - A chart per MCP server
+- Ingress
 - OAuth or an auth proxy inside the chart
 - Gateway-specific resource types
 
