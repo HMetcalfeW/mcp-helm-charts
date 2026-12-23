@@ -3,6 +3,7 @@ templates:
   - deployment.yaml
   # Loaded so the checksum annotations can include them.
   - configmap.yaml
+  - configmap-files.yaml
   - secret.yaml
 release:
   name: test-release
@@ -185,10 +186,10 @@ tests:
 
   - it: should reject an unknown key in service
     set:
-      service.nodePort: 30000
+      service.nodePorts: 30000
     asserts:
       - failedTemplate:
-          errorPattern: "(- service: Additional property nodePort is not allowed|at '/service': additional properties 'nodePort' not allowed)"
+          errorPattern: "(- service: Additional property nodePorts is not allowed|at '/service': additional properties 'nodePorts' not allowed)"
 
   - it: should reject an unknown key in serviceAccount
     set:
@@ -558,3 +559,1003 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "(- |at '/)server[./]path\\b"
+
+  - it: should accept every 0.7.0 key with a value set
+    template: deployment.yaml
+    set:
+      global:
+        imageRegistry: registry.example.com
+        imagePullSecrets:
+          - name: registry
+        other: anything
+      image.registry: registry.example.com
+      helmTest.image.registry: registry.example.com
+      commonLabels:
+        example.com/team: platform
+      deploymentAnnotations:
+        example.com/any: "value"
+      revisionHistoryLimit: 0
+      minReadySeconds: 5
+      runtimeClassName: sandbox
+      hostAliases:
+        - ip: 127.0.0.1
+          hostnames: [example.com]
+      dnsPolicy: None
+      dnsConfig:
+        nameservers: [192.0.2.1]
+      initContainers:
+        - name: prepare
+          image: registry.example.com/init:1.0.0
+          command: ["true"]
+      extraContainers:
+        - name: sidecar
+          image: registry.example.com/sidecar:1.0.0
+          args: [--verbose]
+      config:
+        mountPath: /etc/server
+        files:
+          Server-1_config.yaml: "key: value"
+      persistence:
+        enabled: true
+        existingClaim: my-claim
+        size: 2Gi
+        storageClass: fast
+        accessModes: [ReadWriteMany, ReadWriteOnce, ReadWriteOncePod]
+        mountPath: /var/lib/server
+        annotations:
+          example.com/any: "value"
+      podDisruptionBudget:
+        enabled: true
+        minAvailable: 0
+        maxUnavailable: ""
+        unhealthyPodEvictionPolicy: AlwaysAllow
+      autoscaling:
+        enabled: true
+        minReplicas: 2
+        maxReplicas: 4
+        targetCPUUtilizationPercentage: 70
+        targetMemoryUtilizationPercentage: 60
+        behavior:
+          scaleDown:
+            stabilizationWindowSeconds: 60
+      httpRoute:
+        enabled: true
+        parentRefs:
+          - name: my-gateway
+            namespace: gateways
+        hostnames: [mcp.example.com]
+        annotations:
+          example.com/any: "value"
+        labels:
+          example.com/any: "value"
+        matches:
+          - path:
+              type: PathPrefix
+              value: /mcp
+        filters:
+          - type: RequestHeaderModifier
+        timeouts:
+          request: 30s
+          backendRequest: 10s
+      service:
+        type: LoadBalancer
+        nodePort: 30000
+        labels:
+          example.com/any: "value"
+        internalTrafficPolicy: Cluster
+        externalTrafficPolicy: Local
+        trafficDistribution: PreferClose
+        loadBalancerClass: example.com/class
+        sessionAffinity: ClientIP
+    asserts:
+      - isKind:
+          of: Deployment
+
+  - it: should accept percentages in the disruption budget
+    template: deployment.yaml
+    set:
+      podDisruptionBudget:
+        minAvailable: 50%
+        maxUnavailable: 25%
+        unhealthyPodEvictionPolicy: IfHealthyBudget
+    asserts:
+      - isKind:
+          of: Deployment
+
+  - it: should accept 100% and a count above 100 in the disruption budget
+    template: deployment.yaml
+    set:
+      podDisruptionBudget:
+        minAvailable: 100%
+        maxUnavailable: 150
+    asserts:
+      - isKind:
+          of: Deployment
+
+  - it: should accept the other value of each enum
+    template: deployment.yaml
+    set:
+      dnsPolicy: ClusterFirstWithHostNet
+      service:
+        internalTrafficPolicy: Local
+        externalTrafficPolicy: Cluster
+        sessionAffinity: None
+    asserts:
+      - isKind:
+          of: Deployment
+
+  # Helm deletes a null only where values.yaml has a default, so these reach the schema.
+  - it: should accept null for the keys values.yaml does not set
+    template: deployment.yaml
+    set:
+      revisionHistoryLimit: null
+      global:
+        imageRegistry: null
+        imagePullSecrets: null
+    asserts:
+      - isKind:
+          of: Deployment
+
+  - it: should accept a null global
+    template: deployment.yaml
+    set:
+      global: null
+    asserts:
+      - isKind:
+          of: Deployment
+
+  - it: should still let null remove a 0.7.0 default
+    template: deployment.yaml
+    set:
+      commonLabels: null
+      deploymentAnnotations: null
+      minReadySeconds: null
+      runtimeClassName: null
+      hostAliases: null
+      dnsPolicy: null
+      dnsConfig: null
+      initContainers: null
+      extraContainers: null
+      config: null
+      persistence: null
+      podDisruptionBudget: null
+      autoscaling: null
+      httpRoute: null
+    asserts:
+      - isKind:
+          of: Deployment
+
+  - it: should reject global that is not an object
+    set:
+      global: "nope"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)global\\b"
+
+  - it: should reject global.imageRegistry that is not a string
+    set:
+      global.imageRegistry: 5
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)global[./]imageRegistry\\b"
+
+  - it: should reject global.imagePullSecrets that is not an array
+    set:
+      global.imagePullSecrets: "registry"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)global[./]imagePullSecrets\\b"
+
+  - it: should reject a global pull secret that is neither a name nor an object
+    set:
+      global.imagePullSecrets: [5]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)global[./]imagePullSecrets[./]0\\b"
+
+  - it: should reject a global pull secret without a name
+    set:
+      global.imagePullSecrets: [{}]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)global[./]imagePullSecrets[./]0\\b.*\\bname\\b"
+
+  - it: should reject an empty global pull secret name
+    set:
+      global.imagePullSecrets: [{"name": ""}]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)global[./]imagePullSecrets[./]0[./]name\\b"
+
+  - it: should accept global pull secrets as names or as objects with other keys
+    template: deployment.yaml
+    set:
+      global.imagePullSecrets: ["registry", {"name": "other", "namespace": "shared"}]
+    asserts:
+      - isKind:
+          of: Deployment
+
+  - it: should reject image.registry that is not a string
+    set:
+      image.registry: 5
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)image[./]registry\\b"
+
+  - it: should reject helmTest.image.registry that is not a string
+    set:
+      helmTest.image.registry: 5
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)helmTest[./]image[./]registry\\b"
+
+  - it: should reject commonLabels that is not an object
+    set:
+      commonLabels: "team"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)commonLabels\\b"
+
+  - it: should reject a common label that is not a string
+    set:
+      commonLabels: {"team": 5}
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)commonLabels\\b"
+
+  - it: should reject deploymentAnnotations that is not an object
+    set:
+      deploymentAnnotations: "any"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)deploymentAnnotations\\b"
+
+  - it: should reject a Deployment annotation that is not a string
+    set:
+      deploymentAnnotations: {"any": true}
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)deploymentAnnotations\\b"
+
+  - it: should reject a negative revisionHistoryLimit
+    set:
+      revisionHistoryLimit: -1
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)revisionHistoryLimit\\b"
+
+  - it: should reject revisionHistoryLimit that is not an integer
+    set:
+      revisionHistoryLimit: "10"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)revisionHistoryLimit\\b"
+
+  - it: should reject a negative minReadySeconds
+    set:
+      minReadySeconds: -1
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)minReadySeconds\\b"
+
+  - it: should reject minReadySeconds that is not an integer
+    set:
+      minReadySeconds: "5"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)minReadySeconds\\b"
+
+  - it: should reject runtimeClassName that is not a string
+    set:
+      runtimeClassName: 5
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)runtimeClassName\\b"
+
+  - it: should reject hostAliases that is not an array
+    set:
+      hostAliases: {"ip": "127.0.0.1"}
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)hostAliases\\b"
+
+  - it: should reject a host alias that is not an object
+    set:
+      hostAliases: ["127.0.0.1"]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)hostAliases[./]0\\b"
+
+  - it: should reject an unknown dnsPolicy
+    set:
+      dnsPolicy: "Cluster"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)dnsPolicy\\b"
+
+  - it: should reject dnsConfig that is not an object
+    set:
+      dnsConfig: "any"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)dnsConfig\\b"
+
+  - it: should reject initContainers that is not an array
+    set:
+      initContainers: {"name": "a"}
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)initContainers\\b"
+
+  - it: should reject an entry of initContainers that is not an object
+    set:
+      initContainers: ["a"]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)initContainers[./]0\\b"
+
+  - it: should reject an entry of initContainers without a name
+    set:
+      initContainers: [{"image": "a"}]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)initContainers[./]0\\b.*\\bname\\b"
+
+  - it: should reject an entry of initContainers without an image
+    set:
+      initContainers: [{"name": "a"}]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)initContainers[./]0\\b.*\\bimage\\b"
+
+  - it: should reject an empty name in initContainers
+    set:
+      initContainers: [{"name": "", "image": "a"}]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)initContainers[./]0[./]name\\b"
+
+  - it: should reject an empty image in initContainers
+    set:
+      initContainers: [{"name": "a", "image": ""}]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)initContainers[./]0[./]image\\b"
+
+  - it: should reject extraContainers that is not an array
+    set:
+      extraContainers: {"name": "a"}
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraContainers\\b"
+
+  - it: should reject an entry of extraContainers that is not an object
+    set:
+      extraContainers: ["a"]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraContainers[./]0\\b"
+
+  - it: should reject an entry of extraContainers without a name
+    set:
+      extraContainers: [{"image": "a"}]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraContainers[./]0\\b.*\\bname\\b"
+
+  - it: should reject an entry of extraContainers without an image
+    set:
+      extraContainers: [{"name": "a"}]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraContainers[./]0\\b.*\\bimage\\b"
+
+  - it: should reject an empty name in extraContainers
+    set:
+      extraContainers: [{"name": "", "image": "a"}]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraContainers[./]0[./]name\\b"
+
+  - it: should reject an empty image in extraContainers
+    set:
+      extraContainers: [{"name": "a", "image": ""}]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraContainers[./]0[./]image\\b"
+
+  - it: should reject an unknown key in config
+    set:
+      config.file: {}
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- config: Additional property file is not allowed|at '/config': additional properties 'file' not allowed)"
+
+  - it: should reject a relative config.mountPath
+    set:
+      config.mountPath: "config"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)config[./]mountPath\\b"
+
+  - it: should reject config.files that is not an object
+    set:
+      config.files: ["a.yaml"]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)config[./]files\\b"
+
+  - it: should reject a config file name with a slash
+    set:
+      config.files: {"dir/a.yaml": "x"}
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- config\\.files: Additional property dir/a\\.yaml is not allowed\
+            |at '/config/files': additional properties 'dir/a\\.yaml' not allowed)"
+
+  - it: should reject a config file name with a space
+    set:
+      config.files: {"a b": "x"}
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- config\\.files: Additional property a b is not allowed|at '/config/files': additional properties 'a b' not allowed)"
+
+  - it: should reject config file content that is not a string
+    set:
+      config.files: {"port": 5}
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)config[./]files[./]port\\b"
+
+  - it: should reject an unknown key in persistence
+    set:
+      persistence.storageClassName: "fast"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- persistence: Additional property storageClassName is not allowed\
+            |at '/persistence': additional properties 'storageClassName' not allowed)"
+
+  - it: should reject persistence.enabled that is not a boolean
+    set:
+      persistence.enabled: "true"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)persistence[./]enabled\\b"
+
+  - it: should reject persistence.existingClaim that is not a string
+    set:
+      persistence.existingClaim: 5
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)persistence[./]existingClaim\\b"
+
+  - it: should reject an empty persistence.size
+    set:
+      persistence.size: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)persistence[./]size\\b"
+
+  - it: should reject persistence.size that is not a string
+    set:
+      persistence.size: 5
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)persistence[./]size\\b"
+
+  - it: should reject persistence.storageClass that is not a string
+    set:
+      persistence.storageClass: 5
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)persistence[./]storageClass\\b"
+
+  - it: should reject persistence.accessModes that is not an array
+    set:
+      persistence.accessModes: "ReadWriteOnce"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)persistence[./]accessModes\\b"
+
+  - it: should reject an empty persistence.accessModes
+    set:
+      persistence.accessModes: []
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)persistence[./]accessModes\\b"
+
+  - it: should reject an unknown access mode
+    set:
+      persistence.accessModes: ["ReadOnlyMany"]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)persistence[./]accessModes[./]0\\b"
+
+  - it: should reject a relative persistence.mountPath
+    set:
+      persistence.mountPath: "data"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)persistence[./]mountPath\\b"
+
+  - it: should reject a claim annotation that is not a string
+    set:
+      persistence.annotations: {"any": 5}
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)persistence[./]annotations\\b"
+
+  - it: should reject an unknown key in podDisruptionBudget
+    set:
+      podDisruptionBudget.minReady: 1
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- podDisruptionBudget: Additional property minReady is not allowed\
+            |at '/podDisruptionBudget': additional properties 'minReady' not allowed)"
+
+  - it: should reject podDisruptionBudget.enabled that is not a boolean
+    set:
+      podDisruptionBudget.enabled: "true"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)podDisruptionBudget[./]enabled\\b"
+
+  - it: should reject a negative minAvailable
+    set:
+      podDisruptionBudget.minAvailable: -1
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)podDisruptionBudget[./]minAvailable\\b"
+
+  - it: should reject minAvailable as a string without a percent sign
+    set:
+      podDisruptionBudget.minAvailable: "1"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)podDisruptionBudget[./]minAvailable\\b"
+
+  - it: should reject minAvailable that is neither a number nor a string
+    set:
+      podDisruptionBudget.minAvailable: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)podDisruptionBudget[./]minAvailable\\b"
+
+  - it: should reject a negative maxUnavailable
+    set:
+      podDisruptionBudget.maxUnavailable: -1
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)podDisruptionBudget[./]maxUnavailable\\b"
+
+  - it: should reject maxUnavailable as a string without a percent sign
+    set:
+      podDisruptionBudget.maxUnavailable: "1"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)podDisruptionBudget[./]maxUnavailable\\b"
+
+  - it: should reject maxUnavailable that is neither a number nor a string
+    set:
+      podDisruptionBudget.maxUnavailable: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)podDisruptionBudget[./]maxUnavailable\\b"
+
+  - it: should reject an unknown eviction policy
+    set:
+      podDisruptionBudget.unhealthyPodEvictionPolicy: "Always"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)podDisruptionBudget[./]unhealthyPodEvictionPolicy\\b"
+
+  - it: should reject an unknown key in autoscaling
+    set:
+      autoscaling.metrics: []
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- autoscaling: Additional property metrics is not allowed|at '/autoscaling': additional properties 'metrics' not allowed)"
+
+  - it: should reject autoscaling.enabled that is not a boolean
+    set:
+      autoscaling.enabled: "true"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)autoscaling[./]enabled\\b"
+
+  - it: should reject zero minReplicas
+    set:
+      autoscaling.minReplicas: 0
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)autoscaling[./]minReplicas\\b"
+
+  - it: should reject zero maxReplicas
+    set:
+      autoscaling.maxReplicas: 0
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)autoscaling[./]maxReplicas\\b"
+
+  - it: should reject a negative CPU target
+    set:
+      autoscaling.targetCPUUtilizationPercentage: -1
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)autoscaling[./]targetCPUUtilizationPercentage\\b"
+
+  - it: should reject a negative memory target
+    set:
+      autoscaling.targetMemoryUtilizationPercentage: -1
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)autoscaling[./]targetMemoryUtilizationPercentage\\b"
+
+  - it: should reject autoscaling.behavior that is not an object
+    set:
+      autoscaling.behavior: "any"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)autoscaling[./]behavior\\b"
+
+  - it: should reject an unknown key in httpRoute
+    set:
+      httpRoute.rules: []
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- httpRoute: Additional property rules is not allowed|at '/httpRoute': additional properties 'rules' not allowed)"
+
+  - it: should reject httpRoute.enabled that is not a boolean
+    set:
+      httpRoute.enabled: "true"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)httpRoute[./]enabled\\b"
+
+  - it: should reject parentRefs that is not an array
+    set:
+      httpRoute.parentRefs: {"name": "a"}
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)httpRoute[./]parentRefs\\b"
+
+  - it: should reject a parentRef that is not an object
+    set:
+      httpRoute.parentRefs: ["a"]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)httpRoute[./]parentRefs[./]0\\b"
+
+  - it: should reject a parentRef without a name
+    set:
+      httpRoute.parentRefs: [{"namespace": "a"}]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)httpRoute[./]parentRefs[./]0\\b.*\\bname\\b"
+
+  - it: should reject a hostname that is not a string
+    set:
+      httpRoute.hostnames: [5]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)httpRoute[./]hostnames[./]0\\b"
+
+  - it: should reject a route annotation that is not a string
+    set:
+      httpRoute.annotations: {"any": 5}
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)httpRoute[./]annotations\\b"
+
+  - it: should reject a route label that is not a string
+    set:
+      httpRoute.labels: {"any": 5}
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)httpRoute[./]labels\\b"
+
+  - it: should reject a match that is not an object
+    set:
+      httpRoute.matches: ["/mcp"]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)httpRoute[./]matches[./]0\\b"
+
+  - it: should reject a filter that is not an object
+    set:
+      httpRoute.filters: ["any"]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)httpRoute[./]filters[./]0\\b"
+
+  - it: should reject an unknown key in httpRoute.timeouts
+    set:
+      httpRoute.timeouts.idle: "1s"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- httpRoute\\.timeouts: Additional property idle is not allowed|at '/httpRoute/timeouts': additional properties 'idle' not allowed)"
+
+  - it: should reject a request timeout that is not a string
+    set:
+      httpRoute.timeouts.request: 30
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)httpRoute[./]timeouts[./]request\\b"
+
+  - it: should reject a backendRequest timeout that is not a string
+    set:
+      httpRoute.timeouts.backendRequest: 30
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)httpRoute[./]timeouts[./]backendRequest\\b"
+
+  - it: should reject a negative nodePort
+    set:
+      service.nodePort: -1
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)service[./]nodePort\\b"
+
+  - it: should reject a nodePort above 65535
+    set:
+      service.nodePort: 65536
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)service[./]nodePort\\b"
+
+  - it: should reject a Service label that is not a string
+    set:
+      service.labels: {"any": 5}
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)service[./]labels\\b"
+
+  - it: should reject an unknown internalTrafficPolicy
+    set:
+      service.internalTrafficPolicy: "local"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)service[./]internalTrafficPolicy\\b"
+
+  - it: should reject an unknown externalTrafficPolicy
+    set:
+      service.externalTrafficPolicy: "local"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)service[./]externalTrafficPolicy\\b"
+
+  - it: should reject trafficDistribution that is not a string
+    set:
+      service.trafficDistribution: 5
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)service[./]trafficDistribution\\b"
+
+  - it: should reject loadBalancerClass that is not a string
+    set:
+      service.loadBalancerClass: 5
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)service[./]loadBalancerClass\\b"
+
+  - it: should reject an unknown sessionAffinity
+    set:
+      service.sessionAffinity: "Cookie"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)service[./]sessionAffinity\\b"
+
+  - it: should reject a global pull secret name that is not a string
+    set:
+      global.imagePullSecrets: [{"name": 5}]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)global[./]imagePullSecrets[./]0[./]name\\b"
+
+  - it: should reject a name in initContainers that is not a string
+    set:
+      initContainers: [{"name": 5, "image": "a"}]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)initContainers[./]0[./]name\\b"
+
+  - it: should reject an image in initContainers that is not a string
+    set:
+      initContainers: [{"name": "a", "image": 5}]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)initContainers[./]0[./]image\\b"
+
+  - it: should reject a name in extraContainers that is not a string
+    set:
+      extraContainers: [{"name": 5, "image": "a"}]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraContainers[./]0[./]name\\b"
+
+  - it: should reject an image in extraContainers that is not a string
+    set:
+      extraContainers: [{"name": "a", "image": 5}]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraContainers[./]0[./]image\\b"
+
+  - it: should reject config that is not an object
+    set:
+      config: "nope"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)config\\b"
+
+  - it: should reject persistence that is not an object
+    set:
+      persistence: "nope"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)persistence\\b"
+
+  - it: should reject podDisruptionBudget that is not an object
+    set:
+      podDisruptionBudget: "nope"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)podDisruptionBudget\\b"
+
+  - it: should reject autoscaling that is not an object
+    set:
+      autoscaling: "nope"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)autoscaling\\b"
+
+  - it: should reject httpRoute that is not an object
+    set:
+      httpRoute: "nope"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)httpRoute\\b"
+
+  - it: should reject config.mountPath that is not a string
+    set:
+      config.mountPath: 5
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)config[./]mountPath\\b"
+
+  - it: should reject persistence.mountPath that is not a string
+    set:
+      persistence.mountPath: 5
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)persistence[./]mountPath\\b"
+
+  - it: should reject minReplicas that is not an integer
+    set:
+      autoscaling.minReplicas: "2"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)autoscaling[./]minReplicas\\b"
+
+  - it: should reject maxReplicas that is not an integer
+    set:
+      autoscaling.maxReplicas: "2"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)autoscaling[./]maxReplicas\\b"
+
+  - it: should reject targetCPUUtilizationPercentage that is not an integer
+    set:
+      autoscaling.targetCPUUtilizationPercentage: "2"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)autoscaling[./]targetCPUUtilizationPercentage\\b"
+
+  - it: should reject targetMemoryUtilizationPercentage that is not an integer
+    set:
+      autoscaling.targetMemoryUtilizationPercentage: "2"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)autoscaling[./]targetMemoryUtilizationPercentage\\b"
+
+  - it: should reject hostnames that is not an array
+    set:
+      httpRoute.hostnames: "example.com"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)httpRoute[./]hostnames\\b"
+
+  - it: should reject httpRoute.timeouts that is not an object
+    set:
+      httpRoute.timeouts: "30s"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)httpRoute[./]timeouts\\b"
+
+  - it: should reject a nodePort that is not an integer
+    set:
+      service.nodePort: "30000"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)service[./]nodePort\\b"
+
+  - it: should reject an empty string as a global pull secret
+    set:
+      global.imagePullSecrets: [""]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)global[./]imagePullSecrets[./]0\\b"
+
+  - it: should accept config file names that start with one dot, or hold two later
+    template: deployment.yaml
+    set:
+      config.files: {".env.example": "x", ".x": "x", "a..b": "x", "-_.": "x"}
+    asserts:
+      - isKind:
+          of: Deployment
+
+  - it: should accept a config file name of 253 characters
+    template: deployment.yaml
+    set:
+      # yamllint disable-line rule:line-length
+      config.files: {"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "x"}
+    asserts:
+      - isKind:
+          of: Deployment
+
+  - it: should reject a config file name of 254 characters
+    set:
+      # yamllint disable-line rule:line-length
+      config.files: {"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "x"}
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- config\\.files: Additional property a{254} is not allowed\
+            |at '/config/files': additional properties 'a{254}' not allowed)"
+
+  - it: should reject a config file named .
+    set:
+      config.files: {".": "x"}
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- config\\.files: Additional property \\. is not allowed|at '/config/files': additional properties '\\.' not allowed)"
+
+  - it: should reject a config file named ..
+    set:
+      config.files: {"..": "x"}
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- config\\.files: Additional property \\.\\. is not allowed|at '/config/files': additional properties '\\.\\.' not allowed)"
+
+  - it: should reject a config file name that starts with ..
+    set:
+      config.files: {"..data": "x"}
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- config\\.files: Additional property \\.\\.data is not allowed|at '/config/files': additional properties '\\.\\.data' not allowed)"
+
+  - it: should reject a podDisruptionBudget.minAvailable of 101%
+    set:
+      podDisruptionBudget.minAvailable: "101%"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)podDisruptionBudget[./]minAvailable\\b"
+
+  - it: should reject a podDisruptionBudget.minAvailable of 1000%
+    set:
+      podDisruptionBudget.minAvailable: "1000%"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)podDisruptionBudget[./]minAvailable\\b"
+
+  - it: should reject a podDisruptionBudget.maxUnavailable of 101%
+    set:
+      podDisruptionBudget.maxUnavailable: "101%"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)podDisruptionBudget[./]maxUnavailable\\b"
+
+  - it: should reject a podDisruptionBudget.maxUnavailable of 1000%
+    set:
+      podDisruptionBudget.maxUnavailable: "1000%"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)podDisruptionBudget[./]maxUnavailable\\b"

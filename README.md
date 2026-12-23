@@ -44,9 +44,11 @@ The server must listen on `0.0.0.0` and on `server.port` (default `8000`).
 
 - A pod that runs as non-root with a read-only root filesystem, no capabilities and no API token.
 - In supergateway (stdio) mode, a readiness check that starts your server and pings it.
-- A `helm test` that makes a real MCP request: `initialize`, then `tools/list`.
+- A `helm test` that makes a real MCP request, `tools/list`, to servers of MCP 2026-07-28 and older.
 - A misspelled chart value, such as `server.statefull`, fails the install.
 - A default image pinned by digest.
+- Autoscaling, a PodDisruptionBudget, a Gateway API `HTTPRoute`, a NetworkPolicy and persistent storage, all off by default.
+- [Presets](charts/mcp-server/README.md#presets) that run the GitHub, Perses and MCP Toolbox servers.
 
 > [!WARNING]
 > The chart adds no authentication: by default, anything that can reach the Service can call your server's tools. See [No authentication](charts/mcp-server/README.md#no-authentication).

@@ -1,0 +1,163 @@
+suite: Perses preset
+templates:
+  - templates/deployment.yaml
+  - templates/service.yaml
+  - templates/helm-test.yaml
+  - templates/secret.yaml
+  - templates/configmap.yaml
+  - templates/NOTES.txt
+release:
+  name: test-release
+  namespace: test-ns
+values:
+  - ../presets/perses.yaml
+tests:
+  - it: should run the pinned image with its own entrypoint
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: persesdev/mcp-server:v0.4.0@sha256:a6cb0dfea583c055abce3a091b3af01e00e3cbf7094352b89bb2d59576d09476
+      - notExists:
+          path: spec.template.spec.containers[0].command
+      - notExists:
+          path: spec.template.spec.containers[0].args
+      - equal:
+          path: spec.template.spec.containers[0].ports
+          value:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+
+  - it: should probe the port only
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.tcpSocket.port
+          value: http
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.tcpSocket.port
+          value: http
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.tcpSocket.port
+          value: http
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe.httpGet
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+
+  - it: should configure HTTP, read-only mode and the Perses address
+    template: templates/configmap.yaml
+    asserts:
+      - equal:
+          path: data
+          value:
+            PERMCP_TRANSPORT: "http"
+            PERMCP_LISTEN_ADDRESS: ":8000"
+            PERMCP_READ_ONLY: "true"
+            PERMCP_PERSES_SERVER_URL: "http://perses.perses.svc:8080"
+
+  - it: should load the ConfigMap and keep the chart's hardening
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value:
+            - configMapRef:
+                name: test-release-mcp-server-config
+      - notExists:
+          path: spec.template.spec.containers[0].env
+      - equal:
+          path: spec.template.spec.securityContext.runAsUser
+          value: 10001
+      - equal:
+          path: spec.template.spec.securityContext.runAsNonRoot
+          value: true
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: true
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 128Mi
+
+  - it: should serve port 8000 from the Service
+    template: templates/service.yaml
+    asserts:
+      - equal:
+          path: spec.ports
+          value:
+            - port: 8000
+              targetPort: http
+              protocol: TCP
+              name: http
+
+  - it: should expect tools from the helm test
+    template: templates/helm-test.yaml
+    asserts:
+      - equal:
+          path: spec.containers[0].env
+          value:
+            - name: MCP_URL
+              value: http://test-release-mcp-server:8000/mcp
+            - name: MCP_EXPECT
+              value: tools
+
+  - it: should name the MCP path on port 8000 in the notes
+    template: templates/NOTES.txt
+    asserts:
+      - matchRegexRaw:
+          pattern: "svc\\.cluster\\.local:8000/mcp\\n"
+
+  - it: should create no Secret
+    template: templates/secret.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  # The chart renders it; the preset's comment says sessions need one replica.
+  - it: should render two replicas
+    template: templates/deployment.yaml
+    set:
+      replicaCount: 2
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 2
+
+  - it: should let the user's layer replace the Perses address
+    template: templates/configmap.yaml
+    set:
+      env.PERMCP_PERSES_SERVER_URL: https://perses.example.com
+    asserts:
+      - equal:
+          path: data.PERMCP_PERSES_SERVER_URL
+          value: https://perses.example.com
+      - equal:
+          path: data.PERMCP_READ_ONLY
+          value: "true"
+
+  - it: should load the token from the user's Secret
+    template: templates/deployment.yaml
+    set:
+      existingSecret: perses-mcp
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].envFrom
+          content:
+            secretRef:
+              name: perses-mcp
+
+  - it: should reject existingSecret together with secrets
+    template: templates/deployment.yaml
+    set:
+      existingSecret: perses-mcp
+      secrets:
+        DUMMY_KEY: dummy
+    asserts:
+      - failedTemplate:
+          errorPattern: "set existingSecret or secrets, not both"

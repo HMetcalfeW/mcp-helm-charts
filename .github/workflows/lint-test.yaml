@@ -22,6 +22,10 @@ concurrency:
   group: lint-test-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  # The standard channel only: the charts use no experimental field.
+  GATEWAY_API_CRDS: https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.1/standard-install.yaml
+
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -58,6 +62,17 @@ jobs:
 
   make-ci:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - helm: v3.17.1
+            unittest: 0.7.2
+            plugin-flags: ""
+          # Helm 4 verifies plugin signatures, and a git source has none.
+          - helm: v4.3.3
+            unittest: 1.0.3
+            plugin-flags: --verify=false
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -65,10 +80,10 @@ jobs:
       - name: Set up Helm
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
         with:
-          version: v3.17.1
+          version: ${{ matrix.helm }}
 
       - name: Install helm-unittest plugin
-        run: helm plugin install https://github.com/helm-unittest/helm-unittest.git --version 0.7.2
+        run: helm plugin install https://github.com/helm-unittest/helm-unittest.git --version ${{ matrix.unittest }} ${{ matrix.plugin-flags }}
 
       - name: Run the local gate
         run: make ci
@@ -158,6 +173,12 @@ jobs:
         if: steps.decide.outputs.install == 'true'
         uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376  # v1.15.2
 
+      - name: Install the Gateway API CRDs
+        if: steps.decide.outputs.install == 'true'
+        run: |
+          kubectl apply --server-side -f "$GATEWAY_API_CRDS"
+          kubectl wait --for=condition=Established --timeout=60s crd/httproutes.gateway.networking.k8s.io
+
       - name: Install charts
         if: steps.decide.outputs.install == 'true'
         env:
@@ -169,12 +190,67 @@ jobs:
             ct install --config ct.yaml
           fi
 
+  # Every chart with every ci values file, whether or not it changed.
+  install-matrix:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        helm: [v3.22.2, v4.3.3]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Set up Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
+        with:
+          version: ${{ matrix.helm }}
+
+      - name: Create kind cluster
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376  # v1.15.2
+
+      - name: Install the Gateway API CRDs
+        run: |
+          kubectl apply --server-side -f "$GATEWAY_API_CRDS"
+          kubectl wait --for=condition=Established --timeout=60s crd/httproutes.gateway.networking.k8s.io
+
+      - name: Install charts in a restricted namespace
+        run: |
+          kubectl create namespace restricted
+          kubectl label namespace restricted pod-security.kubernetes.io/enforce=restricted
+          bash scripts/install-charts-on-kind.sh restricted
+
+  upgrade:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        helm: [v3.22.2, v4.3.3]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0  # the script reads values files at release tags
+
+      - name: Set up Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
+        with:
+          version: ${{ matrix.helm }}
+
+      - name: Create kind cluster
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376  # v1.15.2
+
+      - name: Upgrade from the published charts
+        run: |
+          repo="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}"
+          bash scripts/install-charts-on-kind.sh --upgrade-from "$repo" default
+
   # The one check to require on main. It must list every other job in `needs`.
   ci-ok:
     name: ci-ok
     runs-on: ubuntu-latest
     if: always()
-    needs: [lint, make-ci, trivy, install-test]
+    needs: [lint, make-ci, trivy, install-test, install-matrix, upgrade]
     steps:
       - name: Require every job to succeed
         env:

@@ -38,6 +38,24 @@ helm.sh/chart: {{ include "mcp-server.chart" . }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 {{- end }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
+{{- include "mcp-server.commonLabels" (dict "labels" .Values.commonLabels) }}
+{{- end }}
+
+{{/*
+commonLabels, each on its own line after a line break. A key the chart sets fails.
+Takes (dict "labels" <commonLabels> "except" <labels that win, optional>).
+*/}}
+{{- define "mcp-server.commonLabels" -}}
+{{- $except := .except | default dict -}}
+{{- $reserved := list "helm.sh/chart" "app.kubernetes.io/name" "app.kubernetes.io/instance" "app.kubernetes.io/version" "app.kubernetes.io/managed-by" -}}
+{{- range $key, $value := .labels }}
+{{- if has $key $reserved }}
+{{- fail (printf "commonLabels: %q is set by the chart" $key) }}
+{{- end }}
+{{- if not (hasKey $except $key) }}
+{{ $key | quote }}: {{ $value | quote }}
+{{- end }}
+{{- end }}
 {{- end }}
 
 {{/*
@@ -64,14 +82,59 @@ app.kubernetes.io/instance: {{ .Release.Name | quote }}
 
 {{/*
 An image reference. A digest set on its own replaces one already in the tag.
-Takes an image's values: repository, tag and digest.
+The image's registry goes before the repository, or else global.imageRegistry.
+Takes (dict "image" <registry, repository, tag, digest> "global" .Values.global).
 */}}
 {{- define "mcp-server.image" -}}
-{{- if .digest -}}
-{{ .repository }}{{ with regexReplaceAll "@.*" (toString (.tag | default "")) "" }}:{{ . }}{{ end }}@{{ .digest }}
-{{- else -}}
-{{ .repository }}:{{ .tag }}
+{{- $image := .image -}}
+{{- $repository := $image.repository -}}
+{{- with $image.registry | default (.global).imageRegistry -}}
+{{- $repository = printf "%s/%s" . $repository -}}
 {{- end -}}
+{{- if $image.digest -}}
+{{ $repository }}{{ with regexReplaceAll "@.*" (toString ($image.tag | default "")) "" }}:{{ . }}{{ end }}@{{ $image.digest }}
+{{- else -}}
+{{ $repository }}:{{ $image.tag }}
+{{- end -}}
+{{- end }}
+
+{{/*
+global.imagePullSecrets, then imagePullSecrets, one entry per name. A string
+entry is a name. Empty when there are none.
+*/}}
+{{- define "mcp-server.imagePullSecrets" -}}
+{{- $secrets := list -}}
+{{- $names := list -}}
+{{- range concat ((.Values.global).imagePullSecrets | default list) (.Values.imagePullSecrets | default list) -}}
+{{- $secret := . -}}
+{{- if kindIs "string" . -}}
+{{- $secret = dict "name" . -}}
+{{- end -}}
+{{- if not (has $secret.name $names) -}}
+{{- $names = append $names $secret.name -}}
+{{- $secrets = append $secrets $secret -}}
+{{- end -}}
+{{- end -}}
+{{- with $secrets -}}
+{{- toYaml . -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+initContainers or extraContainers. One without a securityContext key gets the
+server's; nothing else of the server's is added.
+Takes (dict "containers" <list> "securityContext" .Values.securityContext).
+*/}}
+{{- define "mcp-server.containers" -}}
+{{- $containers := list -}}
+{{- range .containers -}}
+{{- $container := . -}}
+{{- if not (hasKey . "securityContext") -}}
+{{- $container = set (deepCopy .) "securityContext" $.securityContext -}}
+{{- end -}}
+{{- $containers = append $containers $container -}}
+{{- end -}}
+{{- toYaml $containers -}}
 {{- end }}
 
 {{/*

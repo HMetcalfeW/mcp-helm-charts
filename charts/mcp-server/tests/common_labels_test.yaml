@@ -1,0 +1,276 @@
+suite: commonLabels on every object
+# Every template, so that a new one cannot miss the label. Each assertion runs once per
+# template, and "one object from every template" counts per template: a new template
+# fails it until it is turned on here, where the label assertion then applies to it.
+templates:
+  - "*.yaml"
+release:
+  name: test-release
+  namespace: test-ns
+# Every opt-in object is on, in values that the chart accepts together.
+set:
+  command: "uvx test-server"
+  commonLabels:
+    example.com/team: platform
+  env.EXAMPLE_SETTING: "on"
+  secrets.EXAMPLE_TOKEN: dummy
+  config.files:
+    example.txt: example
+  persistence.enabled: true
+  # The autoscaler may run a second replica, which the claim has to allow.
+  persistence.accessModes: [ReadWriteMany]
+  podDisruptionBudget.enabled: true
+  autoscaling.enabled: true
+  httpRoute.enabled: true
+  httpRoute.parentRefs:
+    - name: example-gateway
+  networkPolicy.enabled: true
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: ScheduleAnyway
+  affinity:
+    podAntiAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        - topologyKey: kubernetes.io/hostname
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: mcp-server
+tests:
+  # ── On every object ─────────────────────────────────────────────────────────
+  - it: should render one object from every template and label each, in supergateway mode
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: metadata.labels["example.com/team"]
+          value: platform
+
+  - it: should render one object from every template and label each, in native mode
+    set:
+      mode: native
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: metadata.labels["example.com/team"]
+          value: platform
+
+  - it: should add no such label when commonLabels is empty, in supergateway mode
+    set:
+      commonLabels: null
+    asserts:
+      - hasDocuments:
+          count: 1
+      - notExists:
+          path: metadata.labels["example.com/team"]
+
+  - it: should add no such label when commonLabels is empty, in native mode
+    set:
+      mode: native
+      commonLabels: null
+    asserts:
+      - hasDocuments:
+          count: 1
+      - notExists:
+          path: metadata.labels["example.com/team"]
+
+  - it: should label the pods, in supergateway mode
+    template: deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.metadata.labels["example.com/team"]
+          value: platform
+
+  - it: should label the pods, in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+    asserts:
+      - equal:
+          path: spec.template.metadata.labels["example.com/team"]
+          value: platform
+
+  # ── Never in a selector ─────────────────────────────────────────────────────
+  # Each selector is compared whole, so any added label fails.
+  - it: should keep it out of the Deployment selector and affinity terms, in supergateway mode
+    template: deployment.yaml
+    asserts:
+      - equal:
+          path: spec.selector
+          value:
+            matchLabels:
+              app.kubernetes.io/name: mcp-server
+              app.kubernetes.io/instance: test-release
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints[0].labelSelector
+          value:
+            matchLabels:
+              app.kubernetes.io/name: mcp-server
+              app.kubernetes.io/instance: test-release
+      - equal:
+          path: spec.template.spec.affinity
+          value:
+            podAntiAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - topologyKey: kubernetes.io/hostname
+                  labelSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: mcp-server
+
+  - it: should keep it out of the Deployment selector and affinity terms, in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+    asserts:
+      - equal:
+          path: spec.selector
+          value:
+            matchLabels:
+              app.kubernetes.io/name: mcp-server
+              app.kubernetes.io/instance: test-release
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints[0].labelSelector
+          value:
+            matchLabels:
+              app.kubernetes.io/name: mcp-server
+              app.kubernetes.io/instance: test-release
+      - equal:
+          path: spec.template.spec.affinity
+          value:
+            podAntiAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - topologyKey: kubernetes.io/hostname
+                  labelSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: mcp-server
+
+  - it: should keep it out of the Service selector, in supergateway mode
+    template: service.yaml
+    asserts:
+      - equal:
+          path: spec.selector
+          value:
+            app.kubernetes.io/name: mcp-server
+            app.kubernetes.io/instance: test-release
+
+  - it: should keep it out of the Service selector, in native mode
+    template: service.yaml
+    set:
+      mode: native
+    asserts:
+      - equal:
+          path: spec.selector
+          value:
+            app.kubernetes.io/name: mcp-server
+            app.kubernetes.io/instance: test-release
+
+  - it: should keep it out of the PodDisruptionBudget selector, in supergateway mode
+    template: pdb.yaml
+    asserts:
+      - equal:
+          path: spec.selector
+          value:
+            matchLabels:
+              app.kubernetes.io/name: mcp-server
+              app.kubernetes.io/instance: test-release
+
+  - it: should keep it out of the PodDisruptionBudget selector, in native mode
+    template: pdb.yaml
+    set:
+      mode: native
+    asserts:
+      - equal:
+          path: spec.selector
+          value:
+            matchLabels:
+              app.kubernetes.io/name: mcp-server
+              app.kubernetes.io/instance: test-release
+
+  - it: should keep it out of the NetworkPolicy's pod selectors, in supergateway mode
+    template: networkpolicy.yaml
+    asserts:
+      - equal:
+          path: spec.podSelector
+          value:
+            matchLabels:
+              app.kubernetes.io/name: mcp-server
+              app.kubernetes.io/instance: test-release
+      # The default allowFrom peer, then the helm test pod's.
+      - equal:
+          path: spec.ingress[0].from
+          value:
+            - podSelector: {}
+      - equal:
+          path: spec.ingress[1].from
+          value:
+            - podSelector:
+                matchLabels:
+                  app.kubernetes.io/name: mcp-server-test
+                  app.kubernetes.io/instance: test-release
+
+  - it: should keep it out of the NetworkPolicy's pod selectors, in native mode
+    template: networkpolicy.yaml
+    set:
+      mode: native
+    asserts:
+      - equal:
+          path: spec.podSelector
+          value:
+            matchLabels:
+              app.kubernetes.io/name: mcp-server
+              app.kubernetes.io/instance: test-release
+      - equal:
+          path: spec.ingress[0].from
+          value:
+            - podSelector: {}
+      - equal:
+          path: spec.ingress[1].from
+          value:
+            - podSelector:
+                matchLabels:
+                  app.kubernetes.io/name: mcp-server-test
+                  app.kubernetes.io/instance: test-release
+
+  # ── Keys the chart sets ─────────────────────────────────────────────────────
+  - it: should fail when commonLabels sets helm.sh/chart
+    set:
+      commonLabels:
+        helm.sh/chart: other
+    asserts:
+      - failedTemplate:
+          errorMessage: 'commonLabels: "helm.sh/chart" is set by the chart'
+
+  - it: should fail when commonLabels sets app.kubernetes.io/name
+    set:
+      commonLabels:
+        app.kubernetes.io/name: other
+    asserts:
+      - failedTemplate:
+          errorMessage: 'commonLabels: "app.kubernetes.io/name" is set by the chart'
+
+  - it: should fail when commonLabels sets app.kubernetes.io/instance
+    set:
+      commonLabels:
+        app.kubernetes.io/instance: other
+    asserts:
+      - failedTemplate:
+          errorMessage: 'commonLabels: "app.kubernetes.io/instance" is set by the chart'
+
+  - it: should fail when commonLabels sets app.kubernetes.io/version, in native mode
+    set:
+      mode: native
+      commonLabels:
+        app.kubernetes.io/version: other
+    asserts:
+      - failedTemplate:
+          errorMessage: 'commonLabels: "app.kubernetes.io/version" is set by the chart'
+
+  - it: should fail when commonLabels sets app.kubernetes.io/managed-by, in native mode
+    set:
+      mode: native
+      commonLabels:
+        app.kubernetes.io/managed-by: other
+    asserts:
+      - failedTemplate:
+          errorMessage: 'commonLabels: "app.kubernetes.io/managed-by" is set by the chart'

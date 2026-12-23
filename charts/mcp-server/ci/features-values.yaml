@@ -1,0 +1,88 @@
+# CI install values for the opt-in features together, so the API server accepts what
+# they render and a restricted namespace admits the added containers.
+command: "uvx mcp-server-fetch"
+# Docker Hub by its full name, so the server image resolves the same way.
+image:
+  registry: docker.io
+commonLabels:
+  example.com/team: ci
+service:
+  labels:
+    example.com/owner: ci
+podDisruptionBudget:
+  enabled: true
+# The Gateway does not exist: CI installs the CRDs and no controller.
+httpRoute:
+  enabled: true
+  parentRefs:
+    - name: ci-gateway
+  hostnames:
+    - mcp.example.com
+hostAliases:
+  - ip: 127.0.0.1
+    hostnames:
+      - features.ci.internal
+dnsConfig:
+  options:
+    - name: ndots
+      value: "2"
+config:
+  files:
+    features.txt: "from the ConfigMap\n"
+persistence:
+  enabled: true
+  # CI installs one values file after another: an empty value keeps no claim behind.
+  annotations:
+    helm.sh/resource-policy: ""
+# Neither added container sets a securityContext, so both get the chart's. Their image
+# is the chart's own, which has node.
+# The init container fails the install unless it reads the config file, the host alias
+# and the DNS option, and can write to the data volume.
+initContainers:
+  - name: check-features
+    image: supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
+    command:
+      - node
+      - -e
+      - |
+        const assert = require('node:assert');
+        const fs = require('node:fs');
+        const read = (path) => fs.readFileSync(path, 'utf8');
+        assert.strictEqual(read('/config/features.txt'), 'from the ConfigMap\n');
+        assert.match(read('/etc/hosts'), /^127\.0\.0\.1\s+features\.ci\.internal$/m);
+        assert.match(read('/etc/resolv.conf'), /^options .*\bndots:2\b/m);
+        fs.writeFileSync('/data/init.txt', 'written by the init container\n');
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        memory: 128Mi
+    volumeMounts:
+      - name: config
+        mountPath: /config
+        readOnly: true
+      - name: data
+        mountPath: /data
+# The sidecar exits, and the pod never becomes ready, without the init container's file.
+extraContainers:
+  - name: sidecar
+    image: supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
+    command:
+      - node
+      - -e
+      - |
+        require('node:fs').accessSync('/data/init.txt');
+        // As PID 1, node ignores SIGTERM unless it handles it.
+        process.on('SIGTERM', () => process.exit(0));
+        setInterval(() => {}, 60000);
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        memory: 128Mi
+    volumeMounts:
+      - name: data
+        mountPath: /data
+        readOnly: true

@@ -3,6 +3,7 @@ templates:
   - deployment.yaml
   # Loaded so the checksum annotations can include them.
   - configmap.yaml
+  - configmap-files.yaml
   - secret.yaml
 release:
   name: test-release
@@ -39,13 +40,18 @@ tests:
           path: spec.template.spec.containers[0].name
           value: mcp-server
 
-  - it: should set no Deployment annotations or strategy by default
+  - it: should set no Deployment annotations, and Kubernetes' default strategy
     template: deployment.yaml
     asserts:
       - notExists:
           path: metadata.annotations
-      - notExists:
+      - equal:
           path: spec.strategy
+          value:
+            type: RollingUpdate
+            rollingUpdate:
+              maxSurge: 25%
+              maxUnavailable: 25%
 
   - it: should default to 1 replica and a 15 second grace period
     template: deployment.yaml
@@ -2610,7 +2616,7 @@ tests:
         - '--stateful=true'
     asserts:
       - failedTemplate:
-          errorPattern: "replicaCount above 1 needs a stateless server"
+          errorPattern: "replicaCount above 1 with server.transport sse or server.stateful true needs service.sessionAffinity ClientIP"
 
   - it: should fail on replicas with a quoted --stateful="true"
     template: deployment.yaml
@@ -2620,7 +2626,7 @@ tests:
         - '--stateful="true"'
     asserts:
       - failedTemplate:
-          errorPattern: "replicaCount above 1 needs a stateless server"
+          errorPattern: "replicaCount above 1 with server.transport sse or server.stateful true needs service.sessionAffinity ClientIP"
 
   - it: should fail on replicas with --stateful true as two arguments
     template: deployment.yaml
@@ -2631,7 +2637,7 @@ tests:
         - 'true'
     asserts:
       - failedTemplate:
-          errorPattern: "replicaCount above 1 needs a stateless server"
+          errorPattern: "replicaCount above 1 with server.transport sse or server.stateful true needs service.sessionAffinity ClientIP"
 
   - it: should fail on replicas with a --stateful that follows --stateful=false
     template: deployment.yaml
@@ -2642,7 +2648,7 @@ tests:
         - '--stateful'
     asserts:
       - failedTemplate:
-          errorPattern: "replicaCount above 1 needs a stateless server"
+          errorPattern: "replicaCount above 1 with server.transport sse or server.stateful true needs service.sessionAffinity ClientIP"
 
   - it: should fail on replicas with --stateful before another flag
     template: deployment.yaml
@@ -2654,7 +2660,7 @@ tests:
         - 'none'
     asserts:
       - failedTemplate:
-          errorPattern: "replicaCount above 1 needs a stateless server"
+          errorPattern: "replicaCount above 1 with server.transport sse or server.stateful true needs service.sessionAffinity ClientIP"
 
   # ── Health check ────────────────────────────────────────────────────────────
   - it: should leave the server unchecked with healthCheck gateway
@@ -2848,7 +2854,7 @@ tests:
       server.stateful: true
     asserts:
       - failedTemplate:
-          errorPattern: "replicaCount above 1 needs a stateless server"
+          errorPattern: "replicaCount above 1 with server.transport sse or server.stateful true needs service.sessionAffinity ClientIP"
 
   - it: should fail on replicas with the sse transport
     template: deployment.yaml
@@ -2857,7 +2863,7 @@ tests:
       server.transport: sse
     asserts:
       - failedTemplate:
-          errorPattern: "replicaCount above 1 needs a stateless server"
+          errorPattern: "replicaCount above 1 with server.transport sse or server.stateful true needs service.sessionAffinity ClientIP"
 
   - it: should fail on replicas with --stateful in extraArgs
     template: deployment.yaml
@@ -2867,7 +2873,7 @@ tests:
         - "--stateful"
     asserts:
       - failedTemplate:
-          errorPattern: "replicaCount above 1 needs a stateless server"
+          errorPattern: "replicaCount above 1 with server.transport sse or server.stateful true needs service.sessionAffinity ClientIP"
 
   # ── Values from an older release ────────────────────────────────────────────
   # `helm upgrade --reuse-values` from 0.3.x renders without the newer keys.
@@ -2943,8 +2949,13 @@ tests:
           value:
             - name: HOME
               value: /tmp
-      - notExists:
+      - equal:
           path: spec.strategy
+          value:
+            type: RollingUpdate
+            rollingUpdate:
+              maxSurge: 25%
+              maxUnavailable: 25%
       - notExists:
           path: spec.template.spec.containers[0].envFrom
       - notExists:
@@ -2952,6 +2963,116 @@ tests:
       - lengthEqual:
           path: spec.template.spec.volumes
           count: 1
+
+  # ── Rollout strategy ────────────────────────────────────────────────────────
+  - it: should write out the default strategy in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+    asserts:
+      - equal:
+          path: spec.strategy
+          value:
+            type: RollingUpdate
+            rollingUpdate:
+              maxSurge: 25%
+              maxUnavailable: 25%
+
+  - it: should write out the default strategy with autoscaling
+    template: deployment.yaml
+    set:
+      autoscaling.enabled: true
+    asserts:
+      - equal:
+          path: spec.strategy
+          value:
+            type: RollingUpdate
+            rollingUpdate:
+              maxSurge: 25%
+              maxUnavailable: 25%
+
+  - it: should write out the default strategy for strategy null
+    template: deployment.yaml
+    set:
+      strategy: null
+    asserts:
+      - equal:
+          path: spec.strategy
+          value:
+            type: RollingUpdate
+            rollingUpdate:
+              maxSurge: 25%
+              maxUnavailable: 25%
+
+  - it: should render a user's Recreate without the default rollingUpdate
+    template: deployment.yaml
+    set:
+      strategy:
+        type: Recreate
+    asserts:
+      - equal:
+          path: spec.strategy
+          value:
+            type: Recreate
+
+  - it: should render a full user strategy as written
+    template: deployment.yaml
+    set:
+      strategy:
+        type: RollingUpdate
+        rollingUpdate:
+          maxSurge: 1
+          maxUnavailable: 0
+    asserts:
+      - equal:
+          path: spec.strategy
+          value:
+            type: RollingUpdate
+            rollingUpdate:
+              maxSurge: 1
+              maxUnavailable: 0
+
+  - it: should give a user strategy that only names RollingUpdate the default rollingUpdate
+    template: deployment.yaml
+    set:
+      strategy:
+        type: RollingUpdate
+    asserts:
+      - equal:
+          path: spec.strategy
+          value:
+            type: RollingUpdate
+            rollingUpdate:
+              maxSurge: 25%
+              maxUnavailable: 25%
+
+  - it: should not fill in a partial user rollingUpdate
+    template: deployment.yaml
+    set:
+      strategy:
+        type: RollingUpdate
+        rollingUpdate:
+          maxUnavailable: 1
+    asserts:
+      - equal:
+          path: spec.strategy
+          value:
+            type: RollingUpdate
+            rollingUpdate:
+              maxUnavailable: 1
+
+  - it: should not fill in a user rollingUpdate without a type
+    template: deployment.yaml
+    set:
+      strategy:
+        rollingUpdate:
+          maxUnavailable: 1
+    asserts:
+      - equal:
+          path: spec.strategy
+          value:
+            rollingUpdate:
+              maxUnavailable: 1
 
   # ── Pass-through values ─────────────────────────────────────────────────────
   - it: should list extraEnv after HOME
@@ -3571,3 +3692,1407 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "(- |at '/)enableServiceLinks\\b"
+
+  # ── Sticky servers with replicas ────────────────────────────────────────────
+  - it: should allow replicas for the sse transport with ClientIP affinity
+    template: deployment.yaml
+    set:
+      replicaCount: 2
+      server.transport: sse
+      service.sessionAffinity: ClientIP
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 2
+
+  - it: should allow replicas for stateful sessions with ClientIP affinity
+    template: deployment.yaml
+    set:
+      replicaCount: 2
+      server.stateful: true
+      service.sessionAffinity: ClientIP
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 2
+
+  - it: should fail on replicas for the sse transport with affinity None
+    template: deployment.yaml
+    set:
+      replicaCount: 2
+      server.transport: sse
+      service.sessionAffinity: None
+    asserts:
+      - failedTemplate:
+          errorMessage: >-
+            replicaCount above 1 with server.transport sse or server.stateful true needs
+            service.sessionAffinity ClientIP: supergateway keeps each client's connection or session in one
+            pod's memory, and without it the Service would send the next request to another pod
+
+  - it: should fail on replicas for stateful sessions with affinity None
+    template: deployment.yaml
+    set:
+      replicaCount: 2
+      server.stateful: true
+      service.sessionAffinity: None
+    asserts:
+      - failedTemplate:
+          errorPattern: "needs service.sessionAffinity ClientIP"
+
+  # ── Deployment and pod settings ─────────────────────────────────────────────
+  - it: should set the Deployment and pod settings in supergateway mode
+    template: deployment.yaml
+    set:
+      deploymentAnnotations:
+        reloader.stakater.com/auto: "true"
+      revisionHistoryLimit: 3
+      minReadySeconds: 10
+      runtimeClassName: gvisor
+      hostAliases:
+        - ip: 10.0.0.1
+          hostnames: [api.internal]
+      dnsPolicy: None
+      dnsConfig:
+        nameservers: [10.0.0.2]
+    asserts:
+      - equal:
+          path: metadata.annotations
+          value:
+            reloader.stakater.com/auto: "true"
+      - notExists:
+          path: spec.template.metadata.annotations
+      - equal:
+          path: spec.revisionHistoryLimit
+          value: 3
+      - equal:
+          path: spec.minReadySeconds
+          value: 10
+      - equal:
+          path: spec.template.spec.runtimeClassName
+          value: gvisor
+      - equal:
+          path: spec.template.spec.hostAliases
+          value:
+            - ip: 10.0.0.1
+              hostnames: [api.internal]
+      - equal:
+          path: spec.template.spec.dnsPolicy
+          value: None
+      - equal:
+          path: spec.template.spec.dnsConfig
+          value:
+            nameservers: [10.0.0.2]
+
+  - it: should set the Deployment and pod settings in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      deploymentAnnotations:
+        argocd.argoproj.io/sync-wave: "1"
+      revisionHistoryLimit: 0
+      minReadySeconds: 5
+      runtimeClassName: "true"
+      hostAliases:
+        - ip: 10.0.0.1
+          hostnames: [api.internal]
+      dnsPolicy: ClusterFirstWithHostNet
+      dnsConfig:
+        searches: [internal]
+    asserts:
+      - equal:
+          path: metadata.annotations
+          value:
+            argocd.argoproj.io/sync-wave: "1"
+      - equal:
+          path: spec.revisionHistoryLimit
+          value: 0
+      - equal:
+          path: spec.minReadySeconds
+          value: 5
+      - equal:
+          path: spec.template.spec.runtimeClassName
+          value: "true"
+      - equal:
+          path: spec.template.spec.hostAliases
+          value:
+            - ip: 10.0.0.1
+              hostnames: [api.internal]
+      - equal:
+          path: spec.template.spec.dnsPolicy
+          value: ClusterFirstWithHostNet
+      - equal:
+          path: spec.template.spec.dnsConfig
+          value:
+            searches: [internal]
+
+  - it: should leave minReadySeconds 0 and a null revisionHistoryLimit unset
+    template: deployment.yaml
+    set:
+      minReadySeconds: 0
+      revisionHistoryLimit: null
+    asserts:
+      - notExists:
+          path: spec.minReadySeconds
+      - notExists:
+          path: spec.revisionHistoryLimit
+
+  - it: should leave replicas to the autoscaler in supergateway mode
+    template: deployment.yaml
+    set:
+      autoscaling.enabled: true
+      replicaCount: 2
+    asserts:
+      - isKind:
+          of: Deployment
+      - notExists:
+          path: spec.replicas
+
+  - it: should leave replicas to the autoscaler in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      autoscaling.enabled: true
+    asserts:
+      - notExists:
+          path: spec.replicas
+
+  # ── Added containers ────────────────────────────────────────────────────────
+  # The exact objects: no env, envFrom or volume mount of the server's is added.
+  - it: should give added containers the chart's securityContext and nothing else
+    template: deployment.yaml
+    set:
+      env.LOG_LEVEL: debug
+      secrets.API_TOKEN: dummy-value
+      extraEnv:
+        - name: EXAMPLE
+          value: "on"
+      extraVolumeMounts:
+        - name: cache
+          mountPath: /cache
+      securityContext.runAsUser: 2000
+      initContainers:
+        - name: setup
+          image: busybox:1
+          command: ["true"]
+      extraContainers:
+        - name: helper
+          image: busybox:1
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers
+          value:
+            - name: setup
+              image: busybox:1
+              command: ["true"]
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                runAsUser: 2000
+                capabilities:
+                  drop: [ALL]
+                seccompProfile:
+                  type: RuntimeDefault
+      - lengthEqual:
+          path: spec.template.spec.containers
+          count: 2
+      - equal:
+          path: spec.template.spec.containers[0].name
+          value: mcp-server
+      - equal:
+          path: spec.template.spec.containers[1]
+          value:
+            name: helper
+            image: busybox:1
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              runAsUser: 2000
+              capabilities:
+                drop: [ALL]
+              seccompProfile:
+                type: RuntimeDefault
+
+  - it: should keep an added container's own securityContext, even an empty one, in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      initContainers:
+        - name: setup
+          image: busybox:1
+          securityContext:
+            runAsUser: 3000
+      extraContainers:
+        - name: helper
+          image: busybox:1
+          securityContext: {}
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].securityContext
+          value:
+            runAsUser: 3000
+      - equal:
+          path: spec.template.spec.containers[1].securityContext
+          value: {}
+
+  - it: should give added containers the chart's securityContext in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      initContainers:
+        - name: setup
+          image: busybox:1
+      extraContainers:
+        - name: helper
+          image: busybox:1
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].securityContext.readOnlyRootFilesystem
+          value: true
+      - equal:
+          path: spec.template.spec.containers[1].securityContext.allowPrivilegeEscalation
+          value: false
+
+  - it: should pass a native sidecar through, in order with the other init containers
+    template: deployment.yaml
+    set:
+      initContainers:
+        - name: proxy
+          image: busybox:1
+          restartPolicy: Always
+          securityContext:
+            runAsNonRoot: true
+        - name: setup
+          image: busybox:1
+          securityContext:
+            runAsNonRoot: true
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers
+          value:
+            - name: proxy
+              image: busybox:1
+              restartPolicy: Always
+              securityContext:
+                runAsNonRoot: true
+            - name: setup
+              image: busybox:1
+              securityContext:
+                runAsNonRoot: true
+      - lengthEqual:
+          path: spec.template.spec.containers
+          count: 1
+
+  - it: should fail when an init container name repeats
+    template: deployment.yaml
+    set:
+      initContainers:
+        - name: setup
+          image: busybox:1
+        - name: setup
+          image: busybox:1
+    asserts:
+      - failedTemplate:
+          errorMessage: 'initContainers: the container name "setup" is already in use'
+
+  - it: should fail when an extra container takes an init container's name
+    template: deployment.yaml
+    set:
+      initContainers:
+        - name: helper
+          image: busybox:1
+      extraContainers:
+        - name: helper
+          image: busybox:1
+    asserts:
+      - failedTemplate:
+          errorMessage: 'extraContainers: the container name "helper" is already in use'
+
+  - it: should fail when an extra container is named mcp-server
+    template: deployment.yaml
+    set:
+      mode: native
+      extraContainers:
+        - name: mcp-server
+          image: busybox:1
+    asserts:
+      - failedTemplate:
+          errorMessage: 'extraContainers: the container name "mcp-server" is already in use'
+
+  - it: should fail when an init container is named mcp-server
+    template: deployment.yaml
+    set:
+      initContainers:
+        - name: mcp-server
+          image: busybox:1
+    asserts:
+      - failedTemplate:
+          errorMessage: 'initContainers: the container name "mcp-server" is already in use'
+
+  # ── Registry and pull secrets ───────────────────────────────────────────────
+  - it: should put image.registry before the repository
+    template: deployment.yaml
+    set:
+      image.registry: mirror.example.com
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: mirror.example.com/supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
+
+  - it: should use global.imageRegistry in native mode, but not for added containers
+    template: deployment.yaml
+    set:
+      mode: native
+      global.imageRegistry: global.example.com:5000
+      image.repository: org/server
+      image.tag: "1.0.0"
+      initContainers:
+        - name: setup
+          image: busybox:1
+      extraContainers:
+        - name: helper
+          image: busybox:1
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: global.example.com:5000/org/server:1.0.0
+      - equal:
+          path: spec.template.spec.initContainers[0].image
+          value: busybox:1
+      - equal:
+          path: spec.template.spec.containers[1].image
+          value: busybox:1
+
+  - it: should prefer image.registry over global.imageRegistry, with a digest
+    template: deployment.yaml
+    set:
+      global.imageRegistry: global.example.com
+      image.registry: own.example.com
+      image.repository: org/server
+      image.tag: "1.0.0"
+      image.digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: own.example.com/org/server:1.0.0@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+  - it: should put the registry before a repository@digest without a tag
+    template: deployment.yaml
+    set:
+      global.imageRegistry: global.example.com
+      image.repository: org/server
+      image.tag: null
+      image.digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: global.example.com/org/server@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+  - it: should render with a null global
+    template: deployment.yaml
+    set:
+      global: null
+      image.repository: org/server
+      image.tag: "1.0.0"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: org/server:1.0.0
+      - notExists:
+          path: spec.template.spec.imagePullSecrets
+
+  - it: should render with null global keys
+    template: deployment.yaml
+    set:
+      global:
+        imageRegistry: null
+        imagePullSecrets: null
+      image.repository: org/server
+      image.tag: "1.0.0"
+      imagePullSecrets:
+        - name: own
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: org/server:1.0.0
+      - equal:
+          path: spec.template.spec.imagePullSecrets
+          value:
+            - name: own
+
+  - it: should list global pull secrets first, then the chart's, without repeats
+    template: deployment.yaml
+    set:
+      global.imagePullSecrets:
+        - first
+        - name: shared
+        - first
+      imagePullSecrets:
+        - name: shared
+        - name: own
+    asserts:
+      - equal:
+          path: spec.template.spec.imagePullSecrets
+          value:
+            - name: first
+            - name: shared
+            - name: own
+
+  - it: should use global pull secrets alone in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      global.imagePullSecrets: ["true"]
+    asserts:
+      - equal:
+          path: spec.template.spec.imagePullSecrets
+          value:
+            - name: "true"
+
+  # ── commonLabels ────────────────────────────────────────────────────────────
+  - it: should add commonLabels to the Deployment and pod but to no selector
+    template: deployment.yaml
+    chart:
+      version: 0.0.0
+      appVersion: test
+    set:
+      commonLabels:
+        team: platform
+        enabled: "true"
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+    asserts:
+      - equal:
+          path: metadata.labels
+          value:
+            helm.sh/chart: mcp-server-0.0.0
+            app.kubernetes.io/name: mcp-server
+            app.kubernetes.io/instance: test-release
+            app.kubernetes.io/version: test
+            app.kubernetes.io/managed-by: Helm
+            team: platform
+            enabled: "true"
+      - equal:
+          path: spec.template.metadata.labels
+          value:
+            app.kubernetes.io/name: mcp-server
+            app.kubernetes.io/instance: test-release
+            team: platform
+            enabled: "true"
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            app.kubernetes.io/name: mcp-server
+            app.kubernetes.io/instance: test-release
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints[0].labelSelector
+          value:
+            matchLabels:
+              app.kubernetes.io/name: mcp-server
+              app.kubernetes.io/instance: test-release
+
+  # A repeated key would fail to parse.
+  - it: should let podLabels win over commonLabels on the pod, in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      commonLabels:
+        team: platform
+        tier: backend
+      podLabels:
+        team: search
+    asserts:
+      - equal:
+          path: metadata.labels.team
+          value: platform
+      - equal:
+          path: spec.template.metadata.labels
+          value:
+            app.kubernetes.io/name: mcp-server
+            app.kubernetes.io/instance: test-release
+            tier: backend
+            team: search
+
+  - it: should render the pod labels when podLabels covers every common label
+    template: deployment.yaml
+    set:
+      commonLabels.team: platform
+      podLabels.team: search
+    asserts:
+      - equal:
+          path: spec.template.metadata.labels
+          value:
+            app.kubernetes.io/name: mcp-server
+            app.kubernetes.io/instance: test-release
+            team: search
+
+  - it: should fail when commonLabels sets helm.sh/chart
+    template: deployment.yaml
+    set:
+      commonLabels:
+        helm.sh/chart: other
+    asserts:
+      - failedTemplate:
+          errorMessage: 'commonLabels: "helm.sh/chart" is set by the chart'
+
+  - it: should fail when commonLabels sets app.kubernetes.io/name
+    template: deployment.yaml
+    set:
+      commonLabels:
+        app.kubernetes.io/name: other
+    asserts:
+      - failedTemplate:
+          errorMessage: 'commonLabels: "app.kubernetes.io/name" is set by the chart'
+
+  - it: should fail when commonLabels sets app.kubernetes.io/instance
+    template: deployment.yaml
+    set:
+      commonLabels:
+        app.kubernetes.io/instance: other
+    asserts:
+      - failedTemplate:
+          errorMessage: 'commonLabels: "app.kubernetes.io/instance" is set by the chart'
+
+  - it: should fail when commonLabels sets app.kubernetes.io/version
+    template: deployment.yaml
+    set:
+      commonLabels:
+        app.kubernetes.io/version: other
+    asserts:
+      - failedTemplate:
+          errorMessage: 'commonLabels: "app.kubernetes.io/version" is set by the chart'
+
+  - it: should fail when commonLabels sets app.kubernetes.io/managed-by
+    template: deployment.yaml
+    set:
+      commonLabels:
+        app.kubernetes.io/managed-by: other
+      podLabels:
+        app.kubernetes.io/managed-by: other
+    asserts:
+      - failedTemplate:
+          errorMessage: 'commonLabels: "app.kubernetes.io/managed-by" is set by the chart'
+
+  # `helm upgrade --reuse-values` from 0.6.0 renders without the newer keys.
+  - it: should render without the keys added in 0.7.0
+    template: deployment.yaml
+    set:
+      global: null
+      image.registry: null
+      commonLabels: null
+      deploymentAnnotations: null
+      revisionHistoryLimit: null
+      minReadySeconds: null
+      runtimeClassName: null
+      hostAliases: null
+      dnsPolicy: null
+      dnsConfig: null
+      initContainers: null
+      extraContainers: null
+      autoscaling: null
+      service.sessionAffinity: null
+      config: null
+      persistence: null
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 1
+      - lengthEqual:
+          path: spec.template.spec.containers
+          count: 1
+      - notExists:
+          path: spec.template.spec.initContainers
+      - notExists:
+          path: spec.minReadySeconds
+
+  - it: should fail on sticky replicas without the sessionAffinity key
+    template: deployment.yaml
+    set:
+      replicaCount: 2
+      server.stateful: true
+      service.sessionAffinity: null
+    asserts:
+      - failedTemplate:
+          errorPattern: "needs service.sessionAffinity ClientIP"
+
+  # ── Config files ────────────────────────────────────────────────────────────
+  - it: should add no file or data volume by default
+    template: deployment.yaml
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.volumes
+          count: 1
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - name: tmp
+              mountPath: /tmp
+      - notExists:
+          path: spec.template.metadata.annotations
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+
+  - it: should mount config files read-only, and change nothing else of the pod
+    template: deployment.yaml
+    set:
+      config.files:
+        server.yaml: "key: value"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - name: tmp
+              mountPath: /tmp
+            - name: config
+              mountPath: /config
+              readOnly: true
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: config
+            configMap:
+              name: test-release-mcp-server-files
+      - exists:
+          path: spec.template.metadata.annotations["checksum/files"]
+      - equal:
+          path: spec.strategy
+          value:
+            type: RollingUpdate
+            rollingUpdate:
+              maxSurge: 25%
+              maxUnavailable: 25%
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+
+  - it: should mount config files at config.mountPath in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      config.mountPath: /etc/server
+      config.files:
+        server.yaml: "key: value"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - name: tmp
+              mountPath: /tmp
+            - name: config
+              mountPath: /etc/server
+              readOnly: true
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: config
+            configMap:
+              name: test-release-mcp-server-files
+      - exists:
+          path: spec.template.metadata.annotations["checksum/files"]
+      - equal:
+          path: spec.strategy
+          value:
+            type: RollingUpdate
+            rollingUpdate:
+              maxSurge: 25%
+              maxUnavailable: 25%
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+
+  - it: should add nothing for a config.mountPath without files
+    template: deployment.yaml
+    set:
+      config.mountPath: /tmp
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.volumes
+          count: 1
+      - lengthEqual:
+          path: spec.template.spec.containers[0].volumeMounts
+          count: 1
+
+  - it: should not give added containers the file or data volume
+    template: deployment.yaml
+    set:
+      config.files:
+        a: x
+      persistence.enabled: true
+      initContainers:
+        - name: setup
+          image: busybox:1
+      extraContainers:
+        - name: helper
+          image: busybox:1
+    asserts:
+      - notExists:
+          path: spec.template.spec.initContainers[0].volumeMounts
+      - notExists:
+          path: spec.template.spec.containers[1].volumeMounts
+
+  # ── Persistence ─────────────────────────────────────────────────────────────
+
+  - it: should mount the claim, replace the old pod first and give it the volume's group
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - name: tmp
+              mountPath: /tmp
+            - name: data
+              mountPath: /data
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: data
+            persistentVolumeClaim:
+              claimName: test-release-mcp-server-data
+      - equal:
+          path: spec.strategy
+          value:
+            type: Recreate
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile:
+              type: RuntimeDefault
+
+  - it: should do the same in native mode, at persistence.mountPath
+    template: deployment.yaml
+    set:
+      mode: native
+      persistence.enabled: true
+      persistence.mountPath: /var/lib/server
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - name: tmp
+              mountPath: /tmp
+            - name: data
+              mountPath: /var/lib/server
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: data
+            persistentVolumeClaim:
+              claimName: test-release-mcp-server-data
+      - equal:
+          path: spec.strategy
+          value:
+            type: Recreate
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile:
+              type: RuntimeDefault
+
+  - it: should use existingClaim, treated as ReadWriteOnce by the default accessModes
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      persistence.existingClaim: my-claim
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - name: tmp
+              mountPath: /tmp
+            - name: data
+              mountPath: /data
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: data
+            persistentVolumeClaim:
+              claimName: my-claim
+      - equal:
+          path: spec.strategy
+          value:
+            type: Recreate
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile:
+              type: RuntimeDefault
+
+  - it: should persist with only persistence.enabled, as after an upgrade with reused values
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      persistence.existingClaim: null
+      persistence.size: null
+      persistence.storageClass: null
+      persistence.accessModes: null
+      persistence.mountPath: null
+      persistence.annotations: null
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - name: tmp
+              mountPath: /tmp
+            - name: data
+              mountPath: /data
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: data
+            persistentVolumeClaim:
+              claimName: test-release-mcp-server-data
+      - equal:
+          path: spec.strategy
+          value:
+            type: Recreate
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile:
+              type: RuntimeDefault
+
+  - it: should treat ReadWriteOncePod as a single writer
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      persistence.accessModes: [ReadWriteOncePod]
+    asserts:
+      - equal:
+          path: spec.strategy
+          value:
+            type: Recreate
+
+  - it: should keep a user's Recreate strategy
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      strategy:
+        type: Recreate
+    asserts:
+      - equal:
+          path: spec.strategy
+          value:
+            type: Recreate
+
+  - it: should keep the default strategy with ReadWriteMany
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      persistence.accessModes: [ReadWriteMany]
+    asserts:
+      - equal:
+          path: spec.strategy
+          value:
+            type: RollingUpdate
+            rollingUpdate:
+              maxSurge: 25%
+              maxUnavailable: 25%
+      - equal:
+          path: spec.template.spec.securityContext.fsGroup
+          value: 10001
+
+  - it: should allow replicas and a rolling update when one access mode is ReadWriteMany
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      persistence.accessModes: [ReadWriteOnce, ReadWriteMany]
+      replicaCount: 3
+      strategy:
+        type: RollingUpdate
+        rollingUpdate:
+          maxSurge: 1
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 3
+      - equal:
+          path: spec.strategy
+          value:
+            type: RollingUpdate
+            rollingUpdate:
+              maxSurge: 1
+
+  - it: should allow an autoscaler with ReadWriteMany
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      persistence.accessModes: [ReadWriteMany]
+      autoscaling.enabled: true
+    asserts:
+      - notExists:
+          path: spec.replicas
+      - equal:
+          path: spec.strategy
+          value:
+            type: RollingUpdate
+            rollingUpdate:
+              maxSurge: 25%
+              maxUnavailable: 25%
+
+  - it: should allow zero replicas with a ReadWriteOnce claim
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      replicaCount: 0
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 0
+
+  # ── The volume's group ──────────────────────────────────────────────────────
+
+  - it: should take fsGroup from the user's runAsGroup
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      podSecurityContext.runAsGroup: 2000
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 2000
+            fsGroup: 2000
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile:
+              type: RuntimeDefault
+
+  - it: should take a runAsGroup of 0 as set
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      podSecurityContext.runAsGroup: 0
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 0
+            fsGroup: 0
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile:
+              type: RuntimeDefault
+
+  - it: should use group 10001 without a runAsGroup
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      podSecurityContext.runAsGroup: null
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 10001
+            fsGroup: 10001
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile:
+              type: RuntimeDefault
+
+  - it: should add no group to a null podSecurityContext, which has no ID
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      podSecurityContext: null
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value: {}
+
+  - it: should add no group or policy once every ID is cleared
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      podSecurityContext.runAsUser: null
+      podSecurityContext.runAsGroup: null
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+
+  - it: should keep a user's fsGroup with every ID cleared
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      podSecurityContext.runAsUser: null
+      podSecurityContext.runAsGroup: null
+      podSecurityContext.fsGroup: 3000
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            fsGroup: 3000
+            seccompProfile:
+              type: RuntimeDefault
+
+  - it: should keep a user's fsGroupChangePolicy alone with every ID cleared
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      podSecurityContext.runAsUser: null
+      podSecurityContext.runAsGroup: null
+      podSecurityContext.fsGroupChangePolicy: Always
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            fsGroupChangePolicy: Always
+            seccompProfile:
+              type: RuntimeDefault
+
+  - it: should add the group for a runAsGroup without a runAsUser
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      podSecurityContext.runAsUser: null
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            runAsGroup: 10001
+            fsGroup: 10001
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile:
+              type: RuntimeDefault
+
+  - it: should add the group for the container's runAsUser, 0 included
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      podSecurityContext.runAsUser: null
+      podSecurityContext.runAsGroup: null
+      securityContext.runAsUser: 0
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            fsGroup: 10001
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile:
+              type: RuntimeDefault
+
+  - it: should add the group for the container's runAsGroup
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      podSecurityContext.runAsUser: null
+      podSecurityContext.runAsGroup: null
+      securityContext.runAsGroup: 2000
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            fsGroup: 10001
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile:
+              type: RuntimeDefault
+
+  - it: should keep a user's fsGroupChangePolicy when it adds fsGroup
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      podSecurityContext.fsGroupChangePolicy: Always
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            fsGroupChangePolicy: Always
+            seccompProfile:
+              type: RuntimeDefault
+
+  - it: should change nothing when the user sets fsGroup
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      podSecurityContext.fsGroup: 3000
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 3000
+            seccompProfile:
+              type: RuntimeDefault
+
+  - it: should take an fsGroup of 0 as set
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      podSecurityContext.fsGroup: 0
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 0
+            seccompProfile:
+              type: RuntimeDefault
+
+  # ── Volume names and paths ──────────────────────────────────────────────────
+
+  - it: should fail when extraVolumes takes the name config
+    template: deployment.yaml
+    set:
+      config.files:
+        a: x
+      extraVolumes:
+        - name: config
+          emptyDir: {}
+    asserts:
+      - failedTemplate:
+          errorMessage: 'extraVolumes: the name config is taken by the chart''s own volume'
+
+  - it: should fail when extraVolumes takes the name data
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      extraVolumes:
+        - name: data
+          emptyDir: {}
+    asserts:
+      - failedTemplate:
+          errorMessage: 'extraVolumes: the name data is taken by the chart''s own volume'
+
+  - it: should leave the names config and data free while their features are off
+    template: deployment.yaml
+    set:
+      extraVolumes:
+        - name: config
+          emptyDir: {}
+        - name: data
+          emptyDir: {}
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.volumes
+          count: 3
+
+  - it: should fail when config.mountPath is /tmp
+    template: deployment.yaml
+    set:
+      config.files:
+        a: x
+      config.mountPath: /tmp
+    asserts:
+      - failedTemplate:
+          errorMessage: 'config.mountPath "/tmp" is already mounted'
+
+  - it: should fail when persistence.mountPath is /tmp after cleaning
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      persistence.mountPath: //tmp/
+    asserts:
+      - failedTemplate:
+          errorMessage: 'persistence.mountPath "//tmp/" is already mounted'
+
+  - it: should fail when the files and the claim share a path
+    template: deployment.yaml
+    set:
+      config.files:
+        a: x
+      persistence.enabled: true
+      persistence.mountPath: /config/
+    asserts:
+      - failedTemplate:
+          errorMessage: 'persistence.mountPath "/config/" is already mounted'
+
+  - it: should fail when the files and the claim share a set path
+    template: deployment.yaml
+    set:
+      config.files:
+        a: x
+      persistence.enabled: true
+      config.mountPath: /srv/./app
+      persistence.mountPath: /srv/app
+    asserts:
+      - failedTemplate:
+          errorMessage: 'persistence.mountPath "/srv/app" is already mounted'
+
+  - it: should fail when an extra mount takes config.mountPath
+    template: deployment.yaml
+    set:
+      config.files:
+        a: x
+      extraVolumeMounts:
+        - name: cache
+          mountPath: /config/
+    asserts:
+      - failedTemplate:
+          errorMessage: 'config.mountPath "/config" is already mounted'
+
+  - it: should fail when an extra mount takes persistence.mountPath
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      extraVolumeMounts:
+        - name: cache
+          mountPath: /data
+    asserts:
+      - failedTemplate:
+          errorMessage: 'persistence.mountPath "/data" is already mounted'
+
+  - it: should mount the files inside the claim
+    template: deployment.yaml
+    set:
+      config.files:
+        a: x
+      persistence.enabled: true
+      config.mountPath: /data/config
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].volumeMounts
+          count: 3
+
+  - it: should leave /config and /data to extra mounts while their features are off
+    template: deployment.yaml
+    set:
+      persistence.mountPath: /config
+      extraVolumes:
+        - name: cache
+          emptyDir: {}
+      extraVolumeMounts:
+        - name: cache
+          mountPath: /config
+        - name: cache
+          mountPath: /data
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].volumeMounts
+          count: 3
+
+  # ── One writer ──────────────────────────────────────────────────────────────
+
+  - it: should fail on two replicas with a ReadWriteOnce claim
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      replicaCount: 2
+    asserts:
+      - failedTemplate:
+          errorMessage: 'persistence with more than one replica needs ReadWriteMany in persistence.accessModes: a ReadWriteOnce volume attaches to one node'
+
+  - it: should fail on two replicas with a ReadWriteOncePod claim in native mode
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      mode: native
+      replicaCount: 2
+      persistence.accessModes: [ReadWriteOncePod]
+    asserts:
+      - failedTemplate:
+          errorMessage: 'persistence with more than one replica needs ReadWriteMany in persistence.accessModes: a ReadWriteOnce volume attaches to one node'
+
+  - it: should fail on two replicas with an existing claim
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      persistence.existingClaim: my-claim
+      replicaCount: 2
+    asserts:
+      - failedTemplate:
+          errorMessage: 'persistence with more than one replica needs ReadWriteMany in persistence.accessModes: a ReadWriteOnce volume attaches to one node'
+
+  - it: should fail on an autoscaler with a ReadWriteOnce claim
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      autoscaling.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: 'persistence with more than one replica needs ReadWriteMany in persistence.accessModes: a ReadWriteOnce volume attaches to one node'
+
+  - it: should fail on a RollingUpdate strategy with a ReadWriteOnce claim
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      strategy:
+        type: RollingUpdate
+    asserts:
+      - failedTemplate:
+          errorMessage: >-
+            persistence with a ReadWriteOnce volume needs strategy.type Recreate:
+            a rolling update starts the new pod while the old one still holds the volume
+
+  - it: should fail on rollingUpdate without a type, which Kubernetes reads as RollingUpdate
+    template: deployment.yaml
+    set:
+      persistence.enabled: true
+      strategy:
+        rollingUpdate:
+          maxSurge: 0
+    asserts:
+      - failedTemplate:
+          errorMessage: >-
+            persistence with a ReadWriteOnce volume needs strategy.type Recreate:
+            a rolling update starts the new pod while the old one still holds the volume
+
+  - it: should pass a strategy and replicas through without persistence
+    template: deployment.yaml
+    set:
+      replicaCount: 2
+      strategy:
+        rollingUpdate:
+          maxSurge: 0
+    asserts:
+      - equal:
+          path: spec.strategy
+          value:
+            rollingUpdate:
+              maxSurge: 0

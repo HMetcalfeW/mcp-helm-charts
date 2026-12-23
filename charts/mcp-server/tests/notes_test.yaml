@@ -118,3 +118,64 @@ tests:
     asserts:
       - notMatchRegexRaw:
           pattern: "the path is the server's own"
+
+  - it: should list each route hostname with the MCP path
+    set:
+      httpRoute.enabled: true
+      httpRoute.hostnames: [mcp.example.com, other.example.com]
+      server.path: /tools/mcp
+    asserts:
+      - matchRegexRaw:
+          pattern: "Through the HTTPRoute, with the scheme and port of the Gateway's listener:\\n"
+      - matchRegexRaw:
+          pattern: "\\n\\n    mcp\\.example\\.com/tools/mcp\\n    other\\.example\\.com/tools/mcp\\n"
+
+  - it: should list a route hostname with /sse for the sse transport
+    set:
+      httpRoute.enabled: true
+      httpRoute.hostnames: [mcp.example.com]
+      server.transport: sse
+    asserts:
+      - matchRegexRaw:
+          pattern: "    mcp\\.example\\.com/sse\\n"
+
+  - it: should not mention a route that is disabled
+    set:
+      httpRoute.hostnames: [mcp.example.com]
+    asserts:
+      - notMatchRegexRaw:
+          pattern: "HTTPRoute|mcp\\.example\\.com"
+
+  - it: should not mention a route without hostnames
+    set:
+      httpRoute.enabled: true
+    asserts:
+      - notMatchRegexRaw:
+          pattern: "HTTPRoute"
+
+  - it: should describe ClientIP affinity instead of the replica limit
+    set:
+      server.stateful: true
+      service.sessionAffinity: ClientIP
+    asserts:
+      - matchRegexRaw:
+          pattern: "ClientIP affinity keeps one client address on one\\npod"
+      - notMatchRegexRaw:
+          pattern: "keep replicaCount at 1"
+
+  - it: should keep the replica limit with affinity None
+    set:
+      server.transport: sse
+      service.sessionAffinity: None
+    asserts:
+      - matchRegexRaw:
+          pattern: "keep replicaCount at 1"
+      - notMatchRegexRaw:
+          pattern: "ClientIP"
+
+  - it: should not mention affinity for a stateless server
+    set:
+      service.sessionAffinity: ClientIP
+    asserts:
+      - notMatchRegexRaw:
+          pattern: "ClientIP|replicaCount"

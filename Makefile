@@ -80,6 +80,16 @@ test-publish-chart-oci: ## Test the script that publishes and signs a chart on a
 test-mcp-check: ## Test the mcp-server helm test script against a mock server (needs node)
 	bash scripts/tests/test-mcp-server-helm-test.sh
 
+# ── Dependency Alias ─────────────────────────────────────────────────────────
+.PHONY: test-alias
+test-alias: ## Test mcp-server as an aliased dependency
+	bash scripts/tests/test-mcp-server-alias.sh
+
+# ── Kind Install Script ──────────────────────────────────────────────────────
+.PHONY: test-install-charts
+test-install-charts: ## Test the kind install and upgrade script against stubs (needs jq)
+	bash scripts/tests/test-install-charts-on-kind.sh
+
 # ── Kind Test ────────────────────────────────────────────────────────────────
 .PHONY: kind-test
 kind-test: ## Install chart into kind cluster (make kind-test CHART=mcp-server)
@@ -103,7 +113,7 @@ kind-teardown: ## Delete kind test cluster
 
 # ── CI ───────────────────────────────────────────────────────────────────────
 .PHONY: ci
-ci: lint test test-mcp-check test-list-unpublished-charts test-summarize-unpublished-charts test-publish-chart-oci check-skills check-presets ## Run lint + unit + script + skill + preset checks (CI shortcut)
+ci: lint test test-mcp-check test-alias test-install-charts test-list-unpublished-charts test-summarize-unpublished-charts test-publish-chart-oci check-skills check-presets ## Run lint + unit + script + skill + preset checks (CI shortcut)
 
 # ── Help ─────────────────────────────────────────────────────────────────────
 .PHONY: help

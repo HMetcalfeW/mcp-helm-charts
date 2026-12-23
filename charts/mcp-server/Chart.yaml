@@ -2,7 +2,7 @@ apiVersion: v2
 name: mcp-server
 description: Generic Helm chart for deploying MCP servers on Kubernetes — supergateway (stdio wrapper) or native (server speaks HTTP directly)
 type: application
-version: 0.6.0
+version: 0.7.0
 appVersion: "4.5.0"
 home: https://github.com/HMetcalfeW/mcp-helm-charts
 sources:
@@ -17,6 +17,8 @@ keywords:
   - streamable-http
   - sse
   - fastmcp
+  - gateway-api
+  - github
 maintainers:
   - name: Hunter Metcalfe
     url: https://github.com/HMetcalfeW
@@ -40,3 +42,39 @@ annotations:
       description: service.appProtocol for the http Service port
     - kind: added
       description: An opt-in NetworkPolicy under networkPolicy, which always admits the helm test pod
+    - kind: added
+      description: helm test passes a server that speaks only MCP 2026-07-28, which has no initialize; older servers get the same requests as before
+    - kind: changed
+      description: A passing helm test that lists tools names the MCP version, and a failure names the request and the server's error. A refused
+        first connection is retried for 10 seconds
+    - kind: added
+      description: An opt-in PodDisruptionBudget under podDisruptionBudget
+    - kind: added
+      description: An opt-in Gateway API v1 HTTPRoute under httpRoute
+    - kind: added
+      description: An opt-in HorizontalPodAutoscaler under autoscaling, for stateless servers
+    - kind: added
+      description: service.sessionAffinity; with ClientIP, a stateful or sse server may run several replicas
+    - kind: added
+      description: initContainers and extraContainers, which get the chart's container security context unless they set their own
+    - kind: added
+      description: hostAliases, dnsPolicy, dnsConfig, runtimeClassName, revisionHistoryLimit, minReadySeconds and deploymentAnnotations
+    - kind: added
+      description: image.registry and helmTest.image.registry, for registry mirrors
+    - kind: changed
+      description: global.imageRegistry and global.imagePullSecrets, ignored before, now apply to the server and helm test pods. The registry goes
+        before the repository of each of their images without its own, even one that names a host, and a value of the wrong type fails the install
+    - kind: changed
+      description: imagePullSecrets entries may be plain names, and a name listed twice is rendered once
+    - kind: changed
+      description: The Deployment now writes out the default strategy, so that Helm 4 can change it later
+    - kind: added
+      description: commonLabels on every object
+    - kind: added
+      description: config.files, mounted read-only from a ConfigMap
+    - kind: added
+      description: An opt-in PersistentVolumeClaim under persistence, kept on uninstall by default
+    - kind: added
+      description: service.nodePort, labels, internalTrafficPolicy, externalTrafficPolicy, trafficDistribution and loadBalancerClass
+    - kind: added
+      description: Presets for the GitHub, Perses and MCP Toolbox servers, pinned by digest

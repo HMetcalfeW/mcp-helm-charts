@@ -21,3 +21,58 @@ tests:
     asserts:
       - hasDocuments:
           count: 0
+
+  - it: should add none of the optional pod settings by default
+    template: deployment.yaml
+    set:
+      command: "uvx test-server"
+    asserts:
+      - notExists:
+          path: metadata.annotations
+      - notExists:
+          path: spec.revisionHistoryLimit
+      - notExists:
+          path: spec.minReadySeconds
+      - notExists:
+          path: spec.template.spec.runtimeClassName
+      - notExists:
+          path: spec.template.spec.hostAliases
+      - notExists:
+          path: spec.template.spec.dnsPolicy
+      - notExists:
+          path: spec.template.spec.dnsConfig
+      - notExists:
+          path: spec.template.spec.initContainers
+      - notExists:
+          path: spec.template.spec.imagePullSecrets
+      - lengthEqual:
+          path: spec.template.spec.containers
+          count: 1
+      - equal:
+          path: spec.replicas
+          value: 1
+      - matchRegex:
+          path: spec.template.spec.containers[0].image
+          pattern: "^supercorp/supergateway:"
+
+  # The test pod's rule selects labels that commonLabels must not join.
+  - it: should keep commonLabels out of the NetworkPolicy's selectors
+    template: networkpolicy.yaml
+    set:
+      command: "uvx test-server"
+      networkPolicy.enabled: true
+      commonLabels.team: platform
+    asserts:
+      - equal:
+          path: metadata.labels.team
+          value: platform
+      - equal:
+          path: spec.podSelector.matchLabels
+          value:
+            app.kubernetes.io/name: mcp-server
+            app.kubernetes.io/instance: test-release
+      - equal:
+          path: spec.ingress[1].from[0].podSelector.matchLabels
+          value:
+            app.kubernetes.io/name: mcp-server-test
+            app.kubernetes.io/instance: test-release

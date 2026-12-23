@@ -1,17 +1,37 @@
 // helm test for an MCP endpoint over Streamable HTTP.
-// MCP_URL is the endpoint. MCP_EXPECT is "tools" (initialize, then tools/list
-// must return at least one tool) or "unauthorized" (a request without a token
-// must be answered 401). Exits 0 on the expected answer and 1 on anything else.
+// MCP_URL is the endpoint. MCP_EXPECT is "tools" (tools/list must return at least
+// one tool) or "unauthorized" (a request without a token must be answered 401).
+// initialize goes first, then tools/list. A server that refuses initialize, with
+// a 4xx or a JSON-RPC error, passes only if server/discover says it speaks MCP
+// 2026-07-28, which has no initialize. A 401, 429, 5xx or -32603 is no refusal.
+// Exits 0 on the expected answer and 1 on anything else.
 // A session the server opened is closed before it exits.
+// initialize is retried for 10 s while refused: a new endpoint may lag its pod.
 const url = process.env.MCP_URL;
 const expect = process.env.MCP_EXPECT;
 const TIMEOUT_MS = 60000;
+const RETRY_MS = 10000;
+const RETRY_EVERY_MS = 500;
+const MODERN = '2026-07-28';
+const CLIENT = { name: 'helm-test', version: '1' };
 let sessionId;
 let version;
+let method; // of the last request, to name one that got no answer
 
 // Thrown, not exited, so that the session is still closed.
 function fail(message) {
-  throw new Error(message);
+  throw Object.assign(new Error(message), { named: true });
+}
+
+// Server text must not split the one line printed.
+function oneLine(text) {
+  return text.replace(/[\x00-\x1f]/g, (char) => JSON.stringify(char).slice(1, -1));
+}
+
+// An answer that cannot be used: the request, the status and the server's error.
+function describe(name, res, message) {
+  const error = message.error ? ` ${JSON.stringify(message.error).slice(0, 200)}` : '';
+  return `${name}: HTTP ${res.status}${error}`;
 }
 
 function sessionHeaders() {
@@ -21,24 +41,71 @@ function sessionHeaders() {
   return headers;
 }
 
-function post(body) {
+function post(body, headers = sessionHeaders()) {
+  method = body.method;
   return fetch(url, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
       accept: 'application/json, text/event-stream',
-      ...sessionHeaders(),
+      ...headers,
     },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
 }
 
+// A name with several addresses fails with one error for each, in `errors`.
+function refused({ cause }) {
+  return [cause, ...(cause?.errors ?? [])].some((error) => error?.code === 'ECONNREFUSED');
+}
+
+// The first request. Right after `helm install --wait`, kube-proxy may not yet
+// send the Service's address to the ready pod, and the connection is refused.
+async function connect(body) {
+  const deadline = Date.now() + RETRY_MS;
+  for (;;) {
+    try {
+      return await post(body);
+    } catch (err) {
+      if (!refused(err) || Date.now() + RETRY_EVERY_MS > deadline) throw err;
+    }
+    await new Promise((resolve) => setTimeout(resolve, RETRY_EVERY_MS));
+  }
+}
+
+// A request of MCP 2026-07-28. There is no handshake, so it describes the client
+// itself, and it belongs to no session.
+function postModern(id, name) {
+  const _meta = {
+    'io.modelcontextprotocol/protocolVersion': MODERN,
+    'io.modelcontextprotocol/clientCapabilities': {},
+    'io.modelcontextprotocol/clientInfo': CLIENT,
+  };
+  const body = { jsonrpc: '2.0', id, method: name, params: { _meta } };
+  return post(body, { 'mcp-protocol-version': MODERN, 'mcp-method': name });
+}
+
+// The message in a body that is not a stream; {} when it holds none.
+function parse(text) {
+  try {
+    return JSON.parse(text) ?? {};
+  } catch {
+    return {};
+  }
+}
+
 // The answer to request `id`: the JSON body, or the matching message in an
 // event stream, which the server may use for any POST.
 async function answer(res, id) {
+  // The body of an error answer only adds to the failure line: it is never read
+  // as a stream, it gets 5 s, and it may be missing.
+  if (!res.ok) {
+    const late = new Promise((resolve) => setTimeout(resolve, 5000, ''));
+    return parse(await Promise.race([res.text(), late]).catch(() => ''));
+  }
   const type = res.headers.get('content-type') || '';
-  if (!type.includes('text/event-stream')) return res.json();
+  if (!type.includes('text/event-stream')) return parse(await res.text());
   const decoder = new TextDecoder();
   let buffer = '';
   for await (const chunk of res.body) {
@@ -75,19 +142,42 @@ async function closeSession() {
   await fetch(url, options).catch(() => {});
 }
 
+// Checks the answer to tools/list and prints the pass line.
+async function report(list, spoken) {
+  const listed = await answer(list, 2);
+  if (!list.ok || !(listed.result || listed.error)) fail(describe('tools/list', list, listed));
+  const tools = listed.result?.tools;
+  if (!Array.isArray(tools) || tools.length === 0) {
+    fail(`tools/list returned no tools: ${JSON.stringify(listed.error ?? listed.result)}`);
+  }
+  console.log(oneLine(`OK: ${url} listed ${tools.length} tool(s), first: ${tools[0].name}, MCP ${spoken}`));
+}
+
+// For a server that refused initialize. Only server/discover shows that it speaks
+// MCP 2026-07-28: an older server with a broken initialize may still list tools.
+async function withoutInitialize(refusal) {
+  const found = await postModern(1, 'server/discover');
+  const message = await answer(found, 1);
+  const versions = message.result?.supportedVersions;
+  if (!found.ok || !Array.isArray(versions) || !versions.includes(MODERN)) {
+    fail(`${refusal}; ${describe('server/discover', found, message)}`);
+  }
+  await report(await postModern(2, 'tools/list'), MODERN);
+}
+
 async function main() {
   if (!url) fail('MCP_URL is not set');
   if (expect !== 'tools' && expect !== 'unauthorized') {
     fail(`MCP_EXPECT must be tools or unauthorized, got ${expect}`);
   }
-  const init = await post({
+  const init = await connect({
     jsonrpc: '2.0',
     id: 1,
     method: 'initialize',
     params: {
       protocolVersion: '2025-06-18',
       capabilities: {},
-      clientInfo: { name: 'helm-test', version: '1' },
+      clientInfo: CLIENT,
     },
   });
   sessionId = init.headers.get('mcp-session-id');
@@ -98,23 +188,25 @@ async function main() {
     console.log(`OK: ${url} answered 401 to a request without a token`);
     return;
   }
-  if (!init.ok) fail(`initialize: HTTP ${init.status}`);
+  if (init.status === 401) {
+    fail('initialize: HTTP 401: the server wants a token; if that is intended, set helmTest.expect to unauthorized');
+  }
   const hello = await answer(init, 1);
-  if (!hello.result) fail(`initialize: ${JSON.stringify(hello.error ?? hello)}`);
+  if (!init.ok || !hello.result) {
+    const refusal = describe('initialize', init, hello);
+    const { status } = init;
+    // A broken initialize, unlike a refused one, fails every older client.
+    const broken = status === 429 || status >= 500 || hello.error?.code === -32603;
+    if (broken || (status < 400 && !hello.error)) fail(refusal);
+    return withoutInitialize(refusal);
+  }
   version = hello.result.protocolVersion;
 
   const ready = await post({ jsonrpc: '2.0', method: 'notifications/initialized' });
-  if (!ready.ok) fail(`notifications/initialized: HTTP ${ready.status}`);
+  if (!ready.ok) fail(describe('notifications/initialized', ready, await answer(ready)));
   await ready.arrayBuffer();
 
-  const list = await post({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
-  if (!list.ok) fail(`tools/list: HTTP ${list.status}`);
-  const listed = await answer(list, 2);
-  const tools = listed.result?.tools;
-  if (!Array.isArray(tools) || tools.length === 0) {
-    fail(`tools/list returned no tools: ${JSON.stringify(listed.error ?? listed.result)}`);
-  }
-  console.log(`OK: ${url} listed ${tools.length} tool(s), first: ${tools[0].name}`);
+  await report(await post({ jsonrpc: '2.0', id: 2, method: 'tools/list' }), version);
 }
 
 main()
@@ -122,7 +214,8 @@ main()
     () => 0,
     (err) => {
       // || and not ??: a failed connection to several addresses has an empty message.
-      console.error(`FAIL: ${err.cause?.message || err.cause?.code || err.message}`);
+      const cause = err.cause?.message || err.cause?.code || err.message;
+      console.error(oneLine(`FAIL: ${err.named ? '' : `${method}: `}${cause}`));
       return 1;
     },
   )

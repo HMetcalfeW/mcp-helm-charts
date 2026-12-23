@@ -1,0 +1,182 @@
+suite: configmap files
+templates:
+  - configmap-files.yaml
+  - deployment.yaml
+release:
+  name: test-release
+  namespace: test-ns
+# Pinned so the checksum values below do not move with every chart release.
+chart:
+  version: 0.0.0
+  appVersion: test
+set:
+  command: "uvx test-server"
+tests:
+  - it: should render nothing by default
+    template: configmap-files.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should render nothing for a mountPath without files
+    template: configmap-files.yaml
+    set:
+      config.mountPath: /etc/server
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  # `helm upgrade --reuse-values` from an older release renders without the key.
+  - it: should render nothing without the config values
+    template: configmap-files.yaml
+    set:
+      config: null
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should render a ConfigMap with the standard labels
+    template: configmap-files.yaml
+    set:
+      config.files:
+        server.yaml: "key: value"
+    asserts:
+      - isKind:
+          of: ConfigMap
+      - isAPIVersion:
+          of: v1
+      - equal:
+          path: metadata
+          value:
+            name: test-release-mcp-server-files
+            labels:
+              helm.sh/chart: mcp-server-0.0.0
+              app.kubernetes.io/name: mcp-server
+              app.kubernetes.io/instance: test-release
+              app.kubernetes.io/version: test
+              app.kubernetes.io/managed-by: Helm
+      - notExists:
+          path: binaryData
+
+  - it: should copy each file exactly
+    template: configmap-files.yaml
+    set:
+      config.files:
+        newline.yaml: "a:\n  b: 1\n"
+        no-newline.yaml: "a:\n  b: 1"
+        # Not at the start: helm-unittest 0.7.2 drops a leading line break from `set`.
+        blank-lines: "one\n\n\ntwo\n\n\n"
+        leading-space: "  two\nnone  "
+        tabs.tsv: "\ta\tb\t"
+        crlf.txt: "one\r\ntwo\r\n"
+        template.tmpl: "{{ .Values.command }} {{- fail \"evaluated\" }} {{"
+        separator.yaml: "---\na: 1\n---\n"
+        quotes.json: "{\"path\": \"C:\\\\tmp\", 'x': \"\\n\"}"
+        unicode.txt: "café \u00a0 \u2028 \U0001F600"
+        empty: ""
+        number: "1234"
+        float: "1e3"
+        boolean: "yes"
+        nothing: "null"
+        mapping: "{a: 1}"
+        .hidden: x
+        "1234": x
+        "true": x
+    asserts:
+      - equal:
+          path: data
+          value:
+            newline.yaml: "a:\n  b: 1\n"
+            no-newline.yaml: "a:\n  b: 1"
+            blank-lines: "one\n\n\ntwo\n\n\n"
+            leading-space: "  two\nnone  "
+            tabs.tsv: "\ta\tb\t"
+            crlf.txt: "one\r\ntwo\r\n"
+            template.tmpl: "{{ .Values.command }} {{- fail \"evaluated\" }} {{"
+            separator.yaml: "---\na: 1\n---\n"
+            quotes.json: "{\"path\": \"C:\\\\tmp\", 'x': \"\\n\"}"
+            unicode.txt: "café \u00a0 \u2028 \U0001F600"
+            empty: ""
+            number: "1234"
+            float: "1e3"
+            boolean: "yes"
+            nothing: "null"
+            mapping: "{a: 1}"
+            .hidden: x
+            "1234": x
+            "true": x
+
+  # helm-unittest's equal cannot read back a multi-line value with a leading tab.
+  - it: should copy a multi-line file with tabs exactly
+    template: configmap-files.yaml
+    set:
+      config.files:
+        Makefile: "all:\n\techo\n\t\n"
+    asserts:
+      - matchRegex:
+          path: data.Makefile
+          pattern: "^all:\\n\\techo\\n\\t\\n$"
+
+  - it: should render the same files in native mode
+    template: configmap-files.yaml
+    set:
+      mode: native
+      config.files:
+        a: x
+    asserts:
+      - equal:
+          path: data
+          value:
+            a: x
+
+  # The next two tests differ only in one file's content, so their differing
+  # checksums show that the annotation follows the ConfigMap. Each value is the
+  # SHA-256 of the rendered manifest, with a newline on both sides. To regenerate,
+  # run from the repo root, changing the content for the second test:
+  #   dir=$(mktemp -d)
+  #   helm package charts/mcp-server --version 0.0.0 --app-version test -d "$dir"
+  #   helm template test-release "$dir/mcp-server-0.0.0.tgz" \
+  #     --set command="uvx test-server" --set config.files.a=one | grep checksum/files
+  - it: should annotate the pod with the checksum of the rendered ConfigMap
+    template: deployment.yaml
+    set:
+      config.files:
+        a: one
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations["checksum/files"]
+          value: 3b33849cd025fc885fcaec58edf45250fea3ed608f9434961f72387cb1c931df
+
+  - it: should change the checksum when a file changes
+    template: deployment.yaml
+    set:
+      config.files:
+        a: two
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations["checksum/files"]
+          value: fe2e5c3bd4079c01ac71da5f6337f3df6948a2324d3a12e5f37dcc8314a48f36
+
+  - it: should add no checksum without files
+    template: deployment.yaml
+    asserts:
+      - notExists:
+          path: spec.template.metadata.annotations
+
+  - it: should reject a file that is not a string
+    template: configmap-files.yaml
+    set:
+      config.files:
+        a: 5
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)config[./]files[./]a\\b"
+
+  - it: should reject a file name with a slash
+    template: configmap-files.yaml
+    set:
+      config.files:
+        dir/a: x
+    asserts:
+      - failedTemplate:
+          errorPattern: "dir/a"

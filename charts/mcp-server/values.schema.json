@@ -11,11 +11,38 @@
         "exec": { "type": ["object", "null"], "required": ["command"] },
         "grpc": { "type": ["object", "null"], "required": ["port"] }
       }
-    }
+    },
+    "stringMap": { "type": "object", "additionalProperties": { "type": "string" } },
+    "objectList": { "type": "array", "items": { "type": "object" } },
+    "containers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "image"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "image": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "intOrPercent": { "type": ["integer", "string"], "minimum": 0, "pattern": "^(0*(100|[1-9]?[0-9])%)?$" }
   },
   "properties": {
     "global": {
-      "description": "Set by Helm when this chart is a dependency of another chart; this chart does not read it"
+      "type": ["object", "null"],
+      "description": "Values a parent chart shares with its subcharts; this chart reads imageRegistry and imagePullSecrets",
+      "properties": {
+        "imageRegistry": { "type": ["string", "null"] },
+        "imagePullSecrets": {
+          "type": ["array", "null"],
+          "items": {
+            "type": ["string", "object"],
+            "minLength": 1,
+            "required": ["name"],
+            "properties": { "name": { "type": "string", "minLength": 1 } }
+          }
+        }
+      }
     },
     "enabled": {
       "description": "For a parent chart's dependency condition (mcp-server.enabled); this chart does not read it"
@@ -43,6 +70,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "registry": { "type": "string" },
         "repository": { "type": "string" },
         "tag": { "type": "string" },
         "digest": { "type": "string", "pattern": "^(sha256:[a-f0-9]{64})?$" },
@@ -109,6 +137,7 @@
           "additionalProperties": false,
           "description": "Image that runs the check; it must have node",
           "properties": {
+            "registry": { "type": "string" },
             "repository": { "type": "string", "minLength": 1 },
             "tag": { "type": "string", "minLength": 1 },
             "digest": { "type": "string", "pattern": "^(sha256:[a-f0-9]{64})?$" }
@@ -128,7 +157,14 @@
         "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
         "annotations": { "type": "object", "additionalProperties": { "type": "string" } },
         "appProtocol": { "type": "string" },
-        "loadBalancerSourceRanges": { "type": "array", "items": { "type": "string" } }
+        "loadBalancerSourceRanges": { "type": "array", "items": { "type": "string" } },
+        "nodePort": { "type": "integer", "minimum": 0, "maximum": 65535 },
+        "labels": { "$ref": "#/$defs/stringMap" },
+        "internalTrafficPolicy": { "type": "string", "enum": ["", "Cluster", "Local"] },
+        "externalTrafficPolicy": { "type": "string", "enum": ["", "Cluster", "Local"] },
+        "trafficDistribution": { "type": "string" },
+        "loadBalancerClass": { "type": "string" },
+        "sessionAffinity": { "type": "string", "enum": ["", "None", "ClientIP"] }
       }
     },
     "extraPorts": {
@@ -231,6 +267,90 @@
         "automount": { "type": "boolean", "description": "Mount the ServiceAccount token into the pod" }
       }
     },
-    "enableServiceLinks": { "type": "boolean", "description": "Inject Service environment variables into the container" }
+    "enableServiceLinks": { "type": "boolean", "description": "Inject Service environment variables into the container" },
+    "commonLabels": { "$ref": "#/$defs/stringMap" },
+    "deploymentAnnotations": { "$ref": "#/$defs/stringMap" },
+    "revisionHistoryLimit": { "type": ["integer", "null"], "minimum": 0 },
+    "minReadySeconds": { "type": "integer", "minimum": 0 },
+    "runtimeClassName": { "type": "string" },
+    "hostAliases": { "$ref": "#/$defs/objectList" },
+    "dnsPolicy": { "type": "string", "enum": ["", "ClusterFirst", "ClusterFirstWithHostNet", "Default", "None"] },
+    "dnsConfig": { "type": "object" },
+    "initContainers": { "$ref": "#/$defs/containers" },
+    "extraContainers": { "$ref": "#/$defs/containers" },
+    "config": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mountPath": { "type": "string", "pattern": "^/" },
+        "files": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^([-_a-zA-Z0-9][-._a-zA-Z0-9]{0,252}|\\.[-_a-zA-Z0-9][-._a-zA-Z0-9]{0,251})$": { "type": "string" }
+          }
+        }
+      }
+    },
+    "persistence": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "existingClaim": { "type": "string" },
+        "size": { "type": "string", "minLength": 1 },
+        "storageClass": { "type": "string" },
+        "accessModes": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "enum": ["ReadWriteOnce", "ReadWriteMany", "ReadWriteOncePod"] }
+        },
+        "mountPath": { "type": "string", "pattern": "^/" },
+        "annotations": { "$ref": "#/$defs/stringMap" }
+      }
+    },
+    "podDisruptionBudget": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "minAvailable": { "$ref": "#/$defs/intOrPercent" },
+        "maxUnavailable": { "$ref": "#/$defs/intOrPercent" },
+        "unhealthyPodEvictionPolicy": { "type": "string", "enum": ["", "IfHealthyBudget", "AlwaysAllow"] }
+      }
+    },
+    "autoscaling": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "minReplicas": { "type": "integer", "minimum": 1 },
+        "maxReplicas": { "type": "integer", "minimum": 1 },
+        "targetCPUUtilizationPercentage": { "type": "integer", "minimum": 0 },
+        "targetMemoryUtilizationPercentage": { "type": "integer", "minimum": 0 },
+        "behavior": { "type": "object" }
+      }
+    },
+    "httpRoute": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "parentRefs": { "type": "array", "items": { "type": "object", "required": ["name"] } },
+        "hostnames": { "type": "array", "items": { "type": "string" } },
+        "annotations": { "$ref": "#/$defs/stringMap" },
+        "labels": { "$ref": "#/$defs/stringMap" },
+        "matches": { "$ref": "#/$defs/objectList" },
+        "filters": { "$ref": "#/$defs/objectList" },
+        "timeouts": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "request": { "type": "string" },
+            "backendRequest": { "type": "string" }
+          }
+        }
+      }
+    }
   }
 }
