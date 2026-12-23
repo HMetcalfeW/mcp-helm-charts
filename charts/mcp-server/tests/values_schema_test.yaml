@@ -27,6 +27,7 @@ tests:
       image:
         repository: registry.example.com/server
         tag: "1.0.0"
+        digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
         pullPolicy: Always
       imagePullSecrets:
         - name: registry
@@ -45,6 +46,7 @@ tests:
         image:
           repository: registry.example.com/node
           tag: "1.0.0"
+          digest: ""
       replicaCount: 1
       resources:
         limits:
@@ -55,6 +57,13 @@ tests:
         annotations:
           example.com/any: "value"
         loadBalancerSourceRanges: [10.0.0.0/8]
+        appProtocol: example.com/protocol
+      networkPolicy:
+        enabled: true
+        allowFrom:
+          - namespaceSelector: {}
+        egress:
+          - {}
       extraPorts:
         - name: second
           containerPort: 9002
@@ -111,6 +120,11 @@ tests:
           operator: Exists
       affinity:
         nodeAffinity: {}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+      priorityClassName: platform
     asserts:
       - equal:
           path: spec.template.spec.nodeSelector.disktype
@@ -139,6 +153,9 @@ tests:
       nodeSelector: null
       tolerations: null
       affinity: null
+      topologySpreadConstraints: null
+      priorityClassName: null
+      networkPolicy: null
     asserts:
       - isKind:
           of: Deployment
@@ -154,10 +171,10 @@ tests:
 
   - it: should reject an unknown key in image
     set:
-      image.digest: x
+      image.sha: x
     asserts:
       - failedTemplate:
-          errorPattern: "(- image: Additional property digest is not allowed|at '/image': additional properties 'digest' not allowed)"
+          errorPattern: "(- image: Additional property sha is not allowed|at '/image': additional properties 'sha' not allowed)"
 
   - it: should reject an unknown key in server
     set:
@@ -189,10 +206,10 @@ tests:
 
   - it: should reject an unknown key in helmTest.image
     set:
-      helmTest.image.digest: x
+      helmTest.image.sha: x
     asserts:
       - failedTemplate:
-          errorPattern: "(- helmTest\\.image: Additional property digest is not allowed|at '/helmTest/image': additional properties 'digest' not allowed)"
+          errorPattern: "(- helmTest\\.image: Additional property sha is not allowed|at '/helmTest/image': additional properties 'sha' not allowed)"
 
   - it: should reject an unknown key in an extraPorts entry
     set:

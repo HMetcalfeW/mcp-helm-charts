@@ -125,6 +125,230 @@ tests:
           path: spec.template.spec.containers[0].imagePullPolicy
           value: Never
 
+  - it: should add image.digest to the tag without changing the version label
+    template: deployment.yaml
+    chart:
+      appVersion: test
+    set:
+      image.tag: "1.2.3"
+      image.digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: "supercorp/supergateway:1.2.3@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      - equal:
+          path: metadata.labels["app.kubernetes.io/version"]
+          value: test
+
+  - it: should replace the digest in the default tag with image.digest
+    template: deployment.yaml
+    set:
+      image.digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: "supercorp/supergateway:4.5.0-uvx@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+  - it: should replace the digest in the tag with image.digest in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      image.repository: registry.example.com:5000/my-server
+      image.tag: "1.2.3@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      image.digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: "registry.example.com:5000/my-server:1.2.3@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+  - it: should render repository@digest with an empty tag
+    template: deployment.yaml
+    set:
+      image.tag: ""
+      image.digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: "supercorp/supergateway@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+  - it: should render repository@digest with a null tag
+    template: deployment.yaml
+    set:
+      image.tag: null
+      image.digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: "supercorp/supergateway@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+  - it: should render repository@digest with a tag that is only a digest, in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      image.tag: "@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      image.digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: "supercorp/supergateway@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+  - it: should reject an image.digest that is not a string
+    template: deployment.yaml
+    set:
+      image.digest: 5
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)image[./]digest\\b"
+
+  - it: should reject a short image.digest
+    template: deployment.yaml
+    set:
+      image.digest: sha256:abc
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)image[./]digest\\b"
+
+  - it: should reject an image.digest with anything after it
+    template: deployment.yaml
+    set:
+      image.digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)image[./]digest\\b"
+
+  # ── Priority and spread ─────────────────────────────────────────────────────
+  - it: should set no priority class or spread constraints by default
+    template: deployment.yaml
+    asserts:
+      - notExists:
+          path: spec.template.spec.priorityClassName
+      - notExists:
+          path: spec.template.spec.topologySpreadConstraints
+
+  - it: should set the priority class and give a constraint the selector labels
+    template: deployment.yaml
+    set:
+      priorityClassName: platform
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+    asserts:
+      - equal:
+          path: spec.template.spec.priorityClassName
+          value: platform
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints
+          value:
+            - maxSkew: 1
+              topologyKey: kubernetes.io/hostname
+              whenUnsatisfiable: DoNotSchedule
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: mcp-server
+                  app.kubernetes.io/instance: test-release
+
+  - it: should leave a constraint's own labelSelector, even an empty one, in native mode
+    template: deployment.yaml
+    set:
+      mode: native
+      priorityClassName: platform
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              team: platform
+        - maxSkew: 2
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+        - maxSkew: 3
+          topologyKey: example.com/rack
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: {}
+        - maxSkew: 4
+          topologyKey: example.com/row
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: null
+    asserts:
+      - equal:
+          path: spec.template.spec.priorityClassName
+          value: platform
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints
+          value:
+            - maxSkew: 1
+              topologyKey: kubernetes.io/hostname
+              whenUnsatisfiable: DoNotSchedule
+              labelSelector:
+                matchLabels:
+                  team: platform
+            - maxSkew: 2
+              topologyKey: topology.kubernetes.io/zone
+              whenUnsatisfiable: ScheduleAnyway
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: mcp-server
+                  app.kubernetes.io/instance: test-release
+            - maxSkew: 3
+              topologyKey: example.com/rack
+              whenUnsatisfiable: ScheduleAnyway
+              labelSelector: {}
+            - maxSkew: 4
+              topologyKey: example.com/row
+              whenUnsatisfiable: ScheduleAnyway
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: mcp-server
+                  app.kubernetes.io/instance: test-release
+
+  - it: should keep names that YAML reads as another type strings in the added selector
+    template: deployment.yaml
+    release:
+      name: "true"
+    set:
+      nameOverride: "1e3"
+      priorityClassName: "1234"
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+    asserts:
+      - equal:
+          path: spec.template.spec.priorityClassName
+          value: "1234"
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints[0].labelSelector.matchLabels
+          value:
+            app.kubernetes.io/name: "1e3"
+            app.kubernetes.io/instance: "true"
+
+  - it: should reject a priorityClassName that is not a string
+    template: deployment.yaml
+    set:
+      priorityClassName: 5
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)priorityClassName\\b"
+
+  - it: should reject topologySpreadConstraints that is not an array
+    template: deployment.yaml
+    set:
+      topologySpreadConstraints:
+        maxSkew: 1
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)topologySpreadConstraints\\b"
+
+  - it: should reject a spread constraint that is not an object
+    template: deployment.yaml
+    set:
+      topologySpreadConstraints: [zone]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)topologySpreadConstraints[./]0\\b"
+
   # ── Supergateway mode ───────────────────────────────────────────────────────
   - it: should pass the stdio command to supergateway through args only
     template: deployment.yaml

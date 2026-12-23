@@ -1,0 +1,19 @@
+# CI install values for the NetworkPolicy, so ct install runs helm test behind it.
+command: "uvx mcp-server-fetch"
+networkPolicy:
+  enabled: true
+  # No other peers, so the helm test passes only through the test pod's own rule.
+  allowFrom: []
+  egress:
+    - ports:  # DNS
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    - ports:  # HTTPS, for the package registry, except the cloud metadata address
+        - port: 443
+          protocol: TCP
+      to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [169.254.169.254/32]

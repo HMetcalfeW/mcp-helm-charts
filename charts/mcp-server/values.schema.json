@@ -45,6 +45,7 @@
       "properties": {
         "repository": { "type": "string" },
         "tag": { "type": "string" },
+        "digest": { "type": "string", "pattern": "^(sha256:[a-f0-9]{64})?$" },
         "pullPolicy": { "type": "string", "enum": ["Always", "IfNotPresent", "Never"] }
       }
     },
@@ -109,7 +110,8 @@
           "description": "Image that runs the check; it must have node",
           "properties": {
             "repository": { "type": "string", "minLength": 1 },
-            "tag": { "type": "string", "minLength": 1 }
+            "tag": { "type": "string", "minLength": 1 },
+            "digest": { "type": "string", "pattern": "^(sha256:[a-f0-9]{64})?$" }
           }
         }
       }
@@ -125,6 +127,7 @@
         "type": { "type": "string", "enum": ["ClusterIP", "NodePort", "LoadBalancer"] },
         "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
         "annotations": { "type": "object", "additionalProperties": { "type": "string" } },
+        "appProtocol": { "type": "string" },
         "loadBalancerSourceRanges": { "type": "array", "items": { "type": "string" } }
       }
     },
@@ -143,6 +146,23 @@
           },
           "containerPort": { "type": "integer", "minimum": 1, "maximum": 65535 },
           "servicePort": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "Service port; defaults to containerPort" }
+        }
+      }
+    },
+    "networkPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "allowFrom": {
+          "type": "array",
+          "description": "NetworkPolicy peers that may connect; the helm test pod always may",
+          "items": { "type": "object", "minProperties": 1 }
+        },
+        "egress": {
+          "type": "array",
+          "description": "NetworkPolicy egress rules; empty leaves egress open",
+          "items": { "type": "object" }
         }
       }
     },
@@ -196,6 +216,8 @@
     "nodeSelector": { "type": "object" },
     "tolerations": { "type": "array" },
     "affinity": { "type": "object" },
+    "topologySpreadConstraints": { "type": "array", "items": { "type": "object" } },
+    "priorityClassName": { "type": "string" },
     "nameOverride": { "type": "string" },
     "fullnameOverride": { "type": "string" },
     "terminationGracePeriodSeconds": { "type": "integer", "minimum": 0 },

@@ -1,13 +1,23 @@
-suite: deployment on default values
+suite: default values
 templates:
   - deployment.yaml
+  - networkpolicy.yaml
 release:
   name: test-release
   namespace: test-ns
-# No suite or test `set`: this pins the shipped default of `command` as empty.
-# deployment_test.yaml sets `command` for every case, so it cannot see it.
+# No suite-level `set`: this pins shipped defaults that other suites override for
+# every case, `command` and `networkPolicy.enabled`.
 tests:
   - it: should fail on default values because command is empty
+    template: deployment.yaml
     asserts:
       - failedTemplate:
           errorPattern: "command is required"
+
+  - it: should render no NetworkPolicy by default
+    template: networkpolicy.yaml
+    set:
+      command: "uvx test-server"
+    asserts:
+      - hasDocuments:
+          count: 0

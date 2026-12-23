@@ -12,6 +12,8 @@ nativeArgs: []
 image:
   repository: supercorp/supergateway
   tag: "4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9"
+  # sha256:<64 hex>; replaces a digest in tag.
+  digest: ""
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -52,6 +54,8 @@ service:
   type: ClusterIP
   port: 8000
   annotations: {}
+  # appProtocol of the http port. agentgateway: agentgateway.dev/mcp (streamable HTTP) or agentgateway.dev/mcp-sse (SSE).
+  appProtocol: ""
   # Needs type LoadBalancer.
   loadBalancerSourceRanges: []
 
@@ -61,6 +65,15 @@ extraPorts: []
 #   - name: second
 #     containerPort: 8001
 #     servicePort: 8001
+
+# Restricts traffic to the server pod.
+networkPolicy:
+  enabled: false
+  # NetworkPolicy peers that may connect; the helm test pod always may.
+  allowFrom:
+    - podSelector: {}
+  # NetworkPolicy egress rules; empty leaves egress open.
+  egress: []
 
 # Non-sensitive variables, stored in a ConfigMap.
 env: {}
@@ -114,6 +127,7 @@ helmTest:
   image:
     repository: supercorp/supergateway
     tag: "4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9"
+    digest: ""
 
 serviceAccount:
   create: true
@@ -152,3 +166,6 @@ terminationGracePeriodSeconds: 15
 nodeSelector: {}
 tolerations: []
 affinity: {}
+# An entry without a labelSelector gets the chart's selector labels.
+topologySpreadConstraints: []
+priorityClassName: ""
