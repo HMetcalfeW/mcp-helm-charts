@@ -95,9 +95,9 @@ These apply to every new chart from the first commit.
   `emptyDir` mounts for each path the upstream writes to, seccomp `RuntimeDefault`, no
   privilege escalation.
 - **Defaults**: one replica, `ClusterIP`, no ingress.
-- **NetworkPolicy-ready, without the policy**: stable selector labels, one named port, and
-  the server's egress destinations listed in the chart README. Do not add a NetworkPolicy
-  template; the repository has not defined a shared shape for one.
+- **NetworkPolicy, opt-in**: off by default, with the values shape of
+  `charts/mcp-server/templates/networkpolicy.yaml`, stable selector labels, and the server's
+  egress destinations listed in the chart README.
 - Per-file detail: [references/chart-checklist.md](references/chart-checklist.md).
 
 ## Done when

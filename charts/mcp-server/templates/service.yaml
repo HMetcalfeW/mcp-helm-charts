@@ -22,6 +22,9 @@ spec:
       targetPort: http
       protocol: TCP
       name: http
+      {{- with .Values.service.appProtocol }}
+      appProtocol: {{ . | quote }}
+      {{- end }}
     {{- range .Values.extraPorts }}
     - port: {{ .servicePort | default .containerPort }}
       targetPort: {{ .name | quote }}

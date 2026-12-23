@@ -49,6 +49,32 @@ app.kubernetes.io/instance: {{ .Release.Name | quote }}
 {{- end }}
 
 {{/*
+The helm test pod's labels, which the NetworkPolicy admits. The name is never
+the server's, not even when a long name already ends in "-test".
+*/}}
+{{- define "mcp-server.testSelectorLabels" -}}
+{{- $server := include "mcp-server.name" . -}}
+{{- $name := printf "%s-test" ($server | trunc 58 | trimSuffix "-") -}}
+{{- if eq $name $server -}}
+{{- $name = printf "%s-test" ($server | trunc 52 | trimSuffix "-") -}}
+{{- end -}}
+app.kubernetes.io/name: {{ $name }}
+app.kubernetes.io/instance: {{ .Release.Name | quote }}
+{{- end }}
+
+{{/*
+An image reference. A digest set on its own replaces one already in the tag.
+Takes an image's values: repository, tag and digest.
+*/}}
+{{- define "mcp-server.image" -}}
+{{- if .digest -}}
+{{ .repository }}{{ with regexReplaceAll "@.*" (toString .tag) "" }}:{{ . }}{{ end }}@{{ .digest }}
+{{- else -}}
+{{ .repository }}:{{ .tag }}
+{{- end -}}
+{{- end }}
+
+{{/*
 "true" when supergateway serves SSE. A native server's transport is its own.
 */}}
 {{- define "mcp-server.sse" -}}

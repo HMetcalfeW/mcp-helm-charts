@@ -1,0 +1,276 @@
+suite: network policy
+templates:
+  - networkpolicy.yaml
+release:
+  name: test-release
+  namespace: test-ns
+set:
+  command: "uvx test-server"
+  networkPolicy.enabled: true
+tests:
+  - it: should render nothing by default
+    set:
+      networkPolicy.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  # `helm upgrade --reuse-values` from an older release renders without the key.
+  - it: should render nothing without the networkPolicy values
+    set:
+      networkPolicy: null
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should admit the namespace and the test pod on the http port, leaving egress open
+    chart:
+      version: 0.0.0
+      appVersion: test
+    asserts:
+      - isKind:
+          of: NetworkPolicy
+      - isAPIVersion:
+          of: networking.k8s.io/v1
+      - equal:
+          path: metadata
+          value:
+            name: test-release-mcp-server
+            labels:
+              helm.sh/chart: mcp-server-0.0.0
+              app.kubernetes.io/name: mcp-server
+              app.kubernetes.io/instance: test-release
+              app.kubernetes.io/version: test
+              app.kubernetes.io/managed-by: Helm
+      - equal:
+          path: spec
+          value:
+            podSelector:
+              matchLabels:
+                app.kubernetes.io/name: mcp-server
+                app.kubernetes.io/instance: test-release
+            policyTypes: [Ingress]
+            ingress:
+              - from:
+                  - podSelector: {}
+                ports:
+                  - port: 8000
+                    protocol: TCP
+              - from:
+                  - podSelector:
+                      matchLabels:
+                        app.kubernetes.io/name: mcp-server-test
+                        app.kubernetes.io/instance: test-release
+                ports:
+                  - port: 8000
+                    protocol: TCP
+
+  - it: should admit allowFrom on every container port and the test pod on http, in native mode
+    set:
+      mode: native
+      server.port: 9000
+      service.port: 80
+      extraPorts:
+        - name: second
+          containerPort: 9001
+          servicePort: 81
+      networkPolicy.allowFrom:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: gateway
+        - ipBlock:
+            cidr: 10.0.0.0/8
+    asserts:
+      - equal:
+          path: spec.ingress
+          value:
+            - from:
+                - namespaceSelector:
+                    matchLabels:
+                      kubernetes.io/metadata.name: gateway
+                - ipBlock:
+                    cidr: 10.0.0.0/8
+              ports:
+                - port: 9000
+                  protocol: TCP
+                - port: 9001
+                  protocol: TCP
+            - from:
+                - podSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: mcp-server-test
+                      app.kubernetes.io/instance: test-release
+              ports:
+                - port: 9000
+                  protocol: TCP
+
+  - it: should add the Egress policy type with the egress rules
+    set:
+      networkPolicy.egress:
+        - ports:
+            - port: 53
+              protocol: UDP
+        - to:
+            - ipBlock:
+                cidr: 0.0.0.0/0
+                except: [169.254.169.254/32]
+    asserts:
+      - equal:
+          path: spec.policyTypes
+          value: [Ingress, Egress]
+      - equal:
+          path: spec.egress
+          value:
+            - ports:
+                - port: 53
+                  protocol: UDP
+            - to:
+                - ipBlock:
+                    cidr: 0.0.0.0/0
+                    except: [169.254.169.254/32]
+
+  - it: should admit only the test pod with an empty allowFrom
+    set:
+      networkPolicy.allowFrom: []
+    asserts:
+      - equal:
+          path: spec.ingress
+          value:
+            - from:
+                - podSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: mcp-server-test
+                      app.kubernetes.io/instance: test-release
+              ports:
+                - port: 8000
+                  protocol: TCP
+
+  - it: should admit only allowFrom when helmTest is disabled
+    set:
+      helmTest.enabled: false
+    asserts:
+      - equal:
+          path: spec.ingress
+          value:
+            - from:
+                - podSelector: {}
+              ports:
+                - port: 8000
+                  protocol: TCP
+
+  - it: should render no ingress rule, which denies all, with no peers and no helmTest
+    set:
+      helmTest.enabled: false
+      networkPolicy.allowFrom: []
+    asserts:
+      - notExists:
+          path: spec.ingress
+      - equal:
+          path: spec.policyTypes
+          value: [Ingress]
+
+  - it: should render without the helmTest values
+    set:
+      helmTest: null
+    asserts:
+      - lengthEqual:
+          path: spec.ingress
+          count: 1
+
+  # No test pod is rendered for sse, so nothing may claim its labels.
+  - it: should have no test pod rule with the sse transport
+    set:
+      server.transport: sse
+    asserts:
+      - equal:
+          path: spec.ingress
+          value:
+            - from:
+                - podSelector: {}
+              ports:
+                - port: 8000
+                  protocol: TCP
+
+  # The same labels as in helm-test_test.yaml.
+  - it: should select the test pod by its truncated name
+    set:
+      nameOverride: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbb
+      networkPolicy.allowFrom: []
+    asserts:
+      - equal:
+          path: spec.ingress[0].from[0].podSelector.matchLabels["app.kubernetes.io/name"]
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-test
+
+  - it: should keep the release name true a string in both selectors
+    release:
+      name: "true"
+    set:
+      networkPolicy.allowFrom: []
+    asserts:
+      - equal:
+          path: spec.podSelector.matchLabels["app.kubernetes.io/instance"]
+          value: "true"
+      - equal:
+          path: spec.ingress[0].from[0].podSelector.matchLabels["app.kubernetes.io/instance"]
+          value: "true"
+
+  # The schema error wording differs between Helm and helm-unittest versions, so
+  # each pattern matches only the path of the rejected key.
+  - it: should reject a networkPolicy that is not an object
+    set:
+      networkPolicy: broken
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)networkPolicy\\b"
+
+  - it: should reject an unknown key in networkPolicy
+    set:
+      networkPolicy.ingress: []
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- networkPolicy: Additional property ingress is not allowed|at '/networkPolicy': additional properties 'ingress' not allowed)"
+
+  - it: should reject a non-boolean networkPolicy.enabled
+    set:
+      networkPolicy.enabled: "yes"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)networkPolicy[./]enabled\\b"
+
+  - it: should reject an allowFrom that is not an array
+    set:
+      networkPolicy.allowFrom:
+        podSelector: {}
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)networkPolicy[./]allowFrom\\b"
+
+  - it: should reject an allowFrom peer that is not an object
+    set:
+      networkPolicy.allowFrom: [gateway]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)networkPolicy[./]allowFrom[./]0\\b"
+
+  - it: should reject an empty allowFrom peer
+    set:
+      networkPolicy.allowFrom:
+        - {}
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)networkPolicy[./]allowFrom[./]0\\b"
+
+  - it: should reject an egress that is not an array
+    set:
+      networkPolicy.egress:
+        ports: []
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)networkPolicy[./]egress\\b"
+
+  - it: should reject an egress rule that is not an object
+    set:
+      networkPolicy.egress: [all]
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)networkPolicy[./]egress[./]0\\b"
