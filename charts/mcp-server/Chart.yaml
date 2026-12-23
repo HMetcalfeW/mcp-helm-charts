@@ -65,6 +65,8 @@ annotations:
         before the repository of each of their images without its own, even one that names a host, and a value of the wrong type fails the install
     - kind: changed
       description: imagePullSecrets entries may be plain names, and a name listed twice is rendered once
+    - kind: changed
+      description: The Deployment now writes out the default strategy, so that Helm 4 can change it later
     - kind: added
       description: commonLabels on every object
     - kind: added

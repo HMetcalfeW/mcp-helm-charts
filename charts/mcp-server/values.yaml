@@ -49,7 +49,7 @@ server:
 # Above 1 with sse or stateful sessions needs service.sessionAffinity ClientIP.
 replicaCount: 1
 
-# For {type: Recreate}, set it at the first install: see "Sessions, replicas and rollout" in README.md.
+# Empty: a 25% rolling update, or Recreate where persistence needs it.
 strategy: {}
 # Old ReplicaSets to keep; unset leaves the Kubernetes default.
 # revisionHistoryLimit: 10
