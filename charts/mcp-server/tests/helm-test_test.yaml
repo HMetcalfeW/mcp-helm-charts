@@ -40,6 +40,13 @@ tests:
       - matchRegex:
           path: spec.containers[0].command[2]
           pattern: "tools/list"
+      - matchRegex:
+          path: spec.containers[0].command[2]
+          pattern: "server/discover"
+      # No tool is ever called.
+      - notMatchRegex:
+          path: spec.containers[0].command[2]
+          pattern: "tools/call"
       - equal:
           path: spec.containers[0].image
           value: supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9

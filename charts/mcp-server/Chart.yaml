@@ -2,7 +2,7 @@ apiVersion: v2
 name: mcp-server
 description: Generic Helm chart for deploying MCP servers on Kubernetes — supergateway (stdio wrapper) or native (server speaks HTTP directly)
 type: application
-version: 0.6.0
+version: 0.7.0
 appVersion: "4.5.0"
 home: https://github.com/HMetcalfeW/mcp-helm-charts
 sources:
@@ -33,10 +33,6 @@ annotations:
       image: supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
   artifacthub.io/changes: |
     - kind: added
-      description: priorityClassName and topologySpreadConstraints for the server pod; a constraint without a labelSelector gets the chart's selector labels
-    - kind: added
-      description: image.digest and helmTest.image.digest, which replace a digest in the tag
-    - kind: added
-      description: service.appProtocol for the http Service port
-    - kind: added
-      description: An opt-in NetworkPolicy under networkPolicy, which always admits the helm test pod
+      description: helm test checks MCP 2026-07-28 servers, which have no initialize; it asks server/discover first, then falls back to initialize
+    - kind: changed
+      description: The helm test result names the MCP version, and a failure names the request and the server's error

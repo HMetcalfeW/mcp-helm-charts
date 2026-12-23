@@ -6,9 +6,8 @@ One hardened chart that runs any MCP server and proves the install with a real M
 
 In order:
 
-1. `helm test` for the 2026-07-28 MCP revision, which removes `initialize`, while still testing older servers.
-2. Charts published as signed OCI artifacts, with automatic pull requests for image updates.
-3. One maintained example for the GitHub MCP server.
+1. Charts published as signed OCI artifacts, with automatic pull requests for image updates.
+2. One maintained example for the GitHub MCP server.
 
 ## Later, if users ask
 

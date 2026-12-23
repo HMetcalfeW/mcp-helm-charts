@@ -22,10 +22,10 @@ Add supergateway flags with `server.extraArgs`, but use a chart value where one 
 
 | `helmTest.expect` | Passes when |
 |-------------------|-------------|
-| `tools` (default) | `initialize` succeeds and `tools/list` returns at least one tool. No tool is called. |
+| `tools` (default) | The server answers `server/discover` (MCP 2026-07-28) or, if not, `initialize` (older servers), and `tools/list` returns at least one tool. No tool is called. |
 | `unauthorized` | A request without a token is answered 401. For a server that requires one, including supergateway with `SUPERGATEWAY_API_KEY`. Tools are not checked. |
 
-Run it once the pod is Ready (`--wait`): the test does not wait for the server. There is no test for the `sse` transport. The chart's [NetworkPolicy](#networkpolicy) admits the test pod; set `helmTest.enabled: false` where another policy or a service mesh blocks it. The test pod runs the supergateway image in native mode too (`helmTest.image`). It uses your `imagePullSecrets`, `nodeSelector` and `tolerations`. It remains after the run and after `helm uninstall`: `kubectl delete pod fetch-mcp-server-test`.
+An older server logs one refused request first. Run it once the pod is Ready (`--wait`): the test does not wait for the server. There is no test for the `sse` transport. The chart's [NetworkPolicy](#networkpolicy) admits the test pod; set `helmTest.enabled: false` where another policy or a service mesh blocks it. The test pod runs the supergateway image in native mode too (`helmTest.image`). It uses your `imagePullSecrets`, `nodeSelector` and `tolerations`. It remains after the run and after `helm uninstall`: `kubectl delete pod fetch-mcp-server-test`.
 
 ## Native mode
 
