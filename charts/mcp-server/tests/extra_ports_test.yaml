@@ -72,6 +72,177 @@ tests:
           value: http
         template: deployment.yaml
 
+  # ── Names that YAML reads as another type ───────────────────────────────────
+  # helm-unittest reads an unquoted on as a string, Helm and Kubernetes as a
+  # boolean; true and 1e3 are what fail here without the quotes.
+  - it: should keep port names such as true, 1e3 and on strings
+    set:
+      extraPorts:
+        - name: "true"
+          containerPort: 8001
+        - name: "1e3"
+          containerPort: 8002
+        - name: "on"
+          containerPort: 8003
+    asserts:
+      - isType:
+          path: spec.template.spec.containers[0].ports[1].name
+          type: string
+        template: deployment.yaml
+      - equal:
+          path: spec.template.spec.containers[0].ports[1].name
+          value: "true"
+        template: deployment.yaml
+      - isType:
+          path: spec.ports[1].name
+          type: string
+        template: service.yaml
+      - equal:
+          path: spec.ports[1].name
+          value: "true"
+        template: service.yaml
+      - isType:
+          path: spec.ports[1].targetPort
+          type: string
+        template: service.yaml
+      - equal:
+          path: spec.ports[1].targetPort
+          value: "true"
+        template: service.yaml
+      - isType:
+          path: spec.template.spec.containers[0].ports[2].name
+          type: string
+        template: deployment.yaml
+      - equal:
+          path: spec.template.spec.containers[0].ports[2].name
+          value: "1e3"
+        template: deployment.yaml
+      - isType:
+          path: spec.ports[2].name
+          type: string
+        template: service.yaml
+      - equal:
+          path: spec.ports[2].name
+          value: "1e3"
+        template: service.yaml
+      - isType:
+          path: spec.ports[2].targetPort
+          type: string
+        template: service.yaml
+      - equal:
+          path: spec.ports[2].targetPort
+          value: "1e3"
+        template: service.yaml
+      - isType:
+          path: spec.template.spec.containers[0].ports[3].name
+          type: string
+        template: deployment.yaml
+      - equal:
+          path: spec.template.spec.containers[0].ports[3].name
+          value: "on"
+        template: deployment.yaml
+      - isType:
+          path: spec.ports[3].name
+          type: string
+        template: service.yaml
+      - equal:
+          path: spec.ports[3].name
+          value: "on"
+        template: service.yaml
+      - isType:
+          path: spec.ports[3].targetPort
+          type: string
+        template: service.yaml
+      - equal:
+          path: spec.ports[3].targetPort
+          value: "on"
+        template: service.yaml
+
+  - it: should keep port names such as true, 1e3 and on strings in native mode
+    set:
+      mode: native
+      nativeCommand: [my-server]
+      extraPorts:
+        - name: "true"
+          containerPort: 8001
+        - name: "1e3"
+          containerPort: 8002
+        - name: "on"
+          containerPort: 8003
+    asserts:
+      - isType:
+          path: spec.template.spec.containers[0].ports[1].name
+          type: string
+        template: deployment.yaml
+      - equal:
+          path: spec.template.spec.containers[0].ports[1].name
+          value: "true"
+        template: deployment.yaml
+      - isType:
+          path: spec.ports[1].name
+          type: string
+        template: service.yaml
+      - equal:
+          path: spec.ports[1].name
+          value: "true"
+        template: service.yaml
+      - isType:
+          path: spec.ports[1].targetPort
+          type: string
+        template: service.yaml
+      - equal:
+          path: spec.ports[1].targetPort
+          value: "true"
+        template: service.yaml
+      - isType:
+          path: spec.template.spec.containers[0].ports[2].name
+          type: string
+        template: deployment.yaml
+      - equal:
+          path: spec.template.spec.containers[0].ports[2].name
+          value: "1e3"
+        template: deployment.yaml
+      - isType:
+          path: spec.ports[2].name
+          type: string
+        template: service.yaml
+      - equal:
+          path: spec.ports[2].name
+          value: "1e3"
+        template: service.yaml
+      - isType:
+          path: spec.ports[2].targetPort
+          type: string
+        template: service.yaml
+      - equal:
+          path: spec.ports[2].targetPort
+          value: "1e3"
+        template: service.yaml
+      - isType:
+          path: spec.template.spec.containers[0].ports[3].name
+          type: string
+        template: deployment.yaml
+      - equal:
+          path: spec.template.spec.containers[0].ports[3].name
+          value: "on"
+        template: deployment.yaml
+      - isType:
+          path: spec.ports[3].name
+          type: string
+        template: service.yaml
+      - equal:
+          path: spec.ports[3].name
+          value: "on"
+        template: service.yaml
+      - isType:
+          path: spec.ports[3].targetPort
+          type: string
+        template: service.yaml
+      - equal:
+          path: spec.ports[3].targetPort
+          value: "on"
+        template: service.yaml
+
   - it: should reject an extra port named http
     set:
       extraPorts:

@@ -84,7 +84,7 @@ tests:
     asserts:
       - equal:
           path: spec.template.metadata.annotations["checksum/config"]
-          value: 80538d117e71026630f74f2f94d1fdaf230831ad7cf14b5a66a5bd07b98f22a5
+          value: 89cbb1182ed5571dc1c71a5b1dd4118d16d1ceb92f6ab3775db549674a697b16
         template: deployment.yaml
 
   - it: should change the checksum when an env value changes
@@ -94,7 +94,7 @@ tests:
     asserts:
       - equal:
           path: spec.template.metadata.annotations["checksum/config"]
-          value: f0263a2db3e47035bb2c3269af0ea056f2b84ca0c023a37dc6866d32603367fb
+          value: ba533f0e7e53e0c5ed0000ad53c29ed377aa1637cc6cf76995ae11ec024927b3
         template: deployment.yaml
 
   - it: should reject env that is not an object

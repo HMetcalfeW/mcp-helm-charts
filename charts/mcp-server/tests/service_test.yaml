@@ -194,6 +194,90 @@ tests:
             app.kubernetes.io/version: test
             app.kubernetes.io/managed-by: Helm
 
+  # ── Names that YAML reads as another type ───────────────────────────────────
+  - it: should keep the release name 1234 a string in labels and selector
+    release:
+      name: "1234"
+    asserts:
+      - isType:
+          path: metadata.labels["app.kubernetes.io/instance"]
+          type: string
+      - equal:
+          path: metadata.labels["app.kubernetes.io/instance"]
+          value: "1234"
+      - isType:
+          path: spec.selector["app.kubernetes.io/instance"]
+          type: string
+      - equal:
+          path: spec.selector["app.kubernetes.io/instance"]
+          value: "1234"
+
+  - it: should keep the release name true a string in labels and selector
+    release:
+      name: "true"
+    asserts:
+      - isType:
+          path: metadata.labels["app.kubernetes.io/instance"]
+          type: string
+      - equal:
+          path: metadata.labels["app.kubernetes.io/instance"]
+          value: "true"
+      - isType:
+          path: spec.selector["app.kubernetes.io/instance"]
+          type: string
+      - equal:
+          path: spec.selector["app.kubernetes.io/instance"]
+          value: "true"
+
+  # isType panics on a null value in helm-unittest 1.0.3, so equal alone here.
+  - it: should keep the release name null a string in labels and selector
+    release:
+      name: "null"
+    asserts:
+      - equal:
+          path: metadata.labels["app.kubernetes.io/instance"]
+          value: "null"
+      - equal:
+          path: spec.selector["app.kubernetes.io/instance"]
+          value: "null"
+
+  # helm-unittest reads an unquoted on as a string, Helm and Kubernetes as a
+  # boolean, so this case cannot fail here; true and 1234 cover the same lines.
+  - it: should render the release name on in labels and selector
+    release:
+      name: "on"
+    asserts:
+      - isType:
+          path: metadata.labels["app.kubernetes.io/instance"]
+          type: string
+      - equal:
+          path: metadata.labels["app.kubernetes.io/instance"]
+          value: "on"
+      - isType:
+          path: spec.selector["app.kubernetes.io/instance"]
+          type: string
+      - equal:
+          path: spec.selector["app.kubernetes.io/instance"]
+          value: "on"
+
+  - it: should keep numeric name overrides strings
+    set:
+      fullnameOverride: "1234"
+      nameOverride: "1e3"
+    asserts:
+      - isType:
+          path: metadata.name
+          type: string
+      - equal:
+          path: metadata.name
+          value: "1234"
+      - isType:
+          path: spec.selector["app.kubernetes.io/name"]
+          type: string
+      - equal:
+          path: spec.selector["app.kubernetes.io/name"]
+          value: "1e3"
+
   # ── Name helpers ────────────────────────────────────────────────────────────
   - it: should truncate a long nameOverride to 63 characters
     set:
