@@ -62,7 +62,7 @@ workflow (`release.yaml`). Its run summary shows what will go out; it runs the f
 suite, then waits for the maintainer to approve the `release` environment. After that,
 chart-releaser publishes `<chart>-<version>` to GitHub Pages, and Artifact Hub picks it up
 from the repository. When two runs wait, the maintainer rejects the older and approves the
-newer; `gh workflow run release.yaml --ref main` is the retry. Agents never tag, merge,
+newer; retries are in CONTRIBUTING, "Publishing". Agents never tag, merge,
 publish, start that workflow, approve a PR or edit the workflows to speed this up.
 
 ## Stop and ask when

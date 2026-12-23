@@ -53,10 +53,34 @@ row 0 '' 'mv charts elsewhere' index.yaml elsewhere
 row 0 'demo=0.4.0' 'demo "name: demo" "version: 0.4.0"'
 row 0 "demo=0.4.0${nl}other=1.1.0" 'demo "name: demo" "version: 0.4.0"; other "name: other" "version: 1.1.0"'
 row 0 'new=0.1.0' 'chart new "name: new" "version: 0.1.0"'
-row 0 'demo=0.3.2' 'index "entries:" "  demo: [{version: 0.3.20}]" "  other: [{version: 1.0.0}]"'
+row 0 'demo=0.3.2' 'index "entries:" "  demo: [{version: 0.3.2-rc.1}]" "  other: [{version: 1.0.0}]"'
 row 0 'demo=0.3.2' 'index "entries:" "  demo-x: [{version: 0.3.2}]" "  other: [{version: 1.0.0}, {version: 0.3.2}]"'
 row 0 "demo=0.3.2${nl}other=1.0.0" 'index "entries: {}"'
 row 0 'demo=1.0.0-rc.1+b_2' 'demo "name: demo" "version: 1.0.0-rc.1+b_2"'
+# listed, though not first in the index and lower than the highest
+row 0 '' 'demo "name: demo" "version: 0.3.1"'
+# numbers, not text: 0.10.0 is higher than 0.9.0
+row 0 'demo=0.10.0' 'demo "name: demo" "version: 0.10.0"; index "entries:" "  demo: [{version: 0.9.0}]" "  other: [{version: 1.0.0}]"'
+row 0 'demo=0.3.3' 'demo "name: demo" "version: 0.3.3"; index "entries:" "  demo: [{version: 0.3.2}]" "  other: [{version: 1.0.0}, {version: 5.0.0}]"'
+# prerelease and build parts are ignored
+row 0 'demo=0.3.2-rc.1' 'demo "name: demo" "version: 0.3.2-rc.1"'
+row 0 'demo=0.3.2+2' 'demo "name: demo" "version: 0.3.2+2"'
+
+# lower than a published version of the same chart
+lower() { # CHART_VERSION INDEX_VERSION...
+  local releases
+  releases="$(printf '{version: "%s"}, ' "${@:2}")"
+  row 1 "demo $1 is lower than \"${!#}\"" "demo 'name: demo' 'version: $1'; index 'entries:' '  demo: [${releases}]' '  other: [{version: 1.0.0}]'"
+}
+lower 0.3.0 0.3.2
+lower 0.9.0 0.10.0
+lower 0.3.9 0.3.10
+lower 9.0.0 10.0.0
+lower 0.4.0 0.3.1 0.5.0 # the highest is not first
+lower 0.3.2 0.3.3-rc.1
+row 1 'demo 0.3.0 is lower than "0.3.2"' 'demo "name: demo" "version: 0.3.0"'
+# an earlier chart's new version must not be left on stdout
+row 1 'other 0.9.0 is lower than "1.0.0"' 'demo "name: demo" "version: 0.4.0"; other "name: other" "version: 0.9.0"'
 
 row 1 'charts: no charts' 'rm -r charts'
 row 1 'charts: no charts' 'rm charts/*/Chart.yaml'

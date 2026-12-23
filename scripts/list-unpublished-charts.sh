@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Print <name>=<version> for each chart (CHARTS/*/Chart.yaml) whose version the Helm index lacks.
+# Fails when such a version is lower than one the index has for that chart.
 # Usage: scripts/list-unpublished-charts.sh <index.yaml> [CHARTS]   (CHARTS defaults to ./charts)
 set -euo pipefail
 
@@ -21,6 +22,11 @@ def load_yaml(path)
   YAML.safe_load(File.read(path), permitted_classes: [Date, Time], aliases: true)
 rescue SystemCallError, ArgumentError, Psych::Exception => e
   abort "#{path}: cannot be read as YAML: #{e.message}"
+end
+
+# major.minor.patch as numbers; prerelease and build parts are ignored
+def core(version)
+  version.to_s[/\A[^-+]*/].split('.').map(&:to_i)
 end
 
 index = load_yaml(index_path)
@@ -46,7 +52,14 @@ unpublished = paths.map do |path|
     abort "#{index_path}: entries.#{name} is not a list of releases"
   end
 
-  "#{name}=#{version}" unless releases.any? { |release| release['version'] == version }
+  next if releases.any? { |release| release['version'] == version }
+
+  highest = releases.map { |release| release['version'] }.max_by { |other| core(other) }
+  if (core(highest) <=> core(version)).positive?
+    # inspect: the index's text must not start a line of its own in the job log
+    abort "#{path}: #{name} #{version} is lower than #{highest.inspect}, which #{index_path} already has"
+  end
+  "#{name}=#{version}"
 end
 # printed last, so a failure never leaves a partial list on stdout
 unpublished.compact.each { |line| puts line }

@@ -49,39 +49,7 @@ jobs:
       - name: Summarize what would be published
         env:
           CHARTS: ${{ steps.list.outputs.charts }}
-        run: |
-          ruby -Eutf-8:utf-8 -ryaml -rdate - <<'RUBY' >> "$GITHUB_STEP_SUMMARY"
-          # encoding: utf-8
-          def load_yaml(path)
-            YAML.safe_load(File.read(path), permitted_classes: [Date, Time], aliases: true)
-          end
-
-          listed = ENV.fetch('CHARTS').split
-          entries = load_yaml("#{ENV.fetch('RUNNER_TEMP')}/index.yaml").fetch('entries')
-          repo = "#{ENV.fetch('GITHUB_SERVER_URL')}/#{ENV.fetch('GITHUB_REPOSITORY')}"
-          puts listed.empty? ? 'Nothing to publish: the index lists every chart version.' : '## To be published'
-
-          Dir.glob('charts/*/Chart.yaml').sort.each do |path|
-            chart = load_yaml(path)
-            name, version = chart.values_at('name', 'version')
-            next unless listed.include?("#{name}=#{version}")
-
-            puts '', "### #{name} #{version}", ''
-            last = entries.fetch(name, []).dig(0, 'version') # Helm sorts the highest version first
-            # gh-pages is not protected, so its text is checked before it goes into Markdown
-            abort "index.yaml: unsafe version #{last.inspect}" if last && last !~ /\A[A-Za-z0-9.+_-]+\z/
-            if last
-              diff = "#{repo}/compare/#{name}-#{last}...#{ENV.fetch('GITHUB_SHA')}"
-              puts "Last published: #{last} ([diff since that release](#{diff}))"
-            else
-              puts 'Last published: none, this is the first release'
-            end
-            changes = chart.dig('annotations', 'artifacthub.io/changes').to_s
-            changes = '(no artifacthub.io/changes)' if changes.strip.empty?
-            # an indented block, so nothing in the text is read as Markdown
-            puts '', changes.split(/\r\n?|\n/).map { |line| "    #{line}" }
-          end
-          RUBY
+        run: scripts/summarize-unpublished-charts.sh "$RUNNER_TEMP/index.yaml" >> "$GITHUB_STEP_SUMMARY"
 
   test:
     needs: detect
@@ -119,6 +87,13 @@ jobs:
         with:
           version: v3.17.1
 
+      # The index as it is now, not as `detect` saw it: a run approved late must not publish an older version.
+      - name: Refuse a version lower than a published one
+        run: |
+          git fetch origin gh-pages
+          git show FETCH_HEAD:index.yaml > "$RUNNER_TEMP/index.yaml"
+          scripts/list-unpublished-charts.sh "$RUNNER_TEMP/index.yaml"
+
       - name: Run chart-releaser
         uses: helm/chart-releaser-action@92c6b97fa9f664492a2592e0d1d80bc6bf378957  # v1.9.0
         with:
@@ -133,6 +108,7 @@ jobs:
           git show FETCH_HEAD:index.yaml > "$RUNNER_TEMP/index.yaml"
           missing=$(scripts/list-unpublished-charts.sh "$RUNNER_TEMP/index.yaml")
           if [[ -n "$missing" ]]; then
-            echo "::error::not in the published index: ${missing//$'\n'/ }. Re-run the failed jobs of its first release run, or bump the version"
+            echo "::error::not in the published index: ${missing//$'\n'/ }. While main has not moved, re-run or start a new run;" \
+              "once it has, re-run the failed jobs of its first release run (within 30 days) or bump the version"
             exit 1
           fi

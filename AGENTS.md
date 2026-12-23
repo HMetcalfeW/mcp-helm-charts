@@ -21,6 +21,7 @@ make lint                            # helm lint + shellcheck
 make test CHART=<chart>              # helm-unittest for one chart (omit CHART for all)
 make test-mcp-check                  # run the mcp-server helm test script against a mock server (needs node)
 make test-list-unpublished-charts    # test the script the release workflow finds new chart versions with (needs ruby)
+make test-summarize-unpublished-charts  # test the script that writes the release run's summary (needs ruby)
 make check-skills                    # test the skill checker, then check the skills and agent instructions (needs ruby)
 make check-presets                   # test the preset checker, then lint, render and check every chart preset (needs ruby)
 make template CHART=mcp-server       # render a chart, with its ci/install-values.yaml if present
