@@ -25,7 +25,7 @@ Add supergateway flags with `server.extraArgs`, but use a chart value where one 
 | `tools` (default) | `initialize` succeeds, or the server speaks only MCP 2026-07-28, and `tools/list` returns at least one tool. No tool is called. |
 | `unauthorized` | A request without a token is answered 401. For a server that requires one, including supergateway with `SUPERGATEWAY_API_KEY`. Tools are not checked. |
 
-Run it once the pod is Ready (`--wait`): the test does not wait for the server. There is no test for the `sse` transport. The chart's [NetworkPolicy](#networkpolicy) admits the test pod; set `helmTest.enabled: false` where another policy or a service mesh blocks it. The test pod runs the supergateway image in native mode too (`helmTest.image`). It uses your pull secrets, `nodeSelector`, `tolerations` and `runtimeClassName`. It remains after the run and after `helm uninstall`: `kubectl delete pod fetch-mcp-server-test`.
+Run it once the pod is Ready (`--wait`): the test does not wait for the server, beyond retrying a refused connection for 10 seconds. There is no test for the `sse` transport. The chart's [NetworkPolicy](#networkpolicy) admits the test pod; set `helmTest.enabled: false` where another policy or a service mesh blocks it. The test pod runs the supergateway image in native mode too (`helmTest.image`). It uses your pull secrets, `nodeSelector`, `tolerations` and `runtimeClassName`. It remains after the run and after `helm uninstall`: `kubectl delete pod fetch-mcp-server-test`.
 
 ## Presets
 
@@ -346,7 +346,7 @@ An unknown value, such as `comand` or `server.statefull`, fails the install or u
 
 ## Upgrading
 
-From 0.5.x or 0.6.0 there is nothing to change, unless a parent chart sets `global.imageRegistry` or `global.imagePullSecrets`: ignored until now, they apply to the server and test images.
+From 0.5.x or 0.6.0 there is nothing to change, unless a parent chart sets `global.imageRegistry` or `global.imagePullSecrets`: ignored until now, they apply to the server and test images. If you patched the Deployment's strategy by hand, set it in `strategy` too, or Helm 4 reports a conflict.
 
 Pass your values file or use `--reset-then-reuse-values` (Helm 3.14 or newer). Do not use `--reuse-values`: it keeps the old release's values and does not pick up new defaults (from 0.3.x, that keeps the 3.4.1 image, which never stops its `streamableHttp` server processes). With `env` or `config.files`, or with `secrets` and no `existingSecret`, the pod restarts when the chart version changes. Changing `nameOverride` changes the Deployment's immutable selector: the upgrade fails, or resources are replaced under new names.
 

@@ -1,7 +1,8 @@
 // A mock MCP endpoint for test-mcp-server-helm-test.sh. It prints its port on
 // stdout, and the URL path picks how it behaves, such as /json or /modern. Each
 // request is logged on stderr: the method of a POST, and the session and version
-// headers of a DELETE, which is refused.
+// headers of a DELETE, which is refused. The arguments, both optional, are the
+// port to listen on and how many milliseconds to wait before it does.
 const http = require('node:http');
 const { isDeepStrictEqual } = require('node:util');
 
@@ -236,4 +237,5 @@ const server = http.createServer((req, res) => {
   req.on('data', (chunk) => (body += chunk));
   req.on('end', () => handle(req, res, JSON.parse(body || '{}')));
 });
-server.listen(0, '127.0.0.1', () => console.log(server.address().port));
+const [port = 0, delay = 0] = process.argv.slice(2).map(Number);
+setTimeout(() => server.listen(port, '127.0.0.1', () => console.log(server.address().port)), delay);

@@ -6,9 +6,12 @@
 // 2026-07-28, which has no initialize. A 401, 429, 5xx or -32603 is no refusal.
 // Exits 0 on the expected answer and 1 on anything else.
 // A session the server opened is closed before it exits.
+// initialize is retried for 10 s while refused: a new endpoint may lag its pod.
 const url = process.env.MCP_URL;
 const expect = process.env.MCP_EXPECT;
 const TIMEOUT_MS = 60000;
+const RETRY_MS = 10000;
+const RETRY_EVERY_MS = 500;
 const MODERN = '2026-07-28';
 const CLIENT = { name: 'helm-test', version: '1' };
 let sessionId;
@@ -50,6 +53,25 @@ function post(body, headers = sessionHeaders()) {
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
+}
+
+// A name with several addresses fails with one error for each, in `errors`.
+function refused({ cause }) {
+  return [cause, ...(cause?.errors ?? [])].some((error) => error?.code === 'ECONNREFUSED');
+}
+
+// The first request. Right after `helm install --wait`, kube-proxy may not yet
+// send the Service's address to the ready pod, and the connection is refused.
+async function connect(body) {
+  const deadline = Date.now() + RETRY_MS;
+  for (;;) {
+    try {
+      return await post(body);
+    } catch (err) {
+      if (!refused(err) || Date.now() + RETRY_EVERY_MS > deadline) throw err;
+    }
+    await new Promise((resolve) => setTimeout(resolve, RETRY_EVERY_MS));
+  }
 }
 
 // A request of MCP 2026-07-28. There is no handshake, so it describes the client
@@ -148,7 +170,7 @@ async function main() {
   if (expect !== 'tools' && expect !== 'unauthorized') {
     fail(`MCP_EXPECT must be tools or unauthorized, got ${expect}`);
   }
-  const init = await post({
+  const init = await connect({
     jsonrpc: '2.0',
     id: 1,
     method: 'initialize',

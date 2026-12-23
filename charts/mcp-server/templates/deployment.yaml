@@ -82,7 +82,11 @@
 {{- end }}
 {{- end }}
 {{- /* Kubernetes' own default, written out: Helm 4 can only remove fields it set, as Recreate needs. */}}
-{{- $strategy = $strategy | default (dict "type" "RollingUpdate" "rollingUpdate" (dict "maxSurge" "25%" "maxUnavailable" "25%")) }}
+{{- $strategy = $strategy | default (dict "type" "RollingUpdate") }}
+{{- if and (eq (toString $strategy.type) "RollingUpdate") (kindIs "invalid" $strategy.rollingUpdate) }}
+{{- /* merge writes into the new dict, not into the user's values. */}}
+{{- $strategy = merge (dict "rollingUpdate" (dict "maxSurge" "25%" "maxUnavailable" "25%")) $strategy }}
+{{- end }}
 {{- $containerNames := list .Chart.Name }}
 {{- range $list := list "initContainers" "extraContainers" }}
 {{- range index $.Values $list }}

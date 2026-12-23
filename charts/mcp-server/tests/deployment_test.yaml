@@ -3032,7 +3032,7 @@ tests:
               maxSurge: 1
               maxUnavailable: 0
 
-  - it: should not fill in a user strategy that only names the type
+  - it: should give a user strategy that only names RollingUpdate the default rollingUpdate
     template: deployment.yaml
     set:
       strategy:
@@ -3042,6 +3042,24 @@ tests:
           path: spec.strategy
           value:
             type: RollingUpdate
+            rollingUpdate:
+              maxSurge: 25%
+              maxUnavailable: 25%
+
+  - it: should not fill in a partial user rollingUpdate
+    template: deployment.yaml
+    set:
+      strategy:
+        type: RollingUpdate
+        rollingUpdate:
+          maxUnavailable: 1
+    asserts:
+      - equal:
+          path: spec.strategy
+          value:
+            type: RollingUpdate
+            rollingUpdate:
+              maxUnavailable: 1
 
   - it: should not fill in a user rollingUpdate without a type
     template: deployment.yaml

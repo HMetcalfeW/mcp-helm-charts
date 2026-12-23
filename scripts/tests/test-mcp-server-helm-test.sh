@@ -18,15 +18,16 @@ fi
 check="$(cat "$root/charts/mcp-server/files/mcp-check.js")"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/mcp-check-test.XXXXXX")"
 mock=""
+late_mock=""
 
-stop_mock() {
-  if [[ -n "$mock" ]]; then
-    kill "$mock" 2>/dev/null || true
-    wait "$mock" 2>/dev/null || true
-    mock=""
-  fi
+stop_mocks() {
+  local pid
+  for pid in $mock $late_mock; do
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  done
 }
-trap 'stop_mock; rm -rf "$tmp"' EXIT
+trap 'stop_mocks; rm -rf "$tmp"' EXIT
 
 node "$root/scripts/tests/mock-mcp-server.js" >"$tmp/port" 2>>"$tmp/requests" &
 mock=$!
@@ -81,6 +82,47 @@ expect() {
     failures=$((failures + 1))
   fi
 }
+
+# A refused initialize is retried, which takes real seconds, so those runs go on
+# beside the cases below and are judged at the end. The guard ends a check that
+# never gives up.
+guard="setTimeout(() => { console.error('gave up after 30 s'); process.exit(3); }, 30000).unref();"
+
+free_port() {
+  node -e 'const s = require("node:net").createServer();
+    s.listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); });'
+}
+
+# beside NAME MCP_EXPECT PORT PATH: one run of the script, its output and status kept in files.
+beside() {
+  local got=0
+  env "MCP_EXPECT=$2" "MCP_URL=http://127.0.0.1:$3/$4" node -e "$guard$check" >"$tmp/$1" 2>&1 || got=$?
+  echo "$got" >"$tmp/$1.status"
+}
+
+# judge NAME STATUS OUTPUT, as in expect.
+judge() {
+  local got output
+  got="$(cat "$tmp/$1.status")"
+  output="$(cat "$tmp/$1")"
+  total=$((total + 1))
+  if [[ $got -ne $2 || "$output" != *"$3"* || "$output" == *"$nl"* ]]; then
+    echo "FAIL: $1: want exit $2 with '$3', got exit $got: $output" >&2
+    failures=$((failures + 1))
+  fi
+}
+
+late_port="$(free_port)"
+dead_port="$(free_port)" # nothing ever listens here
+beside late-tools tools "$late_port" json &
+runs=("$!")
+beside late-unauthorized unauthorized "$late_port" unauthorized &
+runs+=("$!")
+beside dead tools "$dead_port" json &
+runs+=("$!")
+# Started after those runs, so that it listens about 2 s after their first try.
+node "$root/scripts/tests/mock-mcp-server.js" "$late_port" 2000 >/dev/null 2>"$tmp/late-requests" &
+late_mock=$!
 
 v=2025-03-26 # the version the mock's initialize agrees to
 legacy_ok="listed 1 tool(s), first: echo, MCP $v"
@@ -166,9 +208,49 @@ clock='const real = AbortSignal.timeout; AbortSignal.timeout = (ms) => real(ms /
 expect 1       "initialize: The operation was aborted due to timeout" \
                                                           tools         late           I
 expect 0       "$legacy_ok"                               tools         slowdelete     I N L "X=$v"
+
+# fails CALL CAUSE: the script's fetch number CALL fails as a connection does, with CAUSE.
+fails() {
+  clock="const real = fetch; let call = 0; globalThis.fetch = (...args) =>
+    ++call === $1 ? Promise.reject(new TypeError('fetch failed', { cause: $2 })) : real(...args);"
+}
+error() {
+  echo "Object.assign(new Error('$1 by the test'), { code: '$1' })"
+}
+several() {
+  echo "Object.assign(new AggregateError([$(error ENETUNREACH), $(error "$1")]), { code: 'ENETUNREACH' })"
+}
+# Only a refused initialize is tried again, so each of these failures, a single one, is final.
+fails 1 "$(error ENOTFOUND)"
+expect 1       "initialize: ENOTFOUND by the test"        tools         json
+fails 1 "$(error ECONNRESET)"
+expect 1       "initialize: ECONNRESET by the test"       tools         json
+fails 1 "$(several ETIMEDOUT)"
+expect 1       "initialize: ENETUNREACH"                  tools         json
+fails 1 "$(several ECONNREFUSED)" # one address of two refused
+expect 0       "$legacy_ok"                               tools         json           I N L
+fails 2 "$(error ECONNREFUSED)"
+expect 1       "notifications/initialized: ECONNREFUSED by the test" \
+                                                          tools         json           I
+fails 3 "$(error ECONNREFUSED)"
+expect 1       "tools/list: ECONNREFUSED by the test"     tools         json           I N
+fails 2 "$(error ECONNREFUSED)"
+expect 1       "server/discover: ECONNREFUSED by the test" \
+                                                          tools         modern         I
 clock=""
-stop_mock # nothing listens on the port now
-expect 1       "initialize: connect ECONNREFUSED"         tools         json
+
+# A server that listens late, and one that never does.
+wait "${runs[@]}"
+judge late-tools 0 "$legacy_ok"
+judge late-unauthorized 0 "answered 401"
+judge dead 1 "initialize: connect ECONNREFUSED"
+total=$((total + 1))
+want="initialize${nl}initialize${nl}notifications/initialized${nl}tools/list"
+got="$(LC_ALL=C sort "$tmp/late-requests")"
+if [[ "$got" != "$want" ]]; then
+  echo "FAIL: the late server: want requests '$want', got '$got'" >&2
+  failures=$((failures + 1))
+fi
 
 echo "test-mcp-server-helm-test: $((total - failures)) of $total cases passed"
 [[ $failures -eq 0 ]]

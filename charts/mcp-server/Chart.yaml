@@ -45,7 +45,8 @@ annotations:
     - kind: added
       description: helm test passes a server that speaks only MCP 2026-07-28, which has no initialize; older servers get the same requests as before
     - kind: changed
-      description: A passing helm test that lists tools names the MCP version, and a failure names the request and the server's error
+      description: A passing helm test that lists tools names the MCP version, and a failure names the request and the server's error. A refused
+        first connection is retried for 10 seconds
     - kind: added
       description: An opt-in PodDisruptionBudget under podDisruptionBudget
     - kind: added
