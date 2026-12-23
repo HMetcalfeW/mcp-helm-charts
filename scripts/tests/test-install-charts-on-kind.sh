@@ -1,0 +1,251 @@
+#!/usr/bin/env bash
+# Tests for scripts/install-charts-on-kind.sh, with stub helm and kubectl and no cluster.
+# INSTALLER=/path runs them against another copy.
+# shellcheck disable=SC2016 # each row's change is eval'd inside its fixture
+set -euo pipefail
+
+installer="${INSTALLER:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/install-charts-on-kind.sh}"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/install-charts-test.XXXXXX")"
+trap 'rm -rf "$tmp"' EXIT
+failures=0
+url=https://charts.example.com/repo
+flags='--namespace ns --timeout 180s'
+
+# the fixture is its own repository, whatever the caller's git settings are
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com
+export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
+
+export CALLS="$tmp/calls"
+mkdir "$tmp/bin"
+# Logs each call, with a values file replaced by its content. A call that starts with
+# $FAIL_ON fails.
+cat >"$tmp/bin/helm" <<'SH'
+#!/usr/bin/env bash
+line=helm previous=''
+for arg in "$@"; do
+  if [[ $previous == -f ]]; then line="$line $(cat "$arg")"; else line="$line $arg"; fi
+  previous="$arg"
+done
+echo "$line" >>"$CALLS"
+if [[ -n ${FAIL_ON:-} && $line == "helm ${FAIL_ON}"* ]]; then exit 1; fi
+case "$1 $2" in
+  'show chart') cat "$3/Chart.yaml" ;;
+  'search repo') echo "$SEARCH" ;;
+esac
+SH
+cat >"$tmp/bin/kubectl" <<'SH'
+#!/usr/bin/env bash
+echo "kubectl $*" >>"$CALLS"
+if [[ -n ${KUBECTL_FAILS:-} && "$*" != *'-o name' ]]; then exit 1; fi
+if [[ "$*" == *'-o name' ]]; then echo pod/server; fi
+SH
+chmod +x "$tmp/bin/helm" "$tmp/bin/kubectl"
+
+chart() { # chart NAME VALUES...: each values file holds <chart>-<file>
+  local name="$1" file
+  shift
+  mkdir -p "charts/$name/ci"
+  printf 'apiVersion: v2\nname: %s\nversion: 0.2.0\n' "$name" >"charts/$name/Chart.yaml"
+  for file in "$@"; do echo "${name}-${file}" >"charts/$name/ci/${file}-values.yaml"; done
+}
+
+# a repository with one chart, tagged as published 0.1.0, whose tree has moved on
+fixture() {
+  cd "$tmp"
+  rm -rf work
+  mkdir work
+  cd work
+  chart demo install
+  echo demo-at-tag >charts/demo/ci/install-values.yaml
+  git init -q
+  git add .
+  git commit -q -m published
+  git tag demo-0.1.0
+  echo demo-in-tree >charts/demo/ci/install-values.yaml
+  : >"$CALLS"
+  export FAIL_ON='' KUBECTL_FAILS=''
+  export SEARCH='[{"name":"published/demo","version":"0.1.0"}]'
+}
+
+# run STATUS WANT ARGS...: expect the exit status, and WANT in the output
+run() {
+  local status="$1" want="$2" out got=0
+  shift 2
+  out="$(PATH="$tmp/bin:$PATH" "$BASH" "$installer" "$@" 2>&1)" || got=$?
+  if [[ $got != "$status" || $out != *"$want"* ]]; then
+    echo "FAIL ${label}: want ${status} '${want}', got ${got}: ${out}"
+    failures=$((failures + 1))
+  fi
+}
+
+# calls LINE...: expect exactly these helm and kubectl calls, in this order
+calls() {
+  local want=''
+  (($# == 0)) || want="$(printf '%s\n' "$@")"
+  if [[ "$(cat "$CALLS")" != "$want" ]]; then
+    printf 'FAIL %s: want calls\n%s\ngot\n%s\n' "$label" "$want" "$(cat "$CALLS")"
+    failures=$((failures + 1))
+  fi
+}
+
+diagnostics=(
+  'kubectl get pods --namespace ns -o wide'
+  'kubectl get events --namespace ns --sort-by=.lastTimestamp'
+  'kubectl describe pods --namespace ns'
+  'kubectl get pods --namespace ns -o name'
+  'kubectl logs --namespace ns pod/server --all-containers --prefix --tail=200'
+  'kubectl logs --namespace ns pod/server --all-containers --prefix --tail=200 --previous'
+)
+
+# ── Install ──────────────────────────────────────────────────────────────────
+label='every values file of every chart, one release at a time'
+fixture
+rm -r charts/demo
+chart demo a b
+chart other c
+echo ignored >charts/demo/ci/notes.yaml
+run 0 '3 releases passed' ns
+calls "helm install ci-1 charts/demo -f demo-a --wait $flags" \
+  "helm test ci-1 --logs $flags" \
+  "helm uninstall ci-1 --wait $flags" \
+  "helm install ci-2 charts/demo -f demo-b --wait $flags" \
+  "helm test ci-2 --logs $flags" \
+  "helm uninstall ci-2 --wait $flags" \
+  "helm install ci-3 charts/other -f other-c --wait $flags" \
+  "helm test ci-3 --logs $flags" \
+  "helm uninstall ci-3 --wait $flags"
+
+# a failed step stops the run, after diagnostics
+install="helm install ci-1 charts/demo -f demo-a --wait $flags"
+helm_test="helm test ci-1 --logs $flags"
+uninstall="helm uninstall ci-1 --wait $flags"
+for step in install test uninstall; do
+  label="failed $step"
+  fixture
+  chart demo a b
+  rm charts/demo/ci/install-values.yaml
+  export FAIL_ON="$step ci-1"
+  run 1 "helm $step ci-1 failed in namespace ns" ns
+  case $step in
+    install) calls "$install" "${diagnostics[@]}" ;;
+    test) calls "$install" "$helm_test" "${diagnostics[@]}" ;;
+    uninstall) calls "$install" "$helm_test" "$uninstall" "${diagnostics[@]}" ;;
+  esac
+done
+
+label='failing kubectl does not cut the diagnostics short'
+fixture
+export FAIL_ON='test ci-1' KUBECTL_FAILS=1
+run 1 'helm test ci-1 failed' ns
+calls "helm install ci-1 charts/demo -f demo-in-tree --wait $flags" "$helm_test" "${diagnostics[@]}"
+
+label='chart with no values file'
+fixture
+chart empty
+run 1 'charts/empty has no ci/*-values.yaml' ns
+
+label='chart with no ci directory'
+fixture
+rm -r charts/demo/ci
+run 1 'charts/demo has no ci/*-values.yaml' ns
+calls
+
+label='no charts'
+fixture
+rm -r charts
+run 1 'no charts found' ns
+calls
+
+label='bad arguments'
+fixture
+run 2 'usage:'
+run 2 'usage:' ''
+run 2 'usage:' ns extra
+run 2 'usage:' --wait
+run 2 'usage:' --upgrade-from
+run 2 'usage:' --upgrade-from "$url"
+run 2 'usage:' --upgrade-from '' ns
+calls
+
+# ── Upgrade ──────────────────────────────────────────────────────────────────
+add="helm repo add published $url --force-update"
+search='helm search repo published/ -o json'
+published="helm install upgrade-1 published/demo --version 0.1.0 -f demo-at-tag --wait $flags"
+upgrade="helm upgrade upgrade-1 charts/demo -f demo-at-tag --wait $flags"
+tested="helm test upgrade-1 --logs $flags"
+removed="helm uninstall upgrade-1 --wait $flags"
+
+label='upgrade from the published version, with the values of its tag'
+fixture
+run 0 '1 releases passed' --upgrade-from "$url" ns
+calls "$add" "$search" 'helm show chart charts/demo' "$published" "$upgrade" "$tested" "$removed"
+
+label='a chart that was never published is skipped with a notice'
+fixture
+chart other c
+export SEARCH='[{"name":"published/demo-extra","version":"9.9.9"},{"name":"published/other-thing","version":"1.0.0"}]'
+run 0 "::notice::demo is not in $url" --upgrade-from "$url" ns
+run 0 "::notice::other is not in $url" --upgrade-from "$url" ns
+: >"$CALLS"
+run 0 '0 releases passed' --upgrade-from "$url" ns
+calls "$add" "$search" 'helm show chart charts/demo' 'helm show chart charts/other'
+
+label='a second published chart is upgraded too'
+fixture
+chart other install
+git add charts/other
+git commit -q -m other
+git tag other-0.3.0
+export SEARCH='[{"name":"published/demo","version":"0.1.0"},{"name":"published/other","version":"0.3.0"}]'
+run 0 '2 releases passed' --upgrade-from "$url" ns
+calls "$add" "$search" 'helm show chart charts/demo' "$published" "$upgrade" "$tested" "$removed" \
+  'helm show chart charts/other' \
+  "helm install upgrade-2 published/other --version 0.3.0 -f other-install --wait $flags" \
+  "helm upgrade upgrade-2 charts/other -f other-install --wait $flags" \
+  "helm test upgrade-2 --logs $flags" \
+  "helm uninstall upgrade-2 --wait $flags"
+
+for step in install upgrade test uninstall; do
+  label="failed $step during an upgrade"
+  fixture
+  export FAIL_ON="$step upgrade-1"
+  run 1 "helm $step upgrade-1 failed in namespace ns" --upgrade-from "$url" ns
+  prefix=("$add" "$search" 'helm show chart charts/demo' "$published")
+  case $step in
+    install) calls "${prefix[@]}" "${diagnostics[@]}" ;;
+    upgrade) calls "${prefix[@]}" "$upgrade" "${diagnostics[@]}" ;;
+    test) calls "${prefix[@]}" "$upgrade" "$tested" "${diagnostics[@]}" ;;
+    uninstall) calls "${prefix[@]}" "$upgrade" "$tested" "$removed" "${diagnostics[@]}" ;;
+  esac
+done
+
+label='unreachable repository'
+fixture
+export FAIL_ON='repo add'
+run 1 "cannot read the chart repository $url" --upgrade-from "$url" ns
+calls "$add"
+
+label='repository that cannot be searched'
+fixture
+export FAIL_ON='search repo'
+run 1 "cannot list the charts in $url" --upgrade-from "$url" ns
+calls "$add" "$search"
+
+label='published version without a tag'
+fixture
+git tag -d demo-0.1.0 >/dev/null
+run 1 'at tag demo-0.1.0' --upgrade-from "$url" ns
+calls "$add" "$search" 'helm show chart charts/demo'
+
+label='upgrade of a chart with no values file'
+fixture
+rm charts/demo/ci/install-values.yaml
+run 1 'charts/demo has no ci/*-values.yaml' --upgrade-from "$url" ns
+
+if ((failures)); then
+  echo "test-install-charts-on-kind: ${failures} failed"
+  exit 1
+fi
+echo "test-install-charts-on-kind: all passed"
