@@ -19,7 +19,7 @@ cat >"$tmp/bin/gh" <<'STUB'
 set -euo pipefail
 printf 'gh %s\n' "$*" >>"$STATE/calls"
 case "$1" in
-  api) # repos/R/releases/tags/TAG --jq '.assets[].name'
+  api) # repos/R/releases/tags/TAG --jq FILTER: a line "DIGEST NAME" per asset
     if [[ -n ${FAIL_VIEW:-} ]]; then
       printf '%s\n' "$FAIL_VIEW" >&2
       exit 1
@@ -30,7 +30,10 @@ case "$1" in
       echo 'gh: Not Found (HTTP 404)' >&2
       exit 1
     fi
-    ls "$STATE/releases/${tag//%2B/+}"
+    cd "$STATE/releases/${tag//%2B/+}"
+    for asset in *; do
+      [[ ! -f $asset ]] || echo "sha256:$(shasum -a 256 "$asset" | cut -d ' ' -f 1) $asset"
+    done
     ;;
   release) # download TAG --repo R --pattern FILE --dir DIR
     if [[ $5 != Octo/charts-repo ]]; then
@@ -41,7 +44,7 @@ case "$1" in
       echo 'HTTP 502: Bad Gateway' >&2
       exit 1
     fi
-    [[ -n ${NO_FILE:-} ]] || cp "$STATE/releases/$3/$7" "$9/$7"
+    [[ -n ${NO_FILE:-} ]] || cp "$STATE/${DRAFT:-releases}/$3/$7" "$9/$7"
     ;;
 esac
 STUB
@@ -149,7 +152,7 @@ fixture() {
   cd work
   chart demo 1.2.3
   index 'entries:' '  demo: [{version: 1.0.0}]'
-  unset FAIL_VIEW FAIL_DOWNLOAD NO_FILE
+  unset FAIL_VIEW FAIL_DOWNLOAD NO_FILE DRAFT
 }
 
 # run [ARG...]: run the packager, keeping its status, stdout, stderr and calls
@@ -173,7 +176,7 @@ archives() { # DIR: the names of the archives in it
   find "$1" -name '*.tgz' 2>/dev/null | sed 's|.*/||' | sort | paste -s -d , -
 }
 released() { echo "$STATE/releases/$1/$1.tgz"; }
-view() { echo "gh api repos/Octo/charts-repo/releases/tags/$1 --jq .assets[].name"; }
+view() { echo "gh api repos/Octo/charts-repo/releases/tags/$1 --jq .assets[] | \"\\(.digest) \\(.name)\""; }
 # refuses LABEL MESSAGE: fails with MESSAGE, prints nothing and leaves no archive
 refuses() {
   check "$1" '[[ $status != 0 && -z $output ]]'
@@ -301,6 +304,16 @@ unset FAIL_DOWNLOAD
 export NO_FILE=1
 run
 refuses 'download gives nothing' 'gave no demo-1.2.3.tgz'
+
+# gh downloads the file of a leftover draft: the same chart, but not the published bytes
+fixture
+release demo-1.2.3
+mkdir "$STATE/drafts"
+cp -R "$STATE/releases/demo-1.2.3" "$STATE/drafts/"
+ruby "$tmp/mangle.rb" "$STATE/drafts/demo-1.2.3/demo-1.2.3.tgz" reversed
+export DRAFT=drafts
+run
+refuses 'leftover draft' 'is not the published one'
 
 # two charts: both or neither
 two() {

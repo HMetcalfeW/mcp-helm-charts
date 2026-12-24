@@ -119,7 +119,7 @@ jobs:
           missing=$(scripts/list-unpublished-charts.sh "$RUNNER_TEMP/index.yaml")
           if [[ -n "$missing" ]]; then
             echo "::error::not in the published index: ${missing//$'\n'/ }. While main has this version, re-run the failed jobs" \
-              "(within 30 days) or start a new run; a release left without its archive must be deleted first"
+              "(within 30 days) or start a new run; a release left without its archive must be deleted first, with its tag"
             exit 1
           fi
 

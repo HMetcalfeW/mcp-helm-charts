@@ -100,16 +100,20 @@ for entry in $list; do
   # As chart-releaser does, look only for a published release: `gh release view` also finds drafts, and
   # can say "release not found" after a network error. Only gh's own 404 means there is no release.
   status=0
-  assets="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/${release//+/%2B}" --jq '.assets[].name' \
+  assets="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/${release//+/%2B}" --jq '.assets[] | "\(.digest) \(.name)"' \
     2>"$work/gh-error")" || status=$?
   cat "$work/gh-error" >&2
   if ((status == 0)); then
-    grep -Fxq -- "$release.tgz" <<<"$assets" ||
+    digest="$(awk -v name="$release.tgz" '$2 == name { print $1 }' <<<"$assets")"
+    [[ -n $digest ]] ||
       fail "the GitHub release $release has no $release.tgz: bump the version," \
         "or the maintainer deletes the release and its tag"
     gh release download "$release" --repo "$GITHUB_REPOSITORY" --pattern "$release.tgz" --dir "$work/released" >&2 ||
       fail "cannot download $release.tgz from the GitHub release $release"
     [[ -f $work/released/$release.tgz ]] || fail "the GitHub release $release gave no $release.tgz"
+    # gh can take the file of a draft that a failed run left under the same tag
+    [[ $digest == "sha256:$(ruby -rdigest -e 'print Digest::SHA256.file(ARGV[0])' "$work/released/$release.tgz")" ]] ||
+      fail "the $release.tgz from gh is not the published one ($digest): delete any draft release of $release"
     same_content "$archive" "$work/released/$release.tgz" ||
       fail "the GitHub release $release holds another chart than $charts/$name: bump the version"
     archive="$work/released/$release.tgz"
