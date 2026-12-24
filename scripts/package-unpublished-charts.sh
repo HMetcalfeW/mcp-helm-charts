@@ -31,61 +31,6 @@ mkdir -p "$out" || fail "cannot create $out"
 existing="$(find "$out/" -maxdepth 1 \( -name '*.tgz' -o -name '*.tgz.prov' \))" || fail "cannot read $out"
 [[ -z $existing ]] || fail "$out already holds an archive: $existing"
 
-# Fail unless two chart archives hold the same entries, each a tar header and its data. Whole headers
-# are compared, bar mtime and checksum, so that no two tar readers can see different names, types or
-# link targets. The released archive is untrusted and is not extracted.
-same_content() { # FRESH RELEASED
-  ruby -rzlib -rdigest - "$@" <<'RUBY'
-def entries(path)
-  tar = File.open(path, 'rb') do |io|
-    gzip = Zlib::GzipReader.new(io, external_encoding: Encoding::BINARY)
-    data = gzip.read.b
-    # helm reads every gzip member, this reader only the first
-    raise 'data after the gzip stream' unless gzip.unused.to_s.empty? && io.read.empty?
-
-    data
-  end
-  list = []
-  extended = ''.b
-  offset = 0
-  loop do
-    header = tar.byteslice(offset, 512)
-    raise 'truncated tar' unless header && header.bytesize == 512
-    break if header.count("\0") == 512
-
-    size = header.byteslice(124, 12)[/\A([0-7]+)[ \0]*\z/, 1]
-    raise 'unreadable entry size' unless size
-
-    size = size.to_i(8)
-    data = tar.byteslice(offset + 512, size)
-    raise 'truncated tar' unless data && data.bytesize == size
-
-    header[136, 20] = "\0" * 20 # mtime and checksum
-    entry = header + Digest::SHA256.digest(data)
-    # a PAX header renames the entry after it, so the two are compared as one
-    if header[156] == 'x'
-      extended << entry
-    else
-      list << extended + entry
-      extended = ''.b
-    end
-    offset += 512 + (size + 511) / 512 * 512
-  end
-  rest = tar.byteslice(offset, tar.bytesize - offset)
-  raise 'data after the end of the tar' unless rest.count("\0") == rest.bytesize
-
-  (list << extended).sort
-end
-
-begin
-  fresh, released = ARGV.map { |path| entries(path) }
-rescue StandardError => e
-  abort "cannot read an archive: #{e.message}"
-end
-abort 'the archives differ' unless fresh == released
-RUBY
-}
-
 list="$("$script_dir/list-unpublished-charts.sh" "$index" "$charts")" ||
   fail 'cannot list the unpublished charts'
 
@@ -109,7 +54,7 @@ for entry in $list; do
   cat "$work/gh-error" >&2
   if ((status == 0)); then
     download_release_asset "$release" "$assets" "$release.tgz" "$work/released"
-    same_content "$archive" "$work/released/$release.tgz" ||
+    "$script_dir/compare-chart-archives.sh" "$archive" "$work/released/$release.tgz" ||
       fail "the GitHub release $release holds another chart than $charts/$name: bump the version"
     download_release_asset "$release" "$assets" "$release.tgz.prov" "$work/released"
     "$script_dir/chart-provenance.sh" verify "$work/released/$release.tgz"

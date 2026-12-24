@@ -4,10 +4,7 @@ One hardened chart that runs any MCP server and proves the install with a real M
 
 ## Next
 
-In order:
-
-1. Charts published as signed OCI artifacts.
-2. Automatic pull requests for image updates, a weekly image scan and a check of the published chart.
+- Automatic pull requests for image updates, a weekly image scan and a check of the published chart.
 
 ## Later, if users ask
 
