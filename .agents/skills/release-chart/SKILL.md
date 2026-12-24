@@ -7,8 +7,8 @@ compatibility: "Needs helm, helm-unittest and shellcheck on PATH. ct is optional
 
 # release-chart
 
-Prepare one chart version as a normal change. The maintainer merges it and later releases
-it by hand; nothing here tags, merges or publishes. Read `AGENTS.md` first; it owns the
+Prepare one chart version as a normal change. The maintainer merges it and approves the
+release; nothing here tags, merges or publishes. Read `AGENTS.md` first; it owns the
 commands and git rules. Do the work in a git worktree of its own.
 
 ## Steps
@@ -40,15 +40,18 @@ commands and git rules. Do the work in a git worktree of its own.
    detail. For a security fix also add a `kind: security` entry and set
    `artifacthub.io/containsSecurityUpdates: "true"` in the same annotations block, for this
    version only.
-4. **Update the chart README** so the parameters table and examples match `values.yaml`.
+4. **Write the release notes** in `docs/releases/<name>-<version>.md`, the text of the GitHub
+   release. Write for users: highlights, upgrade steps and breaking changes. Claim only what
+   the diff and your checks show. `make ci` fails without the file.
+5. **Update the chart README** so the parameters table and examples match `values.yaml`.
    READMEs are hand-written today, so check each changed value by hand. If the repository
    later generates them, this step changes.
-5. **Update the other docs the change touches**: `NOTES.txt`, and the chart's line in the root
+6. **Update the other docs the change touches**: `NOTES.txt`, and the chart's line in the root
    `README.md` when the change alters what it says. If `ROADMAP.md` lists the chart, remove
    that entry when the chart is released.
-6. **Verify**: `make ci`; `make ct-lint` if `ct` is installed. Report anything not run.
+7. **Verify**: `make ci`; `make ct-lint` if `ct` is installed. Report anything not run.
    Do not run `make kind-test` unless the maintainer asked.
-7. **Hand off** per `AGENTS.md`: stage and give the commit commands, or, when a PR was
+8. **Hand off** per `AGENTS.md`: stage and give the commit commands, or, when a PR was
    requested, commit signed on your own branch and open a draft PR. The PR body states the
    old and new version, the bump reason, and the `verify-upstream` block if the image
    changed. Use a conventional title with the chart as scope, such as
@@ -57,11 +60,14 @@ commands and git rules. Do the work in a git worktree of its own.
 
 ## What happens after
 
-The maintainer merges the PR, which publishes nothing. To release, the maintainer starts the
-Release Charts workflow (`release.yaml`) by hand from `main`. It runs the full test suite
-first, then publishes `<chart>-<version>` to GitHub Pages with chart-releaser, and Artifact
-Hub picks it up from the repository. Agents never tag, merge, publish, start that workflow,
-approve a PR or edit the workflows to speed this up.
+The maintainer merges the PR. A merge that raises a chart version starts the Release Charts
+workflow (`release.yaml`). Its run summary shows what will go out; it runs the full test
+suite, then waits for the maintainer to approve the `release` environment. After that,
+chart-releaser publishes `<chart>-<version>` to GitHub Pages, and Artifact Hub picks it up
+from the repository. `sign-oci` then puts a signed copy on GHCR. When two runs wait, the
+maintainer rejects the older and approves the newer; retries are in CONTRIBUTING,
+"Publishing". Agents never tag, merge, publish, start that workflow, approve a PR or edit
+the workflows to speed this up.
 
 ## Stop and ask when
 

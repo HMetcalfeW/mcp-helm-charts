@@ -62,6 +62,32 @@ check-presets: ## Test the preset checker, then lint, render and check every cha
 	bash scripts/tests/test-check-presets.sh
 	bash scripts/check-presets.sh
 
+# ── Release Check ────────────────────────────────────────────────────────────
+.PHONY: check-release-notes
+check-release-notes: ## Test the release notes checker, then check that each chart version has its notes
+	bash scripts/tests/test-check-release-notes.sh
+	bash scripts/check-release-notes.sh
+
+.PHONY: test-set-release-notes
+test-set-release-notes: ## Test the script that sets the notes of each chart's GitHub release
+	bash scripts/tests/test-set-release-notes.sh
+
+.PHONY: test-list-unpublished-charts
+test-list-unpublished-charts: ## Test the script that lists unpublished chart versions
+	bash scripts/tests/test-list-unpublished-charts.sh
+
+.PHONY: test-summarize-unpublished-charts
+test-summarize-unpublished-charts: ## Test the script that summarizes what a release would publish
+	bash scripts/tests/test-summarize-unpublished-charts.sh
+
+.PHONY: test-publish-chart-oci
+test-publish-chart-oci: ## Test the script that publishes and signs a chart on an OCI registry
+	bash scripts/tests/test-publish-chart-oci.sh
+
+.PHONY: test-package-unpublished-charts
+test-package-unpublished-charts: ## Test the script that packages what a release uploads and indexes
+	bash scripts/tests/test-package-unpublished-charts.sh
+
 # ── Helm Test Script ─────────────────────────────────────────────────────────
 .PHONY: test-mcp-check
 test-mcp-check: ## Test the mcp-server helm test script against a mock server (needs node)
@@ -100,7 +126,7 @@ kind-teardown: ## Delete kind test cluster
 
 # ── CI ───────────────────────────────────────────────────────────────────────
 .PHONY: ci
-ci: lint test test-mcp-check test-alias check-skills check-presets test-install-charts ## Run lint + unit + script + skill + preset checks (CI shortcut)
+ci: lint test test-mcp-check test-alias test-install-charts test-list-unpublished-charts test-summarize-unpublished-charts test-publish-chart-oci test-package-unpublished-charts test-set-release-notes check-skills check-presets check-release-notes ## Run lint + unit + script + skill + preset + release notes checks (CI shortcut)
 
 # ── Help ─────────────────────────────────────────────────────────────────────
 .PHONY: help

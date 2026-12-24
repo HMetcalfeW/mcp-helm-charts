@@ -1,15 +1,17 @@
 name: Release Charts
 
-# Started by hand only: a merge to main publishes nothing.
+# A merge that raises a chart version is tested, then waits for approval of the `release`
+# environment; `sign-oci` then puts the charts on GHCR. With nothing unpublished a push ends at
+# `detect`. A manual start is for retries: with nothing unpublished it goes on to `sign-oci`, which
+# signs what the index already lists, without approval.
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: release
-  cancel-in-progress: false
 
 jobs:
   # A job of its own, so another ref fails loudly instead of showing as skipped.
@@ -23,16 +25,50 @@ jobs:
             exit 1
           fi
 
-  test:
+  detect:
     needs: main-only
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      charts: ${{ steps.list.outputs.charts }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      # An index that cannot be fetched or read fails the job; it never counts as empty.
+      - name: Read the published index
+        run: |
+          git fetch --depth=1 origin gh-pages
+          git show FETCH_HEAD:index.yaml > "$RUNNER_TEMP/index.yaml"
+
+      - name: List unpublished chart versions
+        id: list
+        run: |
+          charts=$(scripts/list-unpublished-charts.sh "$RUNNER_TEMP/index.yaml")
+          echo "charts=${charts//$'\n'/ }" >> "$GITHUB_OUTPUT"
+
+      - name: Summarize what would be published
+        env:
+          CHARTS: ${{ steps.list.outputs.charts }}
+        run: scripts/summarize-unpublished-charts.sh "$RUNNER_TEMP/index.yaml" >> "$GITHUB_STEP_SUMMARY"
+
+  test:
+    needs: detect
+    if: needs.detect.outputs.charts != ''
     uses: ./.github/workflows/lint-test.yaml
     with:
       all-charts: true
 
+  # Skipped whenever `test` is, so an empty list asks for no approval.
   release:
     needs: test
     runs-on: ubuntu-latest
     environment: release
+    # Here, not on the workflow: a run that waits for approval must not hold up later tests.
+    concurrency:
+      group: release
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
@@ -53,9 +89,24 @@ jobs:
         with:
           version: v3.17.1
 
+      # The index as it is now, not as `detect` saw it: a run approved late must not publish an older version.
+      # A release that a failed run left keeps its asset, so the index must get that archive's digest.
+      - name: Package the unpublished charts
+        id: package
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git fetch origin gh-pages
+          git show FETCH_HEAD:index.yaml > "$RUNNER_TEMP/index.yaml"
+          packaged=$(scripts/package-unpublished-charts.sh "$RUNNER_TEMP/index.yaml" .cr-release-packages)
+          echo "packaged=${packaged:+true}" >> "$GITHUB_OUTPUT"
+
+      # `cr upload` fails on an empty folder.
       - name: Run chart-releaser
+        if: steps.package.outputs.packaged == 'true'
         uses: helm/chart-releaser-action@92c6b97fa9f664492a2592e0d1d80bc6bf378957  # v1.9.0
         with:
+          skip_packaging: true
           # Without this, a re-run fails on the release that the first run already made.
           skip_existing: true
         env:
@@ -65,13 +116,79 @@ jobs:
         run: |
           git fetch origin gh-pages
           git show FETCH_HEAD:index.yaml > "$RUNNER_TEMP/index.yaml"
-          missing=0
-          for chart in charts/*/Chart.yaml; do  # with no charts the literal glob makes yq fail
-            name=$(yq -e '.name' "$chart")
-            version=$(yq -e '.version' "$chart")
-            if ! n="$name" v="$version" yq -e '.entries[strenv(n)][] | select(.version == strenv(v))' "$RUNNER_TEMP/index.yaml" > /dev/null; then
-              echo "::error::$name $version is not in the published index: re-run the failed jobs of its first release run, or bump the version"
-              missing=1
+          missing=$(scripts/list-unpublished-charts.sh "$RUNNER_TEMP/index.yaml")
+          if [[ -n "$missing" ]]; then
+            echo "::error::not in the published index: ${missing//$'\n'/ }. While main has this version, re-run the failed jobs" \
+              "(within 30 days) or start a new run; a release left without its archive must be deleted first, with its tag"
+            exit 1
+          fi
+
+      # Last, and for every chart on main, not only those packaged now: re-running the failed jobs then
+      # sets the notes and goes on to `sign-oci`.
+      - name: Set the release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: scripts/set-release-notes.sh
+
+  # A job of its own: chart-releaser downloads its binary without a checksum, so its job must not
+  # hold the signing rights.
+  sign-oci:
+    needs: [detect, release]
+    # !cancelled() drops the implicit success(), which a skipped `release` would fail.
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      (needs.release.result == 'success' ||
+      (needs.release.result == 'skipped' && github.event_name == 'workflow_dispatch' &&
+      needs.detect.result == 'success' && needs.detect.outputs.charts == ''))
+    runs-on: ubuntu-latest
+    concurrency:
+      group: sign-oci
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      # Push charts to GHCR, and sign them with the run's own identity (no key).
+      packages: write
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
+        with:
+          version: v3.17.1
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
+        with:
+          # The action's own default is v3.1.5.
+          cosign-release: v3.1.7
+
+      - name: Read the published index
+        run: |
+          git fetch --depth=1 origin gh-pages
+          git show FETCH_HEAD:index.yaml > "$RUNNER_TEMP/index.yaml"
+
+      # helm and cosign each keep their own registry credentials.
+      - name: Log in to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GHCR_TOKEN"
+          cosign login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GHCR_TOKEN"
+
+      - name: Publish and sign each chart on GHCR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo '## Signed OCI charts' >> "$GITHUB_STEP_SUMMARY"
+          for chart in charts/*/; do
+            if ! scripts/publish-chart-oci.sh "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts" "$chart" \
+              "$RUNNER_TEMP/index.yaml" >> "$GITHUB_STEP_SUMMARY"; then
+              echo "::error::$chart is not published and signed on GHCR. For a passing fault, re-run the failed jobs" \
+                "(within 30 days); for a bug, merge the fix and start a run by hand"
+              exit 1
             fi
           done
-          exit "$missing"

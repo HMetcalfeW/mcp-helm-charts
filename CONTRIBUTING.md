@@ -68,9 +68,13 @@ annotations:
 
 Set `artifacthub.io/containsSecurityUpdates: "true"` only on a version that contains a security fix, and remove it on the next one unless that is also a security fix.
 
+Every version, a chart's first included, also needs release notes in `docs/releases/<chart-name>-<version>.md`, which become the text of its GitHub release: highlights, upgrade steps and breaking changes, written for users. `make check-release-notes` fails without them, or above 125000 bytes. The folder is outside the chart, so editing notes needs no version bump. To change the notes of a published release, merge the edit and run `gh release edit <chart-name>-<version> --notes-file docs/releases/<chart-name>-<version>.md`.
+
 ## Publishing
 
-A merge to `main` publishes nothing. The maintainer starts the **Release Charts** workflow by hand from `main` (the Actions tab, or `gh workflow run release.yaml --ref main`). It runs the full test suite, installing every chart, then waits for approval of the `release` environment before [chart-releaser-action](https://github.com/helm/chart-releaser-action) publishes new versions to the Helm repository on GitHub Pages.
+A merge to `main` that raises a chart version starts the **Release Charts** workflow. Its run summary shows what will go out: each version, its release notes and a diff since the last release. It runs the full test suite, installing every chart, then waits for approval of the `release` environment before [chart-releaser-action](https://github.com/helm/chart-releaser-action) publishes to the Helm repository on GitHub Pages. The same job then sets the notes of each chart's GitHub release. A second job, `sign-oci`, then pushes each chart to `oci://ghcr.io/<owner>/charts` and signs it with cosign, keyless, if the archive has the digest in the published index. After a passing fault in either job, re-run the failed jobs. For a bug, merge the fix and start a run by hand: with nothing unpublished it goes straight to `sign-oci`, without approval, and signs the version of each chart on `main`. That run does not set release notes; use the `gh release edit` command above.
+
+When two runs wait, the maintainer rejects the older and approves the newer; the `release` job refuses a version lower than a published one, ignoring prerelease parts. A version stays unpublished, and later merges ask for approval again, until a run publishes it. To retry while `main` still has that version, re-run the failed jobs (GitHub allows that for 30 days) or start a new run with `gh workflow run release.yaml --ref main`. A release left without its archive must be deleted first, with its tag.
 
 ## Agent skills
 
