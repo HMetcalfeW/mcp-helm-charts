@@ -4,6 +4,91 @@ entries:
   - annotations:
       artifacthub.io/category: ai-machine-learning
       artifacthub.io/changes: |
+        - kind: added
+          description: priorityClassName and topologySpreadConstraints for the server pod; a constraint without a labelSelector gets the chart's selector labels
+        - kind: added
+          description: image.digest and helmTest.image.digest, which replace a digest in the tag
+        - kind: added
+          description: service.appProtocol for the http Service port
+        - kind: added
+          description: An opt-in NetworkPolicy under networkPolicy, which always admits the helm test pod
+        - kind: added
+          description: helm test passes a server that speaks only MCP 2026-07-28, which has no initialize; older servers get the same requests as before
+        - kind: changed
+          description: A passing helm test that lists tools names the MCP version, and a failure names the request and the server's error. A refused
+            first connection is retried for 10 seconds
+        - kind: added
+          description: An opt-in PodDisruptionBudget under podDisruptionBudget
+        - kind: added
+          description: An opt-in Gateway API v1 HTTPRoute under httpRoute
+        - kind: added
+          description: An opt-in HorizontalPodAutoscaler under autoscaling, for stateless servers
+        - kind: added
+          description: service.sessionAffinity; with ClientIP, a stateful or sse server may run several replicas
+        - kind: added
+          description: initContainers and extraContainers, which get the chart's container security context unless they set their own
+        - kind: added
+          description: hostAliases, dnsPolicy, dnsConfig, runtimeClassName, revisionHistoryLimit, minReadySeconds and deploymentAnnotations
+        - kind: added
+          description: image.registry and helmTest.image.registry, for registry mirrors
+        - kind: changed
+          description: global.imageRegistry and global.imagePullSecrets, ignored before, now apply to the server and helm test pods. The registry goes
+            before the repository of each of their images without its own, even one that names a host, and a value of the wrong type fails the install
+        - kind: changed
+          description: imagePullSecrets entries may be plain names, and a name listed twice is rendered once
+        - kind: changed
+          description: The Deployment now writes out the default strategy, so that Helm 4 can change it later
+        - kind: added
+          description: commonLabels on every object
+        - kind: added
+          description: config.files, mounted read-only from a ConfigMap
+        - kind: added
+          description: An opt-in PersistentVolumeClaim under persistence, kept on uninstall by default
+        - kind: added
+          description: service.nodePort, labels, internalTrafficPolicy, externalTrafficPolicy, trafficDistribution and loadBalancerClass
+        - kind: added
+          description: Presets for the GitHub, Perses and MCP Toolbox servers, pinned by digest
+      artifacthub.io/images: |
+        - name: supergateway
+          image: supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Chart source
+          url: https://github.com/HMetcalfeW/mcp-helm-charts/tree/main/charts/mcp-server
+        - name: Model Context Protocol
+          url: https://modelcontextprotocol.io
+    apiVersion: v2
+    appVersion: 4.5.0
+    created: "2026-12-24T04:03:31.726168678Z"
+    description: Generic Helm chart for deploying MCP servers on Kubernetes — supergateway
+      (stdio wrapper) or native (server speaks HTTP directly)
+    digest: 24f3967fe009e6dca494184692e24e84b43b949088bf68da2b7fdb881901c3b7
+    home: https://github.com/HMetcalfeW/mcp-helm-charts
+    keywords:
+    - mcp
+    - model-context-protocol
+    - supergateway
+    - stdio
+    - streamable-http
+    - sse
+    - fastmcp
+    - gateway-api
+    - github
+    maintainers:
+    - name: Hunter Metcalfe
+      url: https://github.com/HMetcalfeW
+    name: mcp-server
+    sources:
+    - https://github.com/HMetcalfeW/mcp-helm-charts
+    - https://hub.docker.com/r/supercorp/supergateway
+    - https://github.com/supercorp-ai/supergateway
+    type: application
+    urls:
+    - https://github.com/HMetcalfeW/mcp-helm-charts/releases/download/mcp-server-0.7.0/mcp-server-0.7.0.tgz
+    version: 0.7.0
+  - annotations:
+      artifacthub.io/category: ai-machine-learning
+      artifacthub.io/changes: |
         - kind: fixed
           description: A release name, name override, ServiceAccount name, Secret name or extra port name such as on, true or 1234 no longer fails the install
       artifacthub.io/images: |
@@ -258,4 +343,4 @@ entries:
     urls:
     - https://github.com/HMetcalfeW/mcp-helm-charts/releases/download/mcp-server-0.2.0/mcp-server-0.2.0.tgz
     version: 0.2.0
-generated: "2026-12-23T15:53:18.909440953Z"
+generated: "2026-12-24T04:03:31.726190789Z"
