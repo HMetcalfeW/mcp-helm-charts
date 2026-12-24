@@ -13,18 +13,26 @@ failures=0
 mkdir "$tmp/bin"
 cat >"$tmp/bin/gh" <<'STUB'
 #!/usr/bin/env bash
-# release edit TAG --notes-file FILE --repo R
+# api repos/R/releases/tags/TAG --jq .id: a published release only, here with the id id-TAG
+# api --method PATCH repos/R/releases/ID -F body=@FILE --silent
 set -euo pipefail
 printf 'gh %s\n' "$*" >>calls
-if [[ -n ${FAIL_EDIT:-} || $1 != release || $2 != edit || $4 != --notes-file || $6 != --repo || $7 != o/r ]]; then
-  echo 'HTTP 500' >&2
+if [[ $1 == api && $2 == repos/o/r/releases/tags/* && "$3 $4" == '--jq .id' ]]; then
+  tag="${2##*/}"
+  tag="${tag//%2B/+}"
+  if [[ ! -f releases/$tag ]]; then
+    echo '{"message":"Not Found","status":"404"}' # gh prints the body too
+    echo 'gh: Not Found (HTTP 404)' >&2
+    exit 1
+  fi
+  echo "id-$tag"
+elif [[ -z ${FAIL_EDIT:-} && "$1 $2 $3" == 'api --method PATCH' && $4 == repos/o/r/releases/id-* &&
+  $5 == -F && $6 == body=@* && $7 == --silent ]]; then
+  cat "${6#body=@}" >"releases/${4#repos/o/r/releases/id-}"
+else
+  echo 'gh: HTTP 500' >&2
   exit 1
 fi
-if [[ ! -f releases/$3 ]]; then
-  echo 'release not found' >&2
-  exit 1
-fi
-cat "$5" >"releases/$3"
 STUB
 chmod +x "$tmp/bin/gh"
 
@@ -35,7 +43,11 @@ chart() {
   printf '## %s %s\n' "$1" "$2" >"docs/releases/$1-$2.md"
   echo 'the chart description' >"releases/$1-$2"
 }
-edit() { printf 'gh release edit %s --notes-file %s/%s.md --repo o/r' "$1" "${2:-docs/releases}" "$1"; }
+find_id() { printf 'gh api repos/o/r/releases/tags/%s --jq .id' "${1//+/%2B}"; }
+edit() { # TAG [NOTES]: the calls that set its notes
+  printf '%s\ngh api --method PATCH repos/o/r/releases/id-%s -F body=@%s/%s.md --silent' \
+    "$(find_id "$1")" "$1" "${2:-docs/releases}" "$1"
+}
 body() { cat "releases/$1" 2>/dev/null || true; }
 
 # row STATUS WANT_ERR WANT_CALLS CHECK CHANGE [ARG...]: apply CHANGE to a tree with the charts demo and
@@ -72,9 +84,9 @@ row 0 '' "$both" "$set_both" ':'
 row 0 '' "$both${nl}$both" "$set_both" 'GITHUB_REPOSITORY=o/r PATH="$tmp/bin:$PATH" "$BASH" "$setter" >/dev/null 2>&1 || true'
 row 0 '' "$(edit demo-0.1.0 n)${nl}$(edit other-1.0.0+b.1 n)" "$set_both" 'mv charts c; mv docs/releases n' c n
 
-row 1 'cannot set the notes of the release demo-0.1.0' "$both" "$other_set && [[ ! -e releases/demo-0.1.0 ]]" \
+row 1 'cannot set the notes of the release demo-0.1.0' "$(find_id demo-0.1.0)${nl}$(edit other-1.0.0+b.1)" "$other_set && [[ ! -e releases/demo-0.1.0 ]]" \
   'rm releases/demo-0.1.0'
-row 1 'cannot set the notes of the release other-1.0.0+b.1' "$both" '[[ $(body demo-0.1.0) == "## demo 0.1.0" ]]' \
+row 1 'cannot set the notes of the release other-1.0.0+b.1' "$(edit demo-0.1.0)${nl}$(find_id other-1.0.0+b.1)" '[[ $(body demo-0.1.0) == "## demo 0.1.0" ]]' \
   'rm releases/other-1.0.0+b.1'
 row 1 'cannot set the notes of the release other-1.0.0+b.1' "$both" "$untouched" 'export FAIL_EDIT=1'
 unset FAIL_EDIT

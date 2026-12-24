@@ -1,4 +1,4 @@
-Scale it, route to it, give it storage, lock it down. 0.7.0 is the largest release of this chart so far. Every new feature is off by default, and the server image is unchanged (supergateway 4.5.0).
+Scale it, route to it, give it storage, lock it down. Every new feature is off by default, and the server image is unchanged (supergateway 4.5.0).
 
 0.6.0 was never published. Everything planned for it is here, so these are the changes since 0.5.2.
 
@@ -42,6 +42,8 @@ networkPolicy:
     - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: gateway-system}}
 ```
 
+It needs the Gateway API CRDs, metrics-server, and a Gateway listener whose `allowedRoutes` admits your namespace; by default a listener admits only its own. If the gateway's pods run in another namespace than the Gateway, admit that one in `allowFrom`.
+
 The chart adds no authentication. Put it in front of the server before you expose one outside the cluster.
 
 ## Upgrading from 0.5.x
@@ -51,7 +53,9 @@ helm repo update
 helm upgrade <release> mcp-helm-charts/mcp-server --version 0.7.0 --reset-then-reuse-values
 ```
 
-Most releases need no changes. The pod restarts only if you use `env`, or `secrets` without `existingSecret`. Check these three first:
+The command needs Helm 3.14 or newer. From 0.3.x, read [its upgrade notes](https://github.com/HMetcalfeW/mcp-helm-charts/blob/mcp-server-0.5.2/charts/mcp-server/README.md#upgrading-from-03x) first.
+
+Most releases need no changes. The pod restarts if you use `env`, or `secrets` without `existingSecret`, or if the first point below applies. Check these three:
 
 - **A parent chart sets `global.imageRegistry` or `global.imagePullSecrets`.** The chart ignored them before. They now apply to the server and test images.
 - **You patched the Deployment's strategy by hand.** Set it in `strategy` too, or Helm 3 resets it and Helm 4 reports a conflict.
@@ -62,7 +66,7 @@ Most releases need no changes. The pod restarts only if you use `env`, or `secre
 | Area | Settings |
 |---|---|
 | Scaling | `autoscaling`, `podDisruptionBudget`, `topologySpreadConstraints`, `priorityClassName` |
-| Networking | `httpRoute`, `networkPolicy`, `service.sessionAffinity`, `appProtocol`, `nodePort`, `labels`, `internalTrafficPolicy`, `externalTrafficPolicy`, `trafficDistribution`, `loadBalancerClass` |
+| Networking | `httpRoute`, `networkPolicy`; under `service`: `sessionAffinity`, `appProtocol`, `nodePort`, `labels`, `internalTrafficPolicy`, `externalTrafficPolicy`, `trafficDistribution`, `loadBalancerClass` |
 | Storage and files | `persistence`, `config.files` |
 | Pod | `initContainers`, `extraContainers`, `hostAliases`, `dnsPolicy`, `dnsConfig`, `runtimeClassName` |
 | Rollout | `minReadySeconds`, `revisionHistoryLimit`, `deploymentAnnotations` |

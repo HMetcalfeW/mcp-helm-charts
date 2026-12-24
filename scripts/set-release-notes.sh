@@ -23,7 +23,9 @@ releases="$("$(dirname "${BASH_SOURCE[0]}")/check-release-notes.sh" "$charts" "$
 status=0
 # the tags hold no spaces or glob characters
 for release in $releases; do
-  if ! gh release edit "$release" --notes-file "$notes/$release.md" --repo "$GITHUB_REPOSITORY"; then
+  # by the id of the published release: `gh release edit` can take a draft that a failed run left
+  if ! { id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/${release//+/%2B}" --jq .id)" &&
+    gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F "body=@$notes/$release.md" --silent; }; then
     echo "set-release-notes: cannot set the notes of the release $release" >&2
     status=1
   fi
