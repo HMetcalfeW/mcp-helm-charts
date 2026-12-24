@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Print, as Markdown, what a release would publish: the charts in $CHARTS (<name>=<version> words, from
-# list-unpublished-charts.sh), each with a diff link and its changes. Run from the repository root.
+# list-unpublished-charts.sh), each with a diff link and its release notes, from
+# docs/releases/<name>-<version>.md. Run from the repository root.
 # Usage: scripts/summarize-unpublished-charts.sh <index.yaml>
 # Also reads GITHUB_SERVER_URL, GITHUB_REPOSITORY and GITHUB_SHA.
 set -euo pipefail
@@ -28,6 +29,11 @@ Dir.glob('charts/*/Chart.yaml').sort.each do |path|
   name, version = chart.values_at('name', 'version')
   next unless listed.include?("#{name}=#{version}")
 
+  file = "docs/releases/#{name}-#{version}.md"
+  notes = File.file?(file) ? File.read(file) : ''
+  # the rules of check-release-notes.sh; the limit also keeps the step's summary well under 1 MiB
+  abort "#{file}: missing, empty or over 125000 bytes" if notes.b.strip.empty? || notes.bytesize > 125_000
+
   puts '', "### #{name} #{version}", ''
   last = entries.fetch(name, []).dig(0, 'version') # Helm sorts the highest version first
   # gh-pages is not protected, so its text is checked before it goes into Markdown
@@ -38,9 +44,7 @@ Dir.glob('charts/*/Chart.yaml').sort.each do |path|
   else
     puts 'Last published: none, this is the first release'
   end
-  changes = chart.dig('annotations', 'artifacthub.io/changes').to_s
-  changes = '(no artifacthub.io/changes)' if changes.strip.empty?
-  # an indented block, so nothing in the text is read as Markdown
-  puts '', changes.split(/\r\n?|\n/).map { |line| "    #{line}" }
+  # as Markdown, unescaped: the file is reviewed in this repository
+  puts '', notes
 end
 RUBY

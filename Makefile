@@ -63,6 +63,15 @@ check-presets: ## Test the preset checker, then lint, render and check every cha
 	bash scripts/check-presets.sh
 
 # ── Release Check ────────────────────────────────────────────────────────────
+.PHONY: check-release-notes
+check-release-notes: ## Test the release notes checker, then check that each chart version has its notes
+	bash scripts/tests/test-check-release-notes.sh
+	bash scripts/check-release-notes.sh
+
+.PHONY: test-set-release-notes
+test-set-release-notes: ## Test the script that sets the notes of each chart's GitHub release
+	bash scripts/tests/test-set-release-notes.sh
+
 .PHONY: test-list-unpublished-charts
 test-list-unpublished-charts: ## Test the script that lists unpublished chart versions
 	bash scripts/tests/test-list-unpublished-charts.sh
@@ -117,7 +126,7 @@ kind-teardown: ## Delete kind test cluster
 
 # ── CI ───────────────────────────────────────────────────────────────────────
 .PHONY: ci
-ci: lint test test-mcp-check test-alias test-install-charts test-list-unpublished-charts test-summarize-unpublished-charts test-publish-chart-oci test-package-unpublished-charts check-skills check-presets ## Run lint + unit + script + skill + preset checks (CI shortcut)
+ci: lint test test-mcp-check test-alias test-install-charts test-list-unpublished-charts test-summarize-unpublished-charts test-publish-chart-oci test-package-unpublished-charts test-set-release-notes check-skills check-presets check-release-notes ## Run lint + unit + script + skill + preset + release notes checks (CI shortcut)
 
 # ── Help ─────────────────────────────────────────────────────────────────────
 .PHONY: help

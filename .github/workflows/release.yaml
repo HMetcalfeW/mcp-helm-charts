@@ -123,6 +123,13 @@ jobs:
             exit 1
           fi
 
+      # Last, and for every chart on main, not only those packaged now: re-running the failed jobs then
+      # sets the notes and goes on to `sign-oci`.
+      - name: Set the release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: scripts/set-release-notes.sh
+
   # A job of its own: chart-releaser downloads its binary without a checksum, so its job must not
   # hold the signing rights.
   sign-oci:

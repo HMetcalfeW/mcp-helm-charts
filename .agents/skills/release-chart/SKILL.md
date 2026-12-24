@@ -40,15 +40,18 @@ commands and git rules. Do the work in a git worktree of its own.
    detail. For a security fix also add a `kind: security` entry and set
    `artifacthub.io/containsSecurityUpdates: "true"` in the same annotations block, for this
    version only.
-4. **Update the chart README** so the parameters table and examples match `values.yaml`.
+4. **Write the release notes** in `docs/releases/<name>-<version>.md`, the text of the GitHub
+   release. Write for users: highlights, upgrade steps and breaking changes. Claim only what
+   the diff and your checks show. `make ci` fails without the file.
+5. **Update the chart README** so the parameters table and examples match `values.yaml`.
    READMEs are hand-written today, so check each changed value by hand. If the repository
    later generates them, this step changes.
-5. **Update the other docs the change touches**: `NOTES.txt`, and the chart's line in the root
+6. **Update the other docs the change touches**: `NOTES.txt`, and the chart's line in the root
    `README.md` when the change alters what it says. If `ROADMAP.md` lists the chart, remove
    that entry when the chart is released.
-6. **Verify**: `make ci`; `make ct-lint` if `ct` is installed. Report anything not run.
+7. **Verify**: `make ci`; `make ct-lint` if `ct` is installed. Report anything not run.
    Do not run `make kind-test` unless the maintainer asked.
-7. **Hand off** per `AGENTS.md`: stage and give the commit commands, or, when a PR was
+8. **Hand off** per `AGENTS.md`: stage and give the commit commands, or, when a PR was
    requested, commit signed on your own branch and open a draft PR. The PR body states the
    old and new version, the bump reason, and the `verify-upstream` block if the image
    changed. Use a conventional title with the chart as scope, such as

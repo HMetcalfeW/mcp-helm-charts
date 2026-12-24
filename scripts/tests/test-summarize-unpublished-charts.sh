@@ -16,11 +16,16 @@ chart() {
 demo() { chart demo "$@"; }
 other() { chart other "$@"; }
 index() { printf '%s\n' "$@" >index.yaml; }
-# raised [LINE...]: demo 0.4.0, not yet published, with LINE... appended to its Chart.yaml
+# note NAME-VERSION [LINE...]: write docs/releases/NAME-VERSION.md
+note() { printf '%s\n' "${@:2}" >"docs/releases/$1.md"; }
+# raised: demo 0.4.0, not yet published, with its notes and a changelog annotation, which is not shown
 raised() {
-  demo 'name: demo' 'version: 0.4.0' "$@"
+  demo 'name: demo' 'version: 0.4.0' 'annotations:' '  artifacthub.io/changes: |' '    - kind: added'
+  note demo-0.4.0 "${text[@]}"
   list='demo=0.4.0'
 }
+# sized BYTES: notes of that size for demo 0.4.0
+sized() { head -c "$1" /dev/zero | tr '\0' a >docs/releases/demo-0.4.0.md; }
 
 # row STATUS WANT CHANGE [ARG...]: apply CHANGE to a published tree, then run with ARG (default index.yaml)
 # and $list as CHARTS. Status 0: stdout is exactly WANT. Otherwise stderr contains WANT and stdout links nothing.
@@ -30,7 +35,7 @@ row() {
   (($#)) || set -- index.yaml
   cd "$tmp"
   rm -rf work
-  mkdir work
+  mkdir -p work/docs/releases
   cd work
   list=''
   demo 'name: demo' 'version: 0.3.2'
@@ -53,32 +58,37 @@ row() {
   fi
 }
 
-# section NAME VERSION LAST LINE...: the expected block for one chart, LINE... being its changes
+# section NAME VERSION LAST LINE...: the expected block for one chart, LINE... being its notes
 section() {
   local last='Last published: none, this is the first release'
   [[ -z $3 ]] || last="Last published: $3 ([diff since that release](https://host.test/o/r/compare/$1-$3...abc123))"
   printf '\n### %s %s\n\n%s\n\n' "$1" "$2" "$last"
-  printf '    %s\n' "${@:4}"
+  printf '%s\n' "${@:4}"
 }
 title='## To be published'
 nl=$'\n'
-none='(no artifacthub.io/changes)'
-notes=('annotations:' '  artifacthub.io/changes: |' '    - kind: added' '      description: A thing')
-added=('- kind: added' '  description: A thing')
+# Markdown that must reach the summary as written
+text=('## Highlights' '' '- **Bold** · [link](https://host.test/x)' '' '```bash' '    helm upgrade' '```' '' '| a |' '|---|')
 
 row 0 'Nothing to publish: the index lists every chart version.' ':'
-row 0 "${title}${nl}$(section demo 0.4.0 0.3.2 "${added[@]}")" 'raised "${notes[@]}"'
-row 0 "${title}${nl}$(section new 0.1.0 '' "${added[@]}")" \
-  'chart new "name: new" "version: 0.1.0" "${notes[@]}"; list=new=0.1.0'
-row 0 "${title}${nl}$(section demo 0.4.0 0.3.2 "$none")" 'raised'
-row 0 "${title}${nl}$(section demo 0.4.0 0.3.2 "$none")" 'raised "annotations:" "  artifacthub.io/changes: \" \""'
-row 0 "${title}${nl}$(section demo 0.4.0 0.3.2 "$none")${nl}$(section other 1.1.0 1.0.0 "$none")" \
-  'raised; other "name: other" "version: 1.1.0"; list="demo=0.4.0 other=1.1.0"'
+row 0 "${title}${nl}$(section demo 0.4.0 0.3.2 "${text[@]}")" 'raised'
+row 0 "${title}${nl}$(section new 0.1.0 '' 'First release')" \
+  'chart new "name: new" "version: 0.1.0"; note new-0.1.0 "First release"; list=new=0.1.0'
+row 0 "${title}${nl}$(section demo 0.4.0 0.3.2 'No final newline')" \
+  'raised; printf "No final newline" >docs/releases/demo-0.4.0.md'
+row 0 "${title}${nl}$(section demo 0.4.0 0.3.2 "${text[@]}")${nl}$(section other 1.1.0 1.0.0 'Other notes')" \
+  'raised; other "name: other" "version: 1.1.0"; note other-1.1.0 "Other notes"; list="demo=0.4.0 other=1.1.0"'
+# only the notes of a listed version are read
+row 0 "${title}${nl}$(section demo 0.4.0 0.3.2 "${text[@]}")" 'raised; note other-1.0.0 "Old notes"'
+row 0 "${title}${nl}$(section demo 0.4.0 0.3.2 "$(printf '%125000s' '' | tr ' ' a)")" 'raised; sized 125000'
 
-# YAML double-quoted: \r and \n are real characters in the value
-hostile='# Heading\r\n<script>x</script>\r```\r\n[link](https://bad.test)\n\n```\r**bold**'
-row 0 "${title}${nl}$(section demo 0.4.0 0.3.2 '# Heading' '<script>x</script>' '```' '[link](https://bad.test)' '' '```' '**bold**')" \
-  'raised "annotations:" "  artifacthub.io/changes: \"${hostile}\""'
+bad_notes='docs/releases/demo-0.4.0.md: missing, empty or over'
+row 1 "$bad_notes" 'raised; rm docs/releases/demo-0.4.0.md'
+row 1 "$bad_notes" 'raised; mv docs/releases/demo-0.4.0.md docs/releases/demo-0.3.2.md'
+row 1 "$bad_notes" 'raised; rm docs/releases/demo-0.4.0.md; mkdir docs/releases/demo-0.4.0.md'
+row 1 "$bad_notes" 'raised; : >docs/releases/demo-0.4.0.md'
+row 1 "$bad_notes" 'raised; printf " \r\n\t\n" >docs/releases/demo-0.4.0.md'
+row 1 "$bad_notes" 'raised; sized 125001'
 
 # the index's highest version goes into a link, so anything unusual in it stops the run
 for bad in '"0.3.2) [x](https://bad.test"' '"<img src=x>"' '"0.3.2\n# x"' '"0.3.2\n"' '"a b"' '1.2'; do
