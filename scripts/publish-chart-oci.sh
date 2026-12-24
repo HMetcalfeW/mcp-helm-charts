@@ -22,6 +22,9 @@ index="$3"
 for tool in helm cosign gh ruby; do
   command -v "$tool" >/dev/null 2>&1 || fail "$tool not found"
 done
+script_dir="$(dirname "${BASH_SOURCE[0]}")"
+# shellcheck source=chart-provenance.sh
+source "$script_dir/chart-provenance.sh"
 
 # Print "<name> <version>" of a Chart.yaml.
 read_chart() {
@@ -45,35 +48,6 @@ puts %w[name version].map { |key|
 RUBY
 }
 
-# Fail unless the Helm index lists this version with the SHA-256 of the archive.
-check_index() { # INDEX NAME VERSION ARCHIVE
-  ruby -Eutf-8:utf-8 -ryaml -rdate -rdigest - "$@" <<'RUBY'
-# encoding: utf-8
-index_path, name, version, archive = ARGV
-begin
-  index = YAML.safe_load(File.read(index_path), permitted_classes: [Date, Time], aliases: true)
-rescue SystemCallError, ArgumentError, Psych::Exception => e
-  abort "#{index_path}: cannot be read as YAML: #{e.message}"
-end
-entries = index['entries'] if index.is_a?(Hash)
-abort "#{index_path}: not a Helm index: no entries mapping" unless entries.is_a?(Hash)
-releases = entries.fetch(name, [])
-unless releases.is_a?(Array) && releases.all? { |release| release.is_a?(Hash) }
-  abort "#{index_path}: entries.#{name} is not a list of releases"
-end
-
-entry = releases.find { |release| release['version'] == version }
-abort "#{index_path}: does not list #{name} #{version}" unless entry
-
-digest = entry['digest']
-unless digest.is_a?(String) && digest =~ /\A[0-9a-f]{64}\z/
-  abort "#{index_path}: #{name} #{version} has no SHA-256 digest"
-end
-actual = Digest::SHA256.file(archive).hexdigest
-abort "#{name}-#{version}.tgz has SHA-256 #{actual}, the index lists #{digest}" unless actual == digest
-RUBY
-}
-
 meta="$(read_chart "$chart/Chart.yaml")" || fail "cannot read the chart in $chart"
 read -r name version <<<"$meta"
 
@@ -93,14 +67,32 @@ gh release download "$release" --repo "$GITHUB_REPOSITORY" --pattern "$release.t
 check_index "$index" "$name" "$version" "$archive" ||
   fail "$release.tgz cannot be matched to the published index; nothing was pushed or signed"
 
+pull_args=(--version "$version" --destination "$work/pulled")
+# This version could complete its OCI publication after provenance was introduced.
+if [[ $release != mcp-server-0.7.0 ]]; then
+  assets="$(published_assets "$release")" || fail "cannot read the published release for $archive"
+  archive_digest="$(asset_digest "$assets" "$release.tgz")"
+  [[ $archive_digest =~ ^sha256:[0-9a-f]{64}$ ]] ||
+    fail "the GitHub release $release has no valid asset digest for $release.tgz"
+  [[ $archive_digest == "sha256:$(file_digest "$archive")" ]] ||
+    fail "the $release.tgz from gh is not the published one ($archive_digest)"
+  download_release_asset "$release" "$assets" "$release.tgz.prov" "$work/release"
+  "$script_dir/chart-provenance.sh" verify "$archive"
+  pull_args+=(--prov)
+fi
+
 # Only helm's own "not found" for this very tag means it is absent. Any other error stops here.
 status=0
-output="$(helm pull "$remote/$name" --version "$version" --destination "$work/pulled" 2>&1)" || status=$?
+output="$(helm pull "$remote/$name" "${pull_args[@]}" 2>&1)" || status=$?
 printf '%s\n' "$output" >&2
 if ((status == 0)); then
   pulled=("$work"/pulled/*.tgz)
   cmp -s "$archive" "${pulled[0]}" ||
     fail "$tagged exists and is not the $release.tgz of the GitHub release; a tag is never overwritten"
+  if [[ -f $archive.prov ]]; then
+    cmp -s "$archive.prov" "${pulled[0]}.prov" ||
+      fail "$tagged exists and its provenance differs from the GitHub release"
+  fi
 elif grep -Fxq "Error: $tagged: not found" <<<"$output"; then
   status=0
   output="$(helm push "$archive" "$remote" 2>&1)" || status=$?
@@ -110,8 +102,9 @@ else
   fail "cannot tell whether $tagged exists (helm pull exited $status); nothing was pushed"
 fi
 
-digest="$(sed -n 's/^Digest: //p' <<<"$output")"
-[[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || fail "helm printed no digest for $tagged"
+digest_line="$(sed -n '/^Digest:/p' <<<"$output" | sort -u)"
+[[ $digest_line =~ ^Digest:\ (sha256:[0-9a-f]{64})$ ]] || fail "helm printed no digest for $tagged or printed conflicting digests"
+digest="${BASH_REMATCH[1]}"
 
 # Signed and verified by digest, so that nothing can be swapped in under the tag.
 verify() {

@@ -32,6 +32,31 @@ The report is handled and the fix coordinated privately in the advisory. A chart
 
 This project is maintained by one person on a best-effort basis.
 
+## Helm provenance setup
+
+Activate provenance after the `mcp-server` 0.7.0 publication completes. Before merging the workflow,
+create a dedicated, passphrase-protected RSA OpenPGP signing key in an isolated GnuPG home. Use
+`MCP Helm Charts Release Signing` in its UID and give Helm a binary secret-key export compatible
+with Helm 3 and 4. Keep a private offline backup and a revocation certificate, with a plan for
+publishing the revocation if the key is compromised.
+
+- Review and commit only the armored public key as `keys/helm.asc` and its full uppercase primary
+  fingerprint as `keys/helm.fingerprint`. Distribute that fingerprint through an independent trusted
+  channel and publish the public key at a stable, versioned URL.
+- In the protected `release` environment, require maintainer approval and restrict deployments to
+  `main`. Set `HELM_SIGNING_KEYRING_B64` to the base64-encoded binary secret-key export and
+  `HELM_SIGNING_PASSPHRASE` to its passphrase. Keep both values out of the repository and logs.
+- On the next chart version bump, add the real public-key URL and fingerprint as
+  [the Artifact Hub signing-key annotation](https://artifacthub.io/docs/topics/annotations/helm/).
+- Rotate the public pin and environment secrets together before signing a new version. Preserve each
+  prior public key at its versioned URL and record the releases it signed. Keep the current chart's
+  key active until its GitHub and OCI publication completes, and publish revocations when required.
+
+The publisher reuses verified release pairs on retry. If a GitHub release is missing an asset or
+has an invalid pair, recover the original pair or have the maintainer remove the incomplete release
+and its tag before starting a new approved run. If a publisher retry has lost access to its approved
+artifact, start a new approved run.
+
 ## Withdrawn charts
 
 The `atlassian` chart was removed. Do not use versions 0.1.0 to 0.1.2: their `mcp/atlassian:latest` image lacks the v0.22.0 fixes, so anyone reaching the server can use your account with no login ([GHSA-vc8m-84rp-53hx](https://github.com/sooperset/mcp-atlassian/security/advisories/GHSA-vc8m-84rp-53hx)) or a made-up token ([GHSA-wrhw-j3f9-8vc6](https://github.com/sooperset/mcp-atlassian/security/advisories/GHSA-wrhw-j3f9-8vc6)).

@@ -53,6 +53,52 @@ The server must listen on `0.0.0.0` and on `server.port` (default `8000`).
 > [!WARNING]
 > The chart adds no authentication: by default, anything that can reach the Service can call your server's tools. See [No authentication](charts/mcp-server/README.md#no-authentication).
 
+## Verify a chart release
+
+For a release that includes a `.tgz.prov` asset, save its armored public key as `helm.asc` and get
+the expected full primary fingerprint through an independent trusted channel. Check that the
+entire file is a single `PGP PUBLIC KEY BLOCK`, then inspect the keys it contains.
+
+```bash
+gpg --show-keys --fingerprint helm.asc
+```
+
+Proceed only if GnuPG succeeds and reports exactly one `pub` entry, no secret keys, and a full
+primary fingerprint that matches the expected value. Convert the checked file to a binary keyring
+for Helm.
+
+```bash
+gpg --dearmor <helm.asc >helm-public.gpg
+```
+
+Set `version` to the signed chart version you want. Use the repository or OCI reference with
+`--verify` and point Helm at the binary keyring.
+
+```bash
+helm repo add mcp-helm-charts https://hmetcalfew.github.io/mcp-helm-charts
+helm repo update
+helm pull mcp-helm-charts/mcp-server --version "$version" --verify --keyring ./helm-public.gpg
+helm install fetch mcp-helm-charts/mcp-server --version "$version" --verify --keyring ./helm-public.gpg \
+  --set command="uvx mcp-server-fetch" --wait
+```
+
+```bash
+oci=oci://ghcr.io/hmetcalfew/charts/mcp-server
+helm pull "$oci" --version "$version" --verify --keyring ./helm-public.gpg
+helm install fetch "$oci" --version "$version" --verify --keyring ./helm-public.gpg \
+  --set command="uvx mcp-server-fetch" --wait
+```
+
+OCI also supports independent keyless verification with Cosign. Set `digest` to the OCI manifest
+digest of the release, including the `sha256:` prefix.
+
+```bash
+cosign verify \
+  --certificate-identity https://github.com/HMetcalfeW/mcp-helm-charts/.github/workflows/release.yaml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  "ghcr.io/hmetcalfew/charts/mcp-server@$digest"
+```
+
 ## Links
 
 - [Chart README](charts/mcp-server/README.md): configuration, parameters and upgrading

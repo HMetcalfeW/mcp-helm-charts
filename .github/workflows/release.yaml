@@ -1,7 +1,8 @@
 name: Release Charts
 
 # A merge that raises a chart version is tested, then waits for approval of the `release`
-# environment; `sign-oci` then puts the charts on GHCR. With nothing unpublished a push ends at
+# environment to sign the Helm packages. The publisher uses those packages, then `sign-oci` puts
+# them on GHCR. With nothing unpublished a push ends at
 # `detect`. A manual start is for retries: with nothing unpublished it goes on to `sign-oci`, which
 # signs what the index already lists, without approval.
 on:
@@ -61,15 +62,67 @@ jobs:
       all-charts: true
 
   # Skipped whenever `test` is, so an empty list asks for no approval.
-  release:
+  sign-helm:
     needs: test
     runs-on: ubuntu-latest
     environment: release
+    permissions:
+      contents: read
+    outputs:
+      charts: ${{ steps.preflight.outputs.charts }}
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
+        with:
+          version: v3.17.1
+
+      - name: Check unpublished charts and resolve dependencies
+        id: preflight
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git fetch --depth=1 origin gh-pages
+          git show FETCH_HEAD:index.yaml > "$RUNNER_TEMP/index.yaml"
+          charts=$(FRESH_CHARTS_FILE="$RUNNER_TEMP/fresh" scripts/package-unpublished-charts.sh \
+            "$RUNNER_TEMP/index.yaml" "$RUNNER_TEMP/preflight")
+          echo "charts=${charts//$'\n'/ }" >> "$GITHUB_OUTPUT"
+
+      - name: Sign fresh Helm charts and verify every pair
+        if: steps.preflight.outputs.charts != ''
+        env:
+          HELM_SIGNING_KEYRING_B64: ${{ secrets.HELM_SIGNING_KEYRING_B64 }}
+          HELM_SIGNING_PASSPHRASE: ${{ secrets.HELM_SIGNING_PASSPHRASE }}
+          CHARTS: ${{ steps.preflight.outputs.charts }}
+        run: |
+          scripts/chart-provenance.sh sign "$RUNNER_TEMP/preflight" "$RUNNER_TEMP/signed" \
+            charts "$CHARTS" "$(<"$RUNNER_TEMP/fresh")"
+
+      - name: Upload approved pairs
+        if: steps.preflight.outputs.charts != ''
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: helm-provenance-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/signed/
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+
+  release:
+    needs: sign-helm
+    runs-on: ubuntu-latest
     # Here, not on the workflow: a run that waits for approval must not hold up later tests.
     concurrency:
       group: release
       cancel-in-progress: false
     permissions:
+      actions: read
       contents: write
     steps:
       - name: Checkout
@@ -89,21 +142,44 @@ jobs:
         with:
           version: v3.17.1
 
-      # The index as it is now, not as `detect` saw it: a run approved late must not publish an older version.
-      # A release that a failed run left keeps its asset, so the index must get that archive's digest.
-      - name: Package the unpublished charts
+      - name: Require the approved artifact ID
+        if: needs.sign-helm.outputs.charts != ''
+        env:
+          ARTIFACT_ID: ${{ needs.sign-helm.outputs.artifact-id }}
+        run: |
+          if [[ ! "$ARTIFACT_ID" =~ ^[0-9]+$ ]]; then
+            echo '::error::The approved artifact ID is missing. Start a new approved run.'
+            exit 1
+          fi
+
+      - name: Download the approved pairs by ID
+        if: needs.sign-helm.outputs.charts != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          artifact-ids: ${{ needs.sign-helm.outputs.artifact-id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ github.run_id }}
+          path: ${{ runner.temp }}/signed
+          digest-mismatch: error
+
+      - name: Refresh the index and select verified pairs under the release lock
         id: package
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPROVED_CHARTS: ${{ needs.sign-helm.outputs.charts }}
         run: |
           git fetch origin gh-pages
           git show FETCH_HEAD:index.yaml > "$RUNNER_TEMP/index.yaml"
-          packaged=$(scripts/package-unpublished-charts.sh "$RUNNER_TEMP/index.yaml" .cr-release-packages)
-          echo "packaged=${packaged:+true}" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/signed"
+          charts=$(FRESH_CHARTS_FILE="$RUNNER_TEMP/fresh" scripts/package-unpublished-charts.sh \
+            "$RUNNER_TEMP/index.yaml" "$RUNNER_TEMP/preflight")
+          scripts/chart-provenance.sh select "$RUNNER_TEMP/preflight" "$RUNNER_TEMP/signed" \
+            .cr-release-packages "$charts" "$(<"$RUNNER_TEMP/fresh")" "$APPROVED_CHARTS"
+          echo "charts=${charts//$'\n'/ }" >> "$GITHUB_OUTPUT"
 
       # `cr upload` fails on an empty folder.
       - name: Run chart-releaser
-        if: steps.package.outputs.packaged == 'true'
+        if: steps.package.outputs.charts != ''
         uses: helm/chart-releaser-action@92c6b97fa9f664492a2592e0d1d80bc6bf378957  # v1.9.0
         with:
           skip_packaging: true
@@ -112,14 +188,18 @@ jobs:
         env:
           CR_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
 
-      - name: Check that the index lists every chart version
+      - name: Check the published index and release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PACKAGED_CHARTS: ${{ steps.package.outputs.charts }}
         run: |
           git fetch origin gh-pages
           git show FETCH_HEAD:index.yaml > "$RUNNER_TEMP/index.yaml"
+          scripts/chart-provenance.sh check-published "$RUNNER_TEMP/index.yaml" .cr-release-packages "$PACKAGED_CHARTS"
           missing=$(scripts/list-unpublished-charts.sh "$RUNNER_TEMP/index.yaml")
           if [[ -n "$missing" ]]; then
             echo "::error::not in the published index: ${missing//$'\n'/ }. While main has this version, re-run the failed jobs" \
-              "(within 30 days) or start a new run; a release left without its archive must be deleted first, with its tag"
+              "(within 30 days) or start a new run; a release left without its archive and provenance must be deleted first, with its tag"
             exit 1
           fi
 
@@ -130,8 +210,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: scripts/set-release-notes.sh
 
-  # A job of its own: chart-releaser downloads its binary without a checksum, so its job must not
-  # hold the signing rights.
+  # OCI uses the workflow's own OIDC identity. Helm signing credentials are scoped to sign-helm.
   sign-oci:
     needs: [detect, release]
     # !cancelled() drops the implicit success(), which a skipped `release` would fail.
