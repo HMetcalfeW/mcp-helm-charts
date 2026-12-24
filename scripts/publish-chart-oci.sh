@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Publish one chart to an OCI registry and sign it with cosign, keyless. The archive is the one of the
 # chart's GitHub release; it must have the SHA-256 that the published Helm index lists and hold what
-# the chart dir packages to. A tag that exists is never pushed over, so running it again completes the
-# work.
+# the chart dir packages to. A tag with another chart fails. A tag with this chart is left alone if
+# this workflow's signature on it verifies, and is pushed again if not, so running it again completes
+# the work. Only a digest that helm push returned in the same run is signed.
 # Prints a Markdown line with the reference and digest; everything else goes to stderr.
 # Usage: scripts/publish-chart-oci.sh oci://<registry>/<path> <chart dir> <index.yaml>
 # Reads GITHUB_REPOSITORY. Needs helm and cosign logged in to the registry, GH_TOKEN for gh,
@@ -99,26 +100,10 @@ helm package "$chart" --dependency-update --destination "$work/fresh" >&2 ||
 "$(dirname "${BASH_SOURCE[0]}")/compare-chart-archives.sh" "$work/fresh/$release.tgz" "$archive" ||
   fail "$release.tgz cannot be matched to the chart in $chart; nothing was pushed or signed"
 
-# Only helm's own "not found" for this very tag means it is absent. Any other error stops here.
-status=0
-output="$(helm pull "$remote/$name" --version "$version" --destination "$work/pulled" 2>&1)" || status=$?
-printf '%s\n' "$output" >&2
-if ((status == 0)); then
-  pulled=("$work"/pulled/*.tgz)
-  cmp -s "$archive" "${pulled[0]}" ||
-    fail "$tagged exists and is not the $release.tgz of the GitHub release; a tag is never overwritten"
-elif grep -Fxq "Error: $tagged: not found" <<<"$output"; then
-  status=0
-  output="$(helm push "$archive" "$remote" 2>&1)" || status=$?
-  printf '%s\n' "$output" >&2
-  ((status == 0)) || fail "helm push of $tagged failed"
-else
-  fail "cannot tell whether $tagged exists (helm pull exited $status); nothing was pushed"
-fi
-
-digest="$(sed -n 's/^Digest: //p' <<<"$output")"
-[[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || fail "helm printed no digest for $tagged"
-
+read_digest() { # from helm's output
+  digest="$(sed -n 's/^Digest: //p' <<<"$output")"
+  [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || fail "helm printed no digest for $tagged"
+}
 # Signed and verified by digest, so that nothing can be swapped in under the tag.
 verify() {
   cosign verify \
@@ -127,8 +112,33 @@ verify() {
     "$repository@$digest" >/dev/null
 }
 
-if ! verify; then
-  echo "publish-chart-oci: no signature of this workflow on $repository@$digest, signing" >&2
+# Only helm's own "not found" for this very tag means it is absent. Any other error stops here.
+signed=
+status=0
+output="$(helm pull "$remote/$name" --version "$version" --destination "$work/pulled" 2>&1)" || status=$?
+printf '%s\n' "$output" >&2
+if ((status == 0)); then
+  pulled=("$work"/pulled/*.tgz)
+  cmp -s "$archive" "${pulled[0]}" ||
+    fail "$tagged exists and is not the $release.tgz of the GitHub release; it is not overwritten"
+  read_digest
+  if verify; then
+    signed=1
+  else
+    echo "publish-chart-oci: no signature of this workflow on $repository@$digest, pushing again" >&2
+  fi
+elif ! grep -Fxq "Error: $tagged: not found" <<<"$output"; then
+  fail "cannot tell whether $tagged exists (helm pull exited $status); nothing was pushed"
+fi
+
+# helm pull shows only the chart in a manifest, which may hold more. So a pulled digest is never
+# signed: the archive is pushed, and what helm made from it is.
+if [[ -z $signed ]]; then
+  status=0
+  output="$(helm push "$archive" "$remote" 2>&1)" || status=$?
+  printf '%s\n' "$output" >&2
+  ((status == 0)) || fail "helm push of $tagged failed"
+  read_digest
   cosign sign --yes "$repository@$digest" >&2 || fail "cosign sign failed for $repository@$digest"
   verify || fail "$repository@$digest does not verify after signing"
 fi

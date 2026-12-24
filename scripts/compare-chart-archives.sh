@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fail unless two chart archives hold the same entries, each a tar header and its data. Whole headers
-# are compared, bar mtime and checksum, so that no two tar readers can see different names, types or
-# link targets. The released archive is untrusted and is not extracted.
+# are compared, bar mtime and checksum, which only have to be valid, so that no two tar readers can
+# see different names, types or link targets. The released archive is untrusted and is not extracted.
 # Usage: scripts/compare-chart-archives.sh FRESH RELEASED. Needs ruby.
 set -euo pipefail
 
@@ -11,6 +11,11 @@ set -euo pipefail
 }
 
 ruby -rzlib -rdigest - "$@" <<'RUBY'
+# a number in a tar header: octal digits, padded
+def octal(field)
+  field[/\A([0-7]+)[ \0]*\z/, 1]&.to_i(8)
+end
+
 def entries(path)
   tar = File.open(path, 'rb') do |io|
     gzip = Zlib::GzipReader.new(io, external_encoding: Encoding::BINARY)
@@ -28,10 +33,14 @@ def entries(path)
     raise 'truncated tar' unless header && header.bytesize == 512
     break if header.count("\0") == 512
 
-    size = header.byteslice(124, 12)[/\A([0-7]+)[ \0]*\z/, 1]
-    raise 'unreadable entry size' unless size
+    # helm rejects a bad checksum or mtime, and bsdtar skips the entry. The sum counts its own
+    # field as eight spaces.
+    sum = header.bytes.sum - header.byteslice(148, 8).bytes.sum + 8 * ' '.ord
+    raise 'bad header checksum' unless octal(header.byteslice(148, 8)) == sum
+    raise 'unreadable modification time' unless octal(header.byteslice(136, 12))
 
-    size = size.to_i(8)
+    size = octal(header.byteslice(124, 12))
+    raise 'unreadable entry size' unless size
     data = tar.byteslice(offset + 512, size)
     raise 'truncated tar' unless data && data.bytesize == size
 

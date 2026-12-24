@@ -13,15 +13,18 @@ failures=0
 export STATE="$tmp/state"
 REAL_HELM="$(command -v helm)" || { echo 'test-publish-chart-oci: helm not found' >&2; exit 1; }
 export REAL_HELM
-digest="sha256:$(printf 'a%.0s' {1..64})"
-export DIGEST="$digest"
+# the manifest digest of a tag that was there before, and the one helm push makes
+found="sha256:$(printf 'a%.0s' {1..64})"
+pushed="sha256:$(printf 'c%.0s' {1..64})"
+export FOUND="$found" PUSHED="$pushed"
 ref=ghcr.io/octo/charts/demo
 verify="cosign verify --certificate-identity https://github.com/Octo/charts-repo/.github/workflows/release.yaml@refs/heads/main \
---certificate-oidc-issuer https://token.actions.githubusercontent.com $ref@$digest"
-sign="cosign sign --yes $ref@$digest"
+--certificate-oidc-issuer https://token.actions.githubusercontent.com $ref@"
+sign="cosign sign --yes $ref@"
 
-# The stubs log each call to $STATE/calls. $STATE/registry holds one file per tag, $STATE/releases the
-# release assets, and $STATE/signed exists once the chart is signed. FAIL_* and NO_* variables break them.
+# The stubs log each call to $STATE/calls. $STATE/registry holds one file per tag, and its .digest
+# once pushed, $STATE/releases the release assets, and $STATE/signed the signed references. FAIL_* and
+# NO_* variables break them.
 mkdir "$tmp/bin"
 stub() { # NAME, body on stdin
   {
@@ -31,7 +34,7 @@ stub() { # NAME, body on stdin
   chmod +x "$tmp/bin/$1"
 }
 stub helm <<'STUB'
-report() { [[ -n ${NO_DIGEST:-} ]] || printf 'Digest: %s\n' "$DIGEST" >&2; }
+report() { [[ ${NO_DIGEST:-} == "$1" ]] || printf 'Digest: %s\n' "$2" >&2; } # VERB DIGEST
 case "$1" in
   package) exec "$REAL_HELM" "$@" ;;
   pull) # pull REMOTE/NAME --version V --destination DIR
@@ -47,7 +50,7 @@ case "$1" in
     fi
     cp "$STATE/registry/$name:$tag" "$6/$name-$4.tgz"
     echo "Pulled: $repository:$tag" >&2
-    report
+    report pull "$(cat "$STATE/registry/$name:$tag.digest" 2>/dev/null || echo "$FOUND")"
     ;;
   push) # push ARCHIVE REMOTE
     if [[ -n ${FAIL_PUSH:-} ]]; then
@@ -59,25 +62,26 @@ case "$1" in
     name="${base%%-[0-9]*}"
     version="${base#"$name"-}"
     cp "$2" "$STATE/registry/$name:${version//+/_}"
+    echo "$PUSHED" >"$STATE/registry/$name:${version//+/_}.digest"
     echo "Pushed: ${3#oci://}/$name:${version//+/_}" >&2
-    report
+    report push "$PUSHED"
     ;;
 esac
 STUB
 stub cosign <<'STUB'
 case "$1" in
-  verify)
-    if [[ -f $STATE/signed && -z ${FAIL_VERIFY:-} ]]; then
+  verify) # ... REF
+    if [[ -z ${FAIL_VERIFY:-} ]] && grep -Fxq -- "${!#}" "$STATE/signed" 2>/dev/null; then
       echo '[{"critical":{}}]'
     else
       echo 'Error: no signatures found' >&2
       exit 10
     fi
     ;;
-  sign)
+  sign) # --yes REF
     [[ -z ${FAIL_SIGN:-} ]] || exit 1
     echo 'tlog entry created'
-    touch "$STATE/signed"
+    echo "$3" >>"$STATE/signed"
     ;;
 esac
 STUB
@@ -133,6 +137,7 @@ write_index() { # VERSION DIGEST (empty: an entry without one)
     "  - version: $1" ${2:+"    digest: $2"} >index.yaml
 }
 published() { cp "$STATE/releases/demo-1.2.3/demo-1.2.3.tgz" "$STATE/registry/demo:1.2.3"; }
+signed() { echo "$ref@$1" >>"$STATE/signed"; } # DIGEST
 
 # run [ARG...]: run the publisher, keeping its status, stdout, stderr and calls
 run() {
@@ -153,10 +158,10 @@ check() { # LABEL CONDITION
 }
 count() { grep -c "^$1" <<<"$calls" || true; }
 verbs() { awk '{print $1 ($1 == "gh" ? "" : " " $2)}' <<<"$calls" | paste -s -d , -; }
-succeeds() { # LABEL VERBS [TAG]
+succeeds() { # LABEL VERBS DIGEST [TAG]
   check "$1" '[[ $status == 0 ]]'
   check "$1" "[[ \$(verbs) == '$2' ]]"
-  check "$1" "[[ \$out == '- \`$ref:${3:-1.2.3}\` \`$digest\`' ]]"
+  check "$1" "[[ \$out == '- \`$ref:${4:-1.2.3}\` \`$3\`' ]]"
 }
 # refuses LABEL MESSAGE PUSHES SIGNS: fails with MESSAGE, prints nothing for the summary
 refuses() {
@@ -165,44 +170,61 @@ refuses() {
   check "$1" "[[ \$(count 'helm push') == $3 && \$(count 'cosign sign') == $4 ]]"
 }
 
+# the verbs of the three ways through
+new='gh,helm package,helm pull,helm push,cosign sign,cosign verify'
+kept='gh,helm package,helm pull,cosign verify'
+again='gh,helm package,helm pull,cosign verify,helm push,cosign sign,cosign verify'
+
 # first publish: the release's own bytes are pushed, then signed and verified by digest
 fixture
 run
-succeeds 'first publish' 'gh,helm package,helm pull,helm push,cosign verify,cosign sign,cosign verify'
+succeeds 'first publish' "$new" "$pushed"
 check 'first publish: package' '[[ $calls == *"helm package charts/demo --dependency-update --destination "* ]]'
 check 'first publish: bytes' 'cmp -s "$STATE/releases/demo-1.2.3/demo-1.2.3.tgz" "$STATE/registry/demo:1.2.3"'
 check 'first publish: download' '[[ $calls == "gh release download demo-1.2.3 --repo Octo/charts-repo --pattern demo-1.2.3.tgz --dir "* ]]'
 check 'first publish: push' '[[ $calls == *"/release/demo-1.2.3.tgz oci://ghcr.io/octo/charts"* ]]'
-check 'first publish: sign by digest' 'grep -Fxq -- "$sign" <<<"$calls"'
-check 'first publish: verify by digest and identity' '[[ $(grep -Fxc -- "$verify" <<<"$calls") == 2 ]]'
+check 'first publish: sign by digest' 'grep -Fxq -- "$sign$pushed" <<<"$calls"'
+check 'first publish: verify by digest and identity' 'grep -Fxq -- "$verify$pushed" <<<"$calls"'
 
 # the same again: nothing to push or sign
 run
-succeeds 'published and signed' 'gh,helm package,helm pull,cosign verify'
+succeeds 'published and signed' "$kept" "$pushed"
 
+# there before this run and signed by this workflow
+fixture
+published
+signed "$found"
+run
+succeeds 'found signed' "$kept" "$found"
+
+# The same chart without a signature, from a failed run or from anyone else: its manifest may hold
+# more than the chart, so it is replaced and only the pushed digest is signed.
 fixture
 published
 run
-succeeds 'published, unsigned' 'gh,helm package,helm pull,cosign verify,cosign sign,cosign verify'
-check 'published, unsigned: sign by digest' 'grep -Fxq -- "$sign" <<<"$calls"'
+succeeds 'published, unsigned' "$again" "$pushed"
+check 'published, unsigned: verify what is there' 'grep -Fxq -- "$verify$found" <<<"$calls"'
+check 'published, unsigned: push the release' '[[ $calls == *"/release/demo-1.2.3.tgz oci://ghcr.io/octo/charts"* ]]'
+check 'published, unsigned: sign the push alone' '[[ $(grep "^cosign sign" <<<"$calls") == "$sign$pushed" ]]'
+check 'published, unsigned: verify the push' '[[ $calls == *"$sign$pushed"$'\''\n'\''"$verify$pushed" ]]'
 
 # a build part is + in the version and _ in the tag
 fixture
 chart_version 1.2.3+4
 run
-succeeds 'build part' 'gh,helm package,helm pull,helm push,cosign verify,cosign sign,cosign verify' 1.2.3_4
+succeeds 'build part' "$new" "$pushed" 1.2.3_4
 run
-succeeds 'build part, again' 'gh,helm package,helm pull,cosign verify' 1.2.3_4
+succeeds 'build part, again' "$kept" "$pushed" 1.2.3_4
 
-# a tag with other bytes is never pushed over, signed or not
+# a tag with another chart is never pushed over, signed or not
 fixture
 echo 'other bytes' >"$STATE/registry/demo:1.2.3"
 run
-refuses 'other bytes' 'a tag is never overwritten' 0 0
+refuses 'other bytes' 'it is not overwritten' 0 0
 check 'other bytes: untouched' '[[ $(<"$STATE/registry/demo:1.2.3") == "other bytes" ]]'
-touch "$STATE/signed"
+signed "$found"
 run
-refuses 'other bytes, signed' 'a tag is never overwritten' 0 0
+refuses 'other bytes, signed' 'it is not overwritten' 0 0
 
 # only the exact "not found" of this tag may lead to a push
 for error in \
@@ -239,7 +261,7 @@ unasked 'version not in the index' 'write_index 1.2.2 "$other"' 'does not list d
 unasked 'chart not in the index' 'echo "entries: {}" >index.yaml' 'does not list demo 1.2.3'
 unasked 'other digest' 'write_index 1.2.3 "$other"' "the index lists $other"
 unasked 'archive changed since it was indexed' 'echo more >>"$STATE/releases/demo-1.2.3/demo-1.2.3.tgz"' 'has SHA-256'
-unasked 'other digest, published and signed' 'published; touch "$STATE/signed"; write_index 1.2.3 "$other"' 'has SHA-256'
+unasked 'other digest, published and signed' 'published; signed "$found"; write_index 1.2.3 "$other"' 'has SHA-256'
 unasked 'no digest in the entry' 'write_index 1.2.3 ""' 'has no SHA-256 digest'
 unasked 'short digest in the entry' 'write_index 1.2.3 abc' 'has no SHA-256 digest'
 unasked 'number as digest' 'write_index 1.2.3 123' 'has no SHA-256 digest'
@@ -250,44 +272,59 @@ unasked 'index is not a mapping' 'echo "- demo" >index.yaml' 'no entries mapping
 unasked 'entries of the chart not a list' 'printf "%s\n" "entries:" "  demo: 1.2.3" >index.yaml' 'is not a list of releases'
 unasked 'release not a mapping' 'printf "%s\n" "entries:" "  demo: [1.2.3]" >index.yaml' 'is not a list of releases'
 
-fixture
-export NO_DIGEST=1
-run
-refuses 'no digest after push' 'printed no digest' 1 0
-run
-refuses 'no digest after pull' 'printed no digest' 0 0
+# helm prints no digest, or no whole one: nothing is signed, not even a digest pulled before
+for there in no yes; do
+  for digest in none short; do
+    fixture
+    [[ $there == no ]] || published
+    if [[ $digest == none ]]; then export NO_DIGEST=push; else export PUSHED=sha256:abc; fi
+    run
+    refuses "push digest $digest, tag there: $there" 'printed no digest' 1 0
+    export PUSHED="$pushed"
+  done
+done
+for digest in none short; do
+  fixture
+  published
+  if [[ $digest == none ]]; then export NO_DIGEST=pull; else export FOUND=sha256:abc; fi
+  run
+  refuses "pull digest $digest" 'printed no digest' 0 0
+  export FOUND="$found"
+done
 
-fixture
-export DIGEST=sha256:abc
-run
-refuses 'short digest' 'printed no digest' 1 0
-export DIGEST="$digest"
+# each failure, then a re-run that completes the work; a tag left unsigned is pushed again
+for there in no yes; do
+  first="$new"
+  [[ $there == no ]] || first="$again"
 
-# each failure, then a re-run that completes the work
-fixture
-export FAIL_PUSH=1
-run
-refuses 'push fails' 'helm push of' 1 0
-unset FAIL_PUSH
-run
-succeeds 're-run after a failed push' 'gh,helm package,helm pull,helm push,cosign verify,cosign sign,cosign verify'
+  fixture
+  [[ $there == no ]] || published
+  export FAIL_PUSH=1
+  run
+  refuses "push fails, tag there: $there" 'helm push of' 1 0
+  unset FAIL_PUSH
+  run
+  succeeds "re-run after a failed push, tag there: $there" "$first" "$pushed"
 
-fixture
-export FAIL_SIGN=1
-run
-refuses 'sign fails' 'cosign sign failed' 1 1
-unset FAIL_SIGN
-run
-succeeds 're-run after a failed sign' 'gh,helm package,helm pull,cosign verify,cosign sign,cosign verify'
+  fixture
+  [[ $there == no ]] || published
+  export FAIL_SIGN=1
+  run
+  refuses "sign fails, tag there: $there" 'cosign sign failed' 1 1
+  unset FAIL_SIGN
+  run
+  succeeds "re-run after a failed sign, tag there: $there" "$again" "$pushed"
 
-fixture
-export FAIL_VERIFY=1
-run
-refuses 'verify fails after signing' 'does not verify after signing' 1 1
-check 'verify fails after signing: verified twice' '[[ $(count "cosign verify") == 2 ]]'
-unset FAIL_VERIFY
-run
-succeeds 're-run after a failed verify' 'gh,helm package,helm pull,cosign verify'
+  fixture
+  [[ $there == no ]] || published
+  export FAIL_VERIFY=1
+  run
+  refuses "verify fails after signing, tag there: $there" 'does not verify after signing' 1 1
+  check "verify fails after signing, tag there: $there" '[[ $calls == *"$sign$pushed"$'\''\n'\''"$verify$pushed" ]]'
+  unset FAIL_VERIFY
+  run
+  succeeds "re-run after a failed verify, tag there: $there" "$kept" "$pushed"
+done
 
 # the index vouches for the archive, but it is not the chart here: the registry is not even asked
 unmatched() { # LABEL CHANGE REASON [MESSAGE]
@@ -303,7 +340,7 @@ unmatched 'added file' "tamper 'echo extra >charts/demo/templates/extra.yaml'" '
 unmatched 'removed file' "tamper 'rm charts/demo/templates/cm.yaml'" 'the archives differ'
 unmatched 'chart changed since its release' 'echo key: other >charts/demo/values.yaml' 'the archives differ'
 unmatched 'changed file, published and signed' \
-  "tamper 'echo key: other >charts/demo/values.yaml'; published; touch \"\$STATE/signed\"" 'the archives differ'
+  "tamper 'echo key: other >charts/demo/values.yaml'; published; signed \"\$found\"" 'the archives differ'
 unmatched 'unreadable archive' \
   'echo junk >"$STATE/releases/demo-1.2.3/demo-1.2.3.tgz"; write_index 1.2.3 "$(sha256 "$STATE/releases/demo-1.2.3/demo-1.2.3.tgz")"' \
   'cannot read an archive'

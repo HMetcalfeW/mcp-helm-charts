@@ -69,18 +69,24 @@ def field(header, at, length, value)
   header[at, length] = value.b.ljust(length, "\0")
 end
 
+# rewrite the checksum of the header that the bytes start with
+def seal(bytes)
+  bytes[148, 8] = ' ' * 8
+  bytes[148, 8] = format("%06o\0 ", bytes.byteslice(0, 512).bytes.sum)
+end
+
 def block(header, data)
   header = header.dup
   field(header, 124, 12, format('%011o', data.bytesize))
   field(header, 136, 12, format('%011o', 1_000_000_000))
-  header[148, 8] = ' ' * 8
-  header[148, 8] = format("%06o\0 ", header.bytes.sum)
+  seal(header)
   header + data + "\0".b * (-data.bytesize % 512)
 end
 
-def gz(bytes)
+def gz(bytes, comment = nil)
   io = StringIO.new(''.b)
   writer = Zlib::GzipWriter.new(io)
+  writer.comment = comment if comment
   writer.write(bytes)
   writer.close
   io.string
@@ -107,6 +113,11 @@ when 'split name' # the same full name to a reader that always joins the prefix 
 when 'link' then field(header, 157, 100, 'values.yaml')
 when 'type' then header[156] = '2'
 when 'mode' then field(header, 100, 8, '0000755')
+when 'dangling PAX header' # one with no entry after it
+  pax = [header.dup, "9 path=x\n".b]
+  field(pax[0], 0, 100, 'PaxHeaders.0/extra')
+  pax[0][156] = 'x'
+  entries << pax
 when 'swapped PAX headers'
   first, second = entries.each_index.select { |i| entries[i][0][156] == 'x' }
   abort 'helm wrote no two PAX headers' unless second
@@ -118,11 +129,26 @@ out =
   case change
   when 'second gzip member' then gz(blocks) + gz(block(*extra) + ending)
   when 'bytes after the gzip' then gz(blocks + ending) + 'junk'
+  when 'second member at a read boundary'
+    # padded so that the gzip reader reads no further than the stream, and only the file shows the rest
+    padding = -(gz(blocks + ending).bytesize + 1) % 65_536
+    gz(blocks + ending, 'x' * padding) + gz(block(*extra) + ending)
   when 'entry after the end' then gz(blocks + ending + block(*extra))
   when 'no end' then gz(blocks)
   when 'cut' then gz(blocks.byteslice(0, blocks.bytesize - 700))
   when 'size' # base-256, which tar readers take and this one refuses
     field(blocks, 124, 12, "\x80".b)
+    seal(blocks)
+    gz(blocks + ending)
+  when 'bad checksum'
+    blocks[148, 6] = format('%06o', blocks[148, 6].to_i(8) + 1)
+    gz(blocks + ending)
+  when 'garbage checksum'
+    field(blocks, 148, 8, 'checksum')
+    gz(blocks + ending)
+  when 'garbage mtime'
+    field(blocks, 136, 12, 'yesterday')
+    seal(blocks)
     gz(blocks + ending)
   when 'not gzip' then 'not an archive'
   else gz(blocks + ending)
@@ -235,7 +261,8 @@ differs() { # CHANGE REASON
   refuses "$1" 'holds another chart than charts/demo: bump the version'
   check "$1: reason" "[[ \$err == *'$2'* ]]"
 }
-for change in content longer extra missing duplicate 'replaced by a duplicate' renamed 'split name' link type mode; do
+for change in content longer extra missing duplicate 'replaced by a duplicate' renamed 'split name' link type mode \
+  'dangling PAX header'; do
   differs "$change" 'the archives differ'
 done
 differs 'second gzip member' 'data after the gzip stream'
@@ -243,7 +270,11 @@ differs 'bytes after the gzip' 'data after the gzip stream'
 differs 'entry after the end' 'data after the end of the tar'
 differs 'no end' 'truncated tar'
 differs 'cut' 'truncated tar'
+differs 'second member at a read boundary' 'data after the gzip stream'
 differs 'size' 'unreadable entry size'
+differs 'bad checksum' 'bad header checksum'
+differs 'garbage checksum' 'bad header checksum'
+differs 'garbage mtime' 'unreadable modification time'
 differs 'not gzip' 'cannot read an archive'
 
 # the comparison on its own: without both archives it must not pass
