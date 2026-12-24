@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Publish one chart to an OCI registry and sign it with cosign, keyless. The archive is the one of the
-# chart's GitHub release and must have the SHA-256 that the published Helm index lists. A tag that
-# exists is never pushed over, so running it again completes the work.
+# chart's GitHub release; it must have the SHA-256 that the published Helm index lists and hold what
+# the chart dir packages to. A tag that exists is never pushed over, so running it again completes the
+# work.
 # Prints a Markdown line with the reference and digest; everything else goes to stderr.
 # Usage: scripts/publish-chart-oci.sh oci://<registry>/<path> <chart dir> <index.yaml>
 # Reads GITHUB_REPOSITORY. Needs helm and cosign logged in to the registry, GH_TOKEN for gh,
@@ -83,7 +84,7 @@ tagged="$repository:${version//+/_}" # helm writes + as _ in a tag
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/publish-chart-oci.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
-mkdir "$work/release" "$work/pulled"
+mkdir "$work/release" "$work/fresh" "$work/pulled"
 
 archive="$work/release/$release.tgz"
 gh release download "$release" --repo "$GITHUB_REPOSITORY" --pattern "$release.tgz" --dir "$work/release" >&2 ||
@@ -92,6 +93,11 @@ gh release download "$release" --repo "$GITHUB_REPOSITORY" --pattern "$release.t
 # Before any registry call: only what the Helm repository serves is pushed or signed.
 check_index "$index" "$name" "$version" "$archive" ||
   fail "$release.tgz cannot be matched to the published index; nothing was pushed or signed"
+# Write access is enough to change the release and the index together, but not `main`.
+helm package "$chart" --dependency-update --destination "$work/fresh" >&2 ||
+  fail "helm package of $chart failed; nothing was pushed or signed"
+"$(dirname "${BASH_SOURCE[0]}")/compare-chart-archives.sh" "$work/fresh/$release.tgz" "$archive" ||
+  fail "$release.tgz cannot be matched to the chart in $chart; nothing was pushed or signed"
 
 # Only helm's own "not found" for this very tag means it is absent. Any other error stops here.
 status=0

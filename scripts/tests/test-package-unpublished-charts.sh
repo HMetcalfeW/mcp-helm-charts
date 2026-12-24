@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests for scripts/package-unpublished-charts.sh, with helm and a stub gh.
-# PACKAGER=/path runs them against another copy, with list-unpublished-charts.sh next to it.
+# PACKAGER=/path runs them against another copy, with list-unpublished-charts.sh and
+# compare-chart-archives.sh next to it.
 # shellcheck disable=SC2016 # stub bodies are literal, and each case's change is eval'd inside its fixture
 # shellcheck disable=SC2034 # some variables are read only by eval'd conditions
 set -euo pipefail
@@ -244,6 +245,22 @@ differs 'no end' 'truncated tar'
 differs 'cut' 'truncated tar'
 differs 'size' 'unreadable entry size'
 differs 'not gzip' 'cannot read an archive'
+
+# the comparison on its own: without both archives it must not pass
+compare="$(dirname "$packager")/compare-chart-archives.sh"
+fixture
+release demo-1.2.3
+cp "$(released demo-1.2.3)" copy.tgz
+for args in '' 'copy.tgz' 'copy.tgz copy.tgz copy.tgz' 'copy.tgz copy.tgz' 'copy.tgz none.tgz'; do
+  status=0
+  # shellcheck disable=SC2086 # split into arguments
+  output="$("$compare" $args 2>&1)" || status=$?
+  case "$args" in
+    'copy.tgz copy.tgz') check 'compare: equal' '[[ $status == 0 && -z $output ]]' ;;
+    'copy.tgz none.tgz') check 'compare: no such file' '[[ $status != 0 && $output == "cannot read an archive: "* ]]' ;;
+    *) check "compare: arguments '$args'" '[[ $status == 2 && $output == usage:* ]]' ;;
+  esac
+done
 
 # names too long for a tar header go into PAX headers, which have to stay with their entries
 long="$(printf 'n%.0s' {1..120})"

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Tests for scripts/publish-chart-oci.sh, with stub helm, cosign and gh. PUBLISHER=/path runs them against another copy.
+# Tests for scripts/publish-chart-oci.sh, with stub helm, cosign and gh; `helm package` is the real one.
+# PUBLISHER=/path runs them against another copy, with compare-chart-archives.sh next to it.
 # shellcheck disable=SC2016 # stub bodies are literal, and each case's change is eval'd inside its fixture
 # shellcheck disable=SC2034 # some variables are read only by eval'd conditions
 set -euo pipefail
@@ -10,6 +11,8 @@ trap 'rm -rf "$tmp"' EXIT
 failures=0
 
 export STATE="$tmp/state"
+REAL_HELM="$(command -v helm)" || { echo 'test-publish-chart-oci: helm not found' >&2; exit 1; }
+export REAL_HELM
 digest="sha256:$(printf 'a%.0s' {1..64})"
 export DIGEST="$digest"
 ref=ghcr.io/octo/charts/demo
@@ -30,6 +33,7 @@ stub() { # NAME, body on stdin
 stub helm <<'STUB'
 report() { [[ -n ${NO_DIGEST:-} ]] || printf 'Digest: %s\n' "$DIGEST" >&2; }
 case "$1" in
+  package) exec "$REAL_HELM" "$@" ;;
   pull) # pull REMOTE/NAME --version V --destination DIR
     name="${2##*/}" repository="${2#oci://}"
     tag="${4//+/_}"
@@ -92,17 +96,34 @@ STUB
 fixture() {
   cd "$tmp"
   rm -rf work "$STATE"
-  mkdir -p work/charts/demo "$STATE/registry" "$STATE/releases"
+  mkdir -p work/charts/demo/templates "$STATE/registry" "$STATE/releases"
   cd work
+  echo 'key: value' >charts/demo/values.yaml
+  printf '%s\n' 'apiVersion: v1' 'kind: ConfigMap' 'metadata: {name: x}' >charts/demo/templates/cm.yaml
   chart_version 1.2.3
   : >"$STATE/calls"
   unset FAIL_PULL FAIL_PUSH FAIL_SIGN FAIL_VERIFY NO_DIGEST NO_ASSET
 }
 chart_version() { # VERSION
-  printf '%s\n' 'name: demo' "version: $1" >charts/demo/Chart.yaml
-  mkdir -p "$STATE/releases/demo-$1"
-  printf 'archive of demo %s\n' "$1" >"$STATE/releases/demo-$1/demo-$1.tgz"
-  write_index "$1" "$(sha256 "$STATE/releases/demo-$1/demo-$1.tgz")"
+  printf '%s\n' 'apiVersion: v2' 'name: demo' "version: $1" >charts/demo/Chart.yaml
+  release "$1"
+}
+# release VERSION: the GitHub release gets the chart as it is now, recompressed so that a fresh archive
+# differs in bytes, and the index its digest
+release() {
+  local archive="$STATE/releases/demo-$1/demo-$1.tgz"
+  helm package charts/demo --destination "${archive%/*}" >/dev/null
+  gzip -dc "$archive" | gzip -n >"$archive.new"
+  mv "$archive.new" "$archive"
+  write_index "$1" "$(sha256 "$archive")"
+}
+# tamper CHANGE: release and index rewritten to a changed chart, the chart dir left as it was
+tamper() {
+  cp -R charts/demo "$tmp/original"
+  eval "$1"
+  release 1.2.3
+  rm -r charts/demo
+  mv "$tmp/original" charts/demo
 }
 sha256() { ruby -rdigest -e 'print Digest::SHA256.file(ARGV.first).hexdigest' "$1"; }
 # index.yaml lists an older release first, so the entry has to be picked by its version
@@ -147,7 +168,8 @@ refuses() {
 # first publish: the release's own bytes are pushed, then signed and verified by digest
 fixture
 run
-succeeds 'first publish' 'gh,helm pull,helm push,cosign verify,cosign sign,cosign verify'
+succeeds 'first publish' 'gh,helm package,helm pull,helm push,cosign verify,cosign sign,cosign verify'
+check 'first publish: package' '[[ $calls == *"helm package charts/demo --dependency-update --destination "* ]]'
 check 'first publish: bytes' 'cmp -s "$STATE/releases/demo-1.2.3/demo-1.2.3.tgz" "$STATE/registry/demo:1.2.3"'
 check 'first publish: download' '[[ $calls == "gh release download demo-1.2.3 --repo Octo/charts-repo --pattern demo-1.2.3.tgz --dir "* ]]'
 check 'first publish: push' '[[ $calls == *"/release/demo-1.2.3.tgz oci://ghcr.io/octo/charts"* ]]'
@@ -156,21 +178,21 @@ check 'first publish: verify by digest and identity' '[[ $(grep -Fxc -- "$verify
 
 # the same again: nothing to push or sign
 run
-succeeds 'published and signed' 'gh,helm pull,cosign verify'
+succeeds 'published and signed' 'gh,helm package,helm pull,cosign verify'
 
 fixture
 published
 run
-succeeds 'published, unsigned' 'gh,helm pull,cosign verify,cosign sign,cosign verify'
+succeeds 'published, unsigned' 'gh,helm package,helm pull,cosign verify,cosign sign,cosign verify'
 check 'published, unsigned: sign by digest' 'grep -Fxq -- "$sign" <<<"$calls"'
 
 # a build part is + in the version and _ in the tag
 fixture
 chart_version 1.2.3+4
 run
-succeeds 'build part' 'gh,helm pull,helm push,cosign verify,cosign sign,cosign verify' 1.2.3_4
+succeeds 'build part' 'gh,helm package,helm pull,helm push,cosign verify,cosign sign,cosign verify' 1.2.3_4
 run
-succeeds 'build part, again' 'gh,helm pull,cosign verify' 1.2.3_4
+succeeds 'build part, again' 'gh,helm package,helm pull,cosign verify' 1.2.3_4
 
 # a tag with other bytes is never pushed over, signed or not
 fixture
@@ -248,7 +270,7 @@ run
 refuses 'push fails' 'helm push of' 1 0
 unset FAIL_PUSH
 run
-succeeds 're-run after a failed push' 'gh,helm pull,helm push,cosign verify,cosign sign,cosign verify'
+succeeds 're-run after a failed push' 'gh,helm package,helm pull,helm push,cosign verify,cosign sign,cosign verify'
 
 fixture
 export FAIL_SIGN=1
@@ -256,7 +278,7 @@ run
 refuses 'sign fails' 'cosign sign failed' 1 1
 unset FAIL_SIGN
 run
-succeeds 're-run after a failed sign' 'gh,helm pull,cosign verify,cosign sign,cosign verify'
+succeeds 're-run after a failed sign' 'gh,helm package,helm pull,cosign verify,cosign sign,cosign verify'
 
 fixture
 export FAIL_VERIFY=1
@@ -265,7 +287,27 @@ refuses 'verify fails after signing' 'does not verify after signing' 1 1
 check 'verify fails after signing: verified twice' '[[ $(count "cosign verify") == 2 ]]'
 unset FAIL_VERIFY
 run
-succeeds 're-run after a failed verify' 'gh,helm pull,cosign verify'
+succeeds 're-run after a failed verify' 'gh,helm package,helm pull,cosign verify'
+
+# the index vouches for the archive, but it is not the chart here: the registry is not even asked
+unmatched() { # LABEL CHANGE REASON [MESSAGE]
+  fixture
+  eval "$2"
+  run
+  refuses "$1" "${4:-demo-1.2.3.tgz cannot be matched to the chart in charts/demo}" 0 0
+  check "$1: reason" "[[ \$err == *'$3'* && \$err == *'nothing was pushed or signed'* ]]"
+  check "$1: no registry call" "[[ \$(verbs) == 'gh,helm package' ]]"
+}
+unmatched 'changed file' "tamper 'echo key: other >charts/demo/values.yaml'" 'the archives differ'
+unmatched 'added file' "tamper 'echo extra >charts/demo/templates/extra.yaml'" 'the archives differ'
+unmatched 'removed file' "tamper 'rm charts/demo/templates/cm.yaml'" 'the archives differ'
+unmatched 'chart changed since its release' 'echo key: other >charts/demo/values.yaml' 'the archives differ'
+unmatched 'changed file, published and signed' \
+  "tamper 'echo key: other >charts/demo/values.yaml'; published; touch \"\$STATE/signed\"" 'the archives differ'
+unmatched 'unreadable archive' \
+  'echo junk >"$STATE/releases/demo-1.2.3/demo-1.2.3.tgz"; write_index 1.2.3 "$(sha256 "$STATE/releases/demo-1.2.3/demo-1.2.3.tgz")"' \
+  'cannot read an archive'
+unmatched 'helm package fails' 'echo "key: [" >charts/demo/values.yaml' 'Error:' 'helm package of charts/demo failed'
 
 # bad input: nothing is called
 rejects() { # LABEL CHANGE MESSAGE [ARG...]
