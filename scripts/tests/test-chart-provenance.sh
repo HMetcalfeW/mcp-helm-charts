@@ -85,6 +85,35 @@ done
 cp trusted.asc keys/helm.asc
 cp trusted.fingerprint keys/helm.fingerprint
 
+reviewed_key="$repo/keys/helm.asc"
+reviewed_pin="$(<"$repo/keys/helm.fingerprint")"
+key_records="$("${gpg_fixture[@]}" --with-colons --show-keys "$reviewed_key")"
+primary="$(awk -F: '$1 == "pub" { print $1; primary = 1 }
+  $1 == "sec" || $1 == "ssb" { print $1 }
+  $1 == "fpr" && primary { print $10; primary = 0 }' <<<"$key_records")"
+[[ $reviewed_pin =~ ^[0-9A-F]{40}$ && $primary == $'pub\n'"$reviewed_pin" ]] ||
+  fail 'the reviewed Helm public key does not match its fingerprint pin'
+
+ruby -ryaml -rdigest - "$repo" "$reviewed_pin" "$(<other.fingerprint)" <<'RUBY'
+repo, fingerprint, other_fingerprint = ARGV
+chart = YAML.safe_load(File.read(File.join(repo, 'charts/mcp-server/Chart.yaml')))
+annotation = YAML.safe_load(chart.fetch('annotations').fetch('artifacthub.io/signKey'))
+immutable_url = %r{\Ahttps://raw\.githubusercontent\.com/HMetcalfeW/mcp-helm-charts/[0-9a-f]{40}/keys/helm\.asc\z}
+matches_key = ->(entry) do
+  entry.is_a?(Hash) && entry['fingerprint'] == fingerprint && immutable_url.match?(entry['url'].to_s)
+end
+abort 'Artifact Hub must advertise the reviewed key at an immutable URL' unless matches_key.call(annotation)
+abort 'accepted a mismatched Artifact Hub fingerprint' if matches_key.call(annotation.merge('fingerprint' => other_fingerprint))
+mutable_url = annotation.fetch('url').sub(%r{/[0-9a-f]{40}/}, '/main/')
+abort 'accepted a mutable Artifact Hub key URL' if matches_key.call(annotation.merge('url' => mutable_url))
+
+guide = File.read(File.join(repo, 'README.md'))
+key_digest = Digest::SHA256.file(File.join(repo, 'keys/helm.asc')).hexdigest
+unless guide.include?(fingerprint) && guide.include?(annotation.fetch('url')) && guide.include?(key_digest)
+  abort 'the verification guide must match the reviewed signing key'
+end
+RUBY
+
 mkdir -p charts/demo
 printf '%s\n' 'apiVersion: v2' 'name: demo' 'version: 1.2.3' >charts/demo/Chart.yaml
 printf '%s\n' 'apiVersion: v1' 'entries: {}' >index.yaml
