@@ -11,6 +11,25 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/package-unpublished-test.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 failures=0
 
+# The provenance suite runs real Helm verification; this suite isolates release and registry checks.
+mkdir "$tmp/scripts"
+cp "$packager" "$tmp/scripts/"
+for file in list-unpublished-charts.sh compare-chart-archives.sh; do
+  if [[ -f ${packager%/*}/$file ]]; then
+    cp "${packager%/*}/$file" "$tmp/scripts/"
+  fi
+done
+cp "${packager%/*}/chart-provenance.sh" "$tmp/scripts/provenance-functions.sh"
+cat >"$tmp/scripts/chart-provenance.sh" <<'STUB'
+#!/usr/bin/env bash
+if [[ ${BASH_SOURCE[0]} != "$0" ]]; then
+  source "${BASH_SOURCE[0]%/*}/provenance-functions.sh"
+else
+  [[ $1 == verify && -f $2.prov ]]
+fi
+STUB
+chmod +x "$tmp/scripts/chart-provenance.sh"
+
 export STATE="$tmp/state"
 
 # The gh stub logs each call to $STATE/calls. $STATE/releases holds one folder of assets per release.
@@ -20,7 +39,7 @@ cat >"$tmp/bin/gh" <<'STUB'
 set -euo pipefail
 printf 'gh %s\n' "$*" >>"$STATE/calls"
 case "$1" in
-  api) # repos/R/releases/tags/TAG --jq FILTER: a line "DIGEST NAME" per asset
+  api) # repos/R/releases/tags/TAG --jq FILTER: tab-separated digest and name per asset
     if [[ -n ${FAIL_VIEW:-} ]]; then
       printf '%s\n' "$FAIL_VIEW" >&2
       exit 1
@@ -33,7 +52,7 @@ case "$1" in
     fi
     cd "$STATE/releases/${tag//%2B/+}"
     for asset in *; do
-      [[ ! -f $asset ]] || echo "sha256:$(shasum -a 256 "$asset" | cut -d ' ' -f 1) $asset"
+      [[ ! -f $asset ]] || printf 'sha256:%s\t%s\n' "$(shasum -a 256 "$asset" | cut -d ' ' -f 1)" "$asset"
     done
     ;;
   release) # download TAG --repo R --pattern FILE --dir DIR
@@ -170,6 +189,7 @@ release() {
   mkdir -p "$dir"
   helm package "charts/${1%-*}" --destination "$dir" >/dev/null
   ruby "$tmp/mangle.rb" "$dir/$1.tgz" "${2:-retimed}"
+  printf 'paired provenance\n' >"$dir/$1.tgz.prov"
 }
 # fixture: chart demo 1.2.3, not yet in the index, no release
 fixture() {
@@ -188,7 +208,7 @@ run() {
   : >"$STATE/calls"
   status=0
   output="$(GITHUB_REPOSITORY="${repository-Octo/charts-repo}" PATH="${run_path-$tmp/bin:$PATH}" \
-    "$BASH" "$packager" "$@" 2>"$tmp/err")" || status=$?
+    "$BASH" "$tmp/scripts/${packager##*/}" "$@" 2>"$tmp/err")" || status=$?
   err="$(<"$tmp/err")"
   calls="$(<"$STATE/calls")"
 }
@@ -203,7 +223,7 @@ archives() { # DIR: the names of the archives in it
   find "$1" -name '*.tgz' 2>/dev/null | sed 's|.*/||' | sort | paste -s -d , -
 }
 released() { echo "$STATE/releases/$1/$1.tgz"; }
-view() { echo "gh api repos/Octo/charts-repo/releases/tags/$1 --jq .assets[] | \"\\(.digest) \\(.name)\""; }
+view() { echo "gh api repos/Octo/charts-repo/releases/tags/$1 --jq .assets[] | [.digest, .name] | @tsv"; }
 # refuses LABEL MESSAGE: fails with MESSAGE, prints nothing and leaves no archive
 refuses() {
   check "$1" '[[ $status != 0 && -z $output ]]'
@@ -226,6 +246,7 @@ for change in retimed reversed; do
   run
   check "$change" '[[ $status == 0 && $output == demo=1.2.3 ]]'
   check "$change: released bytes" 'cmp -s "$(released demo-1.2.3)" out/demo-1.2.3.tgz'
+  check "$change: released provenance" 'cmp -s "$(released demo-1.2.3).prov" out/demo-1.2.3.tgz.prov'
 done
 check 'download' '[[ $calls == "$(view demo-1.2.3)"$'\''\n'\''"gh release download demo-1.2.3 --repo Octo/charts-repo --pattern demo-1.2.3.tgz --dir "* ]]'
 
@@ -352,6 +373,16 @@ unset FAIL_DOWNLOAD
 export NO_FILE=1
 run
 refuses 'download gives nothing' 'gave no demo-1.2.3.tgz'
+
+fixture
+release demo-1.2.3
+mkdir "$STATE/drafts"
+cp -R "$STATE/releases/demo-1.2.3" "$STATE/drafts/"
+proof="$STATE/releases/demo-1.2.3/demo-1.2.3.tgz.prov"
+mv "$proof" "$proof extra"
+export DRAFT=drafts
+run
+refuses 'release proof has a different asset name' 'has no demo-1.2.3.tgz.prov'
 
 # gh downloads the file of a leftover draft: the same chart, but not the published bytes
 fixture

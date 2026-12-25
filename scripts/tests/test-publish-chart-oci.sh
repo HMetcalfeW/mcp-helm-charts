@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for scripts/publish-chart-oci.sh, with stub helm, cosign and gh; `helm package` is the real one.
-# PUBLISHER=/path runs them against another copy, with compare-chart-archives.sh next to it.
+# PUBLISHER=/path runs them against another copy, with its helper scripts next to it.
 # shellcheck disable=SC2016 # stub bodies are literal, and each case's change is eval'd inside its fixture
 # shellcheck disable=SC2034 # some variables are read only by eval'd conditions
 set -euo pipefail
@@ -9,6 +9,21 @@ publisher="${PUBLISHER:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/publish
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/publish-oci-test.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 failures=0
+
+# The provenance suite runs real Helm verification. Use a stub for the publisher's release and registry tests.
+mkdir "$tmp/scripts"
+cp "$publisher" "${publisher%/*}/compare-chart-archives.sh" "$tmp/scripts/"
+cp "${publisher%/*}/chart-provenance.sh" "$tmp/scripts/provenance-functions.sh"
+cat >"$tmp/scripts/chart-provenance.sh" <<'STUB'
+#!/usr/bin/env bash
+if [[ ${BASH_SOURCE[0]} != "$0" ]]; then
+  source "${BASH_SOURCE[0]%/*}/provenance-functions.sh"
+else
+  [[ $1 == verify && -f $2.prov && -z ${FAIL_PROOF:-} ]] ||
+    { echo 'failed Helm provenance verification' >&2; exit 1; }
+fi
+STUB
+chmod +x "$tmp/scripts/chart-provenance.sh"
 
 export STATE="$tmp/state"
 REAL_HELM="$(command -v helm)" || { echo 'test-publish-chart-oci: helm not found' >&2; exit 1; }
@@ -34,10 +49,17 @@ stub() { # NAME, body on stdin
   chmod +x "$tmp/bin/$1"
 }
 stub helm <<'STUB'
-report() { [[ ${NO_DIGEST:-} == "$1" ]] || printf 'Digest: %s\n' "$2" >&2; } # VERB DIGEST
+report() { # VERB DIGEST
+  if [[ ${NO_DIGEST:-} != "$1" ]]; then
+    printf 'Digest: %s\n' "$2" >&2
+  fi
+  if [[ ${EXTRA_DIGEST_VERB:-} == "$1" ]]; then
+    printf 'Digest: %s\n' "$EXTRA_DIGEST" >&2
+  fi
+}
 case "$1" in
   package) exec "$REAL_HELM" "$@" ;;
-  pull) # pull REMOTE/NAME --version V --destination DIR
+  pull) # pull REMOTE/NAME --version V --destination DIR [--prov]
     name="${2##*/}" repository="${2#oci://}"
     tag="${4//+/_}"
     if [[ -n ${FAIL_PULL:-} ]]; then
@@ -49,6 +71,9 @@ case "$1" in
       exit 1
     fi
     cp "$STATE/registry/$name:$tag" "$6/$name-$4.tgz"
+    if [[ ${7:-} == --prov && -f $STATE/registry/$name:$tag.prov ]]; then
+      cp "$STATE/registry/$name:$tag.prov" "$6/$name-$4.tgz.prov"
+    fi
     echo "Pulled: $repository:$tag" >&2
     report pull "$(cat "$STATE/registry/$name:$tag.digest" 2>/dev/null || echo "$FOUND")"
     ;;
@@ -62,6 +87,9 @@ case "$1" in
     name="${base%%-[0-9]*}"
     version="${base#"$name"-}"
     cp "$2" "$STATE/registry/$name:${version//+/_}"
+    if [[ -f $2.prov ]]; then
+      cp "$2.prov" "$STATE/registry/$name:${version//+/_}.prov"
+    fi
     echo "$PUSHED" >"$STATE/registry/$name:${version//+/_}.digest"
     echo "Pushed: ${3#oci://}/$name:${version//+/_}" >&2
     report push "$PUSHED"
@@ -86,6 +114,22 @@ case "$1" in
 esac
 STUB
 stub gh <<'STUB'
+if [[ $1 == api ]]; then
+  tag="${2##*/}"
+  cd "$STATE/releases/${tag//%2B/+}"
+  for asset in *.tgz *.tgz.prov; do
+    [[ -f $asset ]] || continue
+    if [[ $asset == *.tgz && ${ARCHIVE_DIGEST+x} ]]; then
+      [[ -n $ARCHIVE_DIGEST ]] || continue
+      digest="$ARCHIVE_DIGEST"
+    else
+      digest="sha256:$(ruby -rdigest -e 'print Digest::SHA256.file(ARGV.first).hexdigest' "$asset")"
+      [[ ${WRONG_ASSET_DIGEST:-} != "$asset" ]] || digest="sha256:$(printf '0%.0s' {1..64})"
+    fi
+    printf '%s\t%s\n' "$digest" "$asset"
+  done
+  exit 0
+fi
 # release download TAG --repo R --pattern FILE --dir DIR
 [[ -z ${NO_ASSET:-} ]] || exit 0
 if [[ $5 != Octo/charts-repo || ! -f $STATE/releases/$3/$7 ]]; then
@@ -106,7 +150,8 @@ fixture() {
   printf '%s\n' 'apiVersion: v1' 'kind: ConfigMap' 'metadata: {name: x}' >charts/demo/templates/cm.yaml
   chart_version 1.2.3
   : >"$STATE/calls"
-  unset FAIL_PULL FAIL_PUSH FAIL_SIGN FAIL_VERIFY NO_DIGEST NO_ASSET
+  unset FAIL_PULL FAIL_PUSH FAIL_SIGN FAIL_VERIFY NO_DIGEST NO_ASSET EXTRA_DIGEST EXTRA_DIGEST_VERB
+  unset ARCHIVE_DIGEST FAIL_PROOF WRONG_ASSET_DIGEST
 }
 chart_version() { # VERSION
   printf '%s\n' 'apiVersion: v2' 'name: demo' "version: $1" >charts/demo/Chart.yaml
@@ -119,6 +164,7 @@ release() {
   helm package charts/demo --destination "${archive%/*}" >/dev/null
   gzip -dc "$archive" | gzip -n >"$archive.new"
   mv "$archive.new" "$archive"
+  printf 'proof of demo %s\n' "$1" >"$archive.prov"
   write_index "$1" "$(sha256 "$archive")"
 }
 # tamper CHANGE: release and index rewritten to a changed chart, the chart dir left as it was
@@ -136,7 +182,10 @@ write_index() { # VERSION DIGEST (empty: an entry without one)
     '  - version: 1.0.0' "    digest: $(printf '0%.0s' {1..64})" \
     "  - version: $1" ${2:+"    digest: $2"} >index.yaml
 }
-published() { cp "$STATE/releases/demo-1.2.3/demo-1.2.3.tgz" "$STATE/registry/demo:1.2.3"; }
+published() {
+  cp "$STATE/releases/demo-1.2.3/demo-1.2.3.tgz" "$STATE/registry/demo:1.2.3"
+  cp "$STATE/releases/demo-1.2.3/demo-1.2.3.tgz.prov" "$STATE/registry/demo:1.2.3.prov"
+}
 signed() { echo "$ref@$1" >>"$STATE/signed"; } # DIGEST
 
 # run [ARG...]: run the publisher, keeping its status, stdout, stderr and calls
@@ -145,7 +194,7 @@ run() {
   : >"$STATE/calls"
   status=0
   out="$(GITHUB_REPOSITORY="${repository-Octo/charts-repo}" PATH="${run_path-$tmp/bin:$PATH}" \
-    "$BASH" "$publisher" "$@" 2>"$tmp/err")" || status=$?
+    "$BASH" "$tmp/scripts/${publisher##*/}" "$@" 2>"$tmp/err")" || status=$?
   err="$(<"$tmp/err")"
   calls="$(<"$STATE/calls")"
 }
@@ -171,9 +220,9 @@ refuses() {
 }
 
 # the verbs of the three ways through
-new='gh,helm package,helm pull,helm push,cosign sign,cosign verify'
-kept='gh,helm package,helm pull,cosign verify'
-again='gh,helm package,helm pull,cosign verify,helm push,cosign sign,cosign verify'
+new='gh,helm package,gh,gh,helm pull,helm push,cosign sign,cosign verify'
+kept='gh,helm package,gh,gh,helm pull,cosign verify'
+again='gh,helm package,gh,gh,helm pull,cosign verify,helm push,cosign sign,cosign verify'
 
 # first publish: the release's own bytes are pushed, then signed and verified by digest
 fixture
@@ -181,6 +230,8 @@ run
 succeeds 'first publish' "$new" "$pushed"
 check 'first publish: package' '[[ $calls == *"helm package charts/demo --dependency-update --destination "* ]]'
 check 'first publish: bytes' 'cmp -s "$STATE/releases/demo-1.2.3/demo-1.2.3.tgz" "$STATE/registry/demo:1.2.3"'
+check 'first publish: sidecar bytes' 'cmp -s "$STATE/releases/demo-1.2.3/demo-1.2.3.tgz.prov" "$STATE/registry/demo:1.2.3.prov"'
+check 'first publish: request sidecar' '[[ $calls == *" --prov"* ]]'
 check 'first publish: download' '[[ $calls == "gh release download demo-1.2.3 --repo Octo/charts-repo --pattern demo-1.2.3.tgz --dir "* ]]'
 check 'first publish: push' '[[ $calls == *"/release/demo-1.2.3.tgz oci://ghcr.io/octo/charts"* ]]'
 check 'first publish: sign by digest' 'grep -Fxq -- "$sign$pushed" <<<"$calls"'
@@ -291,6 +342,63 @@ for digest in none short; do
   refuses "pull digest $digest" 'printed no digest' 0 0
   export FOUND="$found"
 done
+
+fixture
+export EXTRA_DIGEST_VERB=push EXTRA_DIGEST="$pushed"
+run
+succeeds 'duplicate push digests' "$new" "$pushed"
+export EXTRA_DIGEST_VERB=pull
+run
+succeeds 'duplicate pull digests' "$kept" "$pushed"
+export EXTRA_DIGEST="sha256:$other"
+run
+refuses 'conflicting pull digests' 'conflicting digests' 0 0
+
+fixture
+published
+export EXTRA_DIGEST_VERB=push EXTRA_DIGEST="sha256:$other"
+run
+refuses 'conflicting push digests after pull' 'conflicting digests' 1 0
+
+proof_required() { # LABEL CHANGE MESSAGE
+  fixture
+  eval "$2"
+  run
+  refuses "$1" "$3" 0 0
+  check "$1: no registry calls" '[[ $(count "helm pull") == 0 && $(count cosign) == 0 ]]'
+}
+proof_required 'unprovenanced new release' 'rm "$STATE/releases/demo-1.2.3/demo-1.2.3.tgz.prov"' \
+  'has no demo-1.2.3.tgz.prov'
+proof_required 'archive absent from release metadata' 'export ARCHIVE_DIGEST=""' \
+  'has no valid asset digest for demo-1.2.3.tgz'
+proof_required 'malformed published archive digest' 'export ARCHIVE_DIGEST="sha256:abc"' \
+  'has no valid asset digest for demo-1.2.3.tgz'
+proof_required 'archive differs from release metadata' 'export ARCHIVE_DIGEST="sha256:$other"' \
+  'from gh is not the published one'
+proof_required 'different published proof digest' 'export WRONG_ASSET_DIGEST=demo-1.2.3.tgz.prov' \
+  'the demo-1.2.3.tgz.prov from gh is not the published one'
+proof_required 'invalid Helm proof' 'export FAIL_PROOF=1' 'failed Helm provenance verification'
+
+fixture
+published
+rm "$STATE/registry/demo:1.2.3.prov"
+run
+refuses 'unprovenanced existing tag' 'provenance differs' 0 0
+echo unrelated >"$STATE/registry/demo:1.2.3.prov"
+run
+refuses 'mismatched existing proof' 'provenance differs' 0 0
+
+fixture
+printf '%s\n' 'apiVersion: v2' 'name: mcp-server' 'version: 0.7.0' >charts/demo/Chart.yaml
+legacy_dir="$STATE/releases/mcp-server-0.7.0"
+helm package charts/demo --destination "$legacy_dir" >/dev/null
+legacy_digest="$(sha256 "$legacy_dir/mcp-server-0.7.0.tgz")"
+printf '%s\n' 'entries:' '  mcp-server:' '  - version: 0.7.0' "    digest: $legacy_digest" >index.yaml
+run
+check 'legacy OCI publication' '[[ $status == 0 && $(count gh) == 1 && $(count "helm push") == 1 && $calls != *" --prov"* ]]'
+echo changed >>"$legacy_dir/mcp-server-0.7.0.tgz"
+run
+refuses 'legacy archive must match index' 'has SHA-256' 0 0
 
 # each failure, then a re-run that completes the work; a tag left unsigned is pushed again
 for there in no yes; do

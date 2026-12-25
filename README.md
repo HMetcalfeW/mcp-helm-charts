@@ -53,6 +53,59 @@ The server must listen on `0.0.0.0` and on `server.port` (default `8000`).
 > [!WARNING]
 > The chart adds no authentication: by default, anything that can reach the Service can call your server's tools. See [No authentication](charts/mcp-server/README.md#no-authentication).
 
+## Verify a chart release
+
+### Cosign verification for OCI
+
+The `mcp-server` 0.7.0 release has a keyless signature on its OCI manifest and shipped without
+a Helm `.tgz.prov` file. Verify the 0.7.0 manifest with Cosign v3.
+
+```bash
+digest=sha256:0a3d137d0d6fd5a6dfaf4c7feff408e83db3702e33ed5936374ae323314af5fc
+cosign verify \
+  --certificate-identity https://github.com/HMetcalfeW/mcp-helm-charts/.github/workflows/release.yaml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  "ghcr.io/hmetcalfew/charts/mcp-server@$digest"
+```
+
+To verify another version, use that version's OCI manifest digest, including the `sha256:` prefix.
+
+### Helm provenance
+
+For a release that includes a `.tgz.prov` asset, save its armored public key as `helm.asc` and get
+the expected full primary fingerprint through an independent trusted channel. Check that the
+entire file is a single `PGP PUBLIC KEY BLOCK`, then inspect the keys it contains.
+
+```bash
+gpg --show-keys --fingerprint helm.asc
+```
+
+Proceed only if GnuPG succeeds and reports exactly one `pub` entry, no secret keys, and a full
+primary fingerprint that matches the expected value. Convert the checked file to a binary keyring
+for Helm.
+
+```bash
+gpg --dearmor <helm.asc >helm-public.gpg
+```
+
+Set `version` to the signed chart version you want. Use the repository or OCI reference with
+`--verify` and point Helm at the binary keyring.
+
+```bash
+helm repo add mcp-helm-charts https://hmetcalfew.github.io/mcp-helm-charts
+helm repo update
+helm pull mcp-helm-charts/mcp-server --version "$version" --verify --keyring ./helm-public.gpg
+helm install fetch mcp-helm-charts/mcp-server --version "$version" --verify --keyring ./helm-public.gpg \
+  --set command="uvx mcp-server-fetch" --wait
+```
+
+```bash
+oci=oci://ghcr.io/hmetcalfew/charts/mcp-server
+helm pull "$oci" --version "$version" --verify --keyring ./helm-public.gpg
+helm install fetch "$oci" --version "$version" --verify --keyring ./helm-public.gpg \
+  --set command="uvx mcp-server-fetch" --wait
+```
+
 ## Links
 
 - [Chart README](charts/mcp-server/README.md): configuration, parameters and upgrading

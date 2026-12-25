@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Publish one chart to an OCI registry and sign it with cosign, keyless. The archive is the one of the
 # chart's GitHub release; it must have the SHA-256 that the published Helm index lists and hold what
-# the chart dir packages to. A tag with another chart fails. A tag with this chart is left alone if
-# this workflow's signature on it verifies, and is pushed again if not, so running it again completes
-# the work. Only a digest that helm push returned in the same run is signed.
+# the chart dir packages to. Published Helm provenance is verified before contacting the registry.
+# An existing tag must hold the GitHub release's exact files. It is kept if this workflow's signature
+# verifies, and pushed again otherwise. Only a digest that helm push returned in the same run is signed.
 # Prints a Markdown line with the reference and digest; everything else goes to stderr.
 # Usage: scripts/publish-chart-oci.sh oci://<registry>/<path> <chart dir> <index.yaml>
 # Reads GITHUB_REPOSITORY. Needs helm and cosign logged in to the registry, GH_TOKEN for gh,
@@ -24,6 +24,9 @@ index="$3"
 for tool in helm cosign gh ruby; do
   command -v "$tool" >/dev/null 2>&1 || fail "$tool not found"
 done
+script_dir="$(dirname "${BASH_SOURCE[0]}")"
+# shellcheck source=chart-provenance.sh
+source "$script_dir/chart-provenance.sh"
 
 # Print "<name> <version>" of a Chart.yaml.
 read_chart() {
@@ -44,35 +47,6 @@ puts %w[name version].map { |key|
 
   abort "#{path}: #{key} #{value.inspect} must be a string of A-Z a-z 0-9 . + _ -"
 }.join(' ')
-RUBY
-}
-
-# Fail unless the Helm index lists this version with the SHA-256 of the archive.
-check_index() { # INDEX NAME VERSION ARCHIVE
-  ruby -Eutf-8:utf-8 -ryaml -rdate -rdigest - "$@" <<'RUBY'
-# encoding: utf-8
-index_path, name, version, archive = ARGV
-begin
-  index = YAML.safe_load(File.read(index_path), permitted_classes: [Date, Time], aliases: true)
-rescue SystemCallError, ArgumentError, Psych::Exception => e
-  abort "#{index_path}: cannot be read as YAML: #{e.message}"
-end
-entries = index['entries'] if index.is_a?(Hash)
-abort "#{index_path}: not a Helm index: no entries mapping" unless entries.is_a?(Hash)
-releases = entries.fetch(name, [])
-unless releases.is_a?(Array) && releases.all? { |release| release.is_a?(Hash) }
-  abort "#{index_path}: entries.#{name} is not a list of releases"
-end
-
-entry = releases.find { |release| release['version'] == version }
-abort "#{index_path}: does not list #{name} #{version}" unless entry
-
-digest = entry['digest']
-unless digest.is_a?(String) && digest =~ /\A[0-9a-f]{64}\z/
-  abort "#{index_path}: #{name} #{version} has no SHA-256 digest"
-end
-actual = Digest::SHA256.file(archive).hexdigest
-abort "#{name}-#{version}.tgz has SHA-256 #{actual}, the index lists #{digest}" unless actual == digest
 RUBY
 }
 
@@ -97,12 +71,29 @@ check_index "$index" "$name" "$version" "$archive" ||
 # Write access is enough to change the release and the index together, but not `main`.
 helm package "$chart" --dependency-update --destination "$work/fresh" >&2 ||
   fail "helm package of $chart failed; nothing was pushed or signed"
-"$(dirname "${BASH_SOURCE[0]}")/compare-chart-archives.sh" "$work/fresh/$release.tgz" "$archive" ||
+"$script_dir/compare-chart-archives.sh" "$work/fresh/$release.tgz" "$archive" ||
   fail "$release.tgz cannot be matched to the chart in $chart; nothing was pushed or signed"
 
+pull_args=(--version "$version" --destination "$work/pulled")
+# This version could complete its OCI publication after provenance was introduced.
+if [[ $release != mcp-server-0.7.0 ]]; then
+  assets="$(published_assets "$release")" || fail "cannot read the published release for $archive"
+  archive_digest="$(asset_digest "$assets" "$release.tgz")"
+  [[ $archive_digest =~ ^sha256:[0-9a-f]{64}$ ]] ||
+    fail "the GitHub release $release has no valid asset digest for $release.tgz"
+  [[ $archive_digest == "sha256:$(file_digest "$archive")" ]] ||
+    fail "the $release.tgz from gh is not the published one ($archive_digest)"
+  download_release_asset "$release" "$assets" "$release.tgz.prov" "$work/release"
+  "$script_dir/chart-provenance.sh" verify "$archive"
+  pull_args+=(--prov)
+fi
+
 read_digest() { # from helm's output
-  digest="$(sed -n 's/^Digest: //p' <<<"$output")"
-  [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || fail "helm printed no digest for $tagged"
+  local digest_line
+  digest_line="$(sed -n '/^Digest:/p' <<<"$output" | sort -u)"
+  [[ $digest_line =~ ^Digest:\ (sha256:[0-9a-f]{64})$ ]] ||
+    fail "helm printed no digest for $tagged or printed conflicting digests"
+  digest="${BASH_REMATCH[1]}"
 }
 # Signed and verified by digest, so that nothing can be swapped in under the tag.
 verify() {
@@ -115,12 +106,16 @@ verify() {
 # Only helm's own "not found" for this very tag means it is absent. Any other error stops here.
 signed=
 status=0
-output="$(helm pull "$remote/$name" --version "$version" --destination "$work/pulled" 2>&1)" || status=$?
+output="$(helm pull "$remote/$name" "${pull_args[@]}" 2>&1)" || status=$?
 printf '%s\n' "$output" >&2
 if ((status == 0)); then
-  pulled=("$work"/pulled/*.tgz)
-  cmp -s "$archive" "${pulled[0]}" ||
+  pulled="$work/pulled/$release.tgz"
+  cmp -s "$archive" "$pulled" ||
     fail "$tagged exists and is not the $release.tgz of the GitHub release; it is not overwritten"
+  if [[ -f $archive.prov ]]; then
+    cmp -s "$archive.prov" "$pulled.prov" ||
+      fail "$tagged exists and its provenance differs from the GitHub release"
+  fi
   read_digest
   if verify; then
     signed=1
@@ -131,8 +126,8 @@ elif ! grep -Fxq "Error: $tagged: not found" <<<"$output"; then
   fail "cannot tell whether $tagged exists (helm pull exited $status); nothing was pushed"
 fi
 
-# helm pull shows only the chart in a manifest, which may hold more. So a pulled digest is never
-# signed: the archive is pushed, and what helm made from it is.
+# A pulled manifest may hold more than the files Helm shows. Sign the manifest Helm made from the
+# checked GitHub release files.
 if [[ -z $signed ]]; then
   status=0
   output="$(helm push "$archive" "$remote" 2>&1)" || status=$?
