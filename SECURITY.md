@@ -34,11 +34,13 @@ This project is maintained by one person on a best-effort basis.
 
 ## Helm provenance setup
 
-Activate provenance after the `mcp-server` 0.7.0 publication completes. Before merging the workflow,
-create a dedicated, passphrase-protected RSA OpenPGP signing key in an isolated GnuPG home. Use
-`MCP Helm Charts Release Signing` in its UID and give Helm a binary secret-key export compatible
-with Helm 3 and 4. Keep a private offline backup and a revocation certificate, with a plan for
-publishing the revocation if the key is compromised.
+Helm provenance starts with `mcp-server` 0.7.1. For chart verification, see the
+[user instructions](README.md#helm-provenance).
+
+When provisioning a signing key, create a dedicated, passphrase-protected RSA OpenPGP key
+in an isolated GnuPG home. Use `MCP Helm Charts Release Signing` in its UID and give Helm a
+binary secret-key export compatible with Helm 3 and 4. Keep a private offline backup and a
+revocation certificate, with a plan for publishing the revocation if the key is compromised.
 
 - Review and commit only the armored public key as `keys/helm.asc` and its full uppercase primary
   fingerprint as `keys/helm.fingerprint`. Distribute that fingerprint through an independent trusted
@@ -46,16 +48,21 @@ publishing the revocation if the key is compromised.
 - In the protected `release` environment, require maintainer approval and restrict deployments to
   `main`. Set `HELM_SIGNING_KEYRING_B64` to the base64-encoded binary secret-key export and
   `HELM_SIGNING_PASSPHRASE` to its passphrase. Keep both values out of the repository and logs.
-- On the next chart version bump, add the real public-key URL and fingerprint as
-  [the Artifact Hub signing-key annotation](https://artifacthub.io/docs/topics/annotations/helm/).
+- Set `artifacthub.io/signKey` in the chart to the full fingerprint and the immutable public
+  key URL that match the reviewed key. Update the verification instructions when the key
+  changes. See the [Artifact Hub signing-key annotation](https://artifacthub.io/docs/topics/annotations/helm/).
 - Rotate the public pin and environment secrets together before signing a new version. Preserve each
   prior public key at its versioned URL and record the releases it signed. Keep the current chart's
   key active until its GitHub and OCI publication completes, and publish revocations when required.
 
-The publisher reuses verified release pairs on retry. If a GitHub release is missing an asset or
-has an invalid pair, recover the original pair or have the maintainer remove the incomplete release
-and its tag before starting a new approved run. If a publisher retry has lost access to its approved
-artifact, start a new approved run.
+### Release recovery
+
+The publisher reuses existing GitHub release pairs after verifying them. If an unpublished
+version has a GitHub release with a missing or invalid asset, recover the original archive
+and provenance pair. If recovery is impossible, the maintainer can remove the incomplete
+release and its tag before starting a new approved run. If the version is already indexed,
+recover its original files or publish a new version. If a publisher retry has lost access
+to its approved run artifact, start a new approved run.
 
 ## Withdrawn charts
 

@@ -55,6 +55,54 @@ The server must listen on `0.0.0.0` and on `server.port` (default `8000`).
 
 ## Verify a chart release
 
+### Helm provenance
+
+`mcp-server` 0.7.1 is the first release with a Helm provenance signature. The commands below
+use Helm 3.17 or newer, GnuPG, `curl` and `shasum`. Confirm the full primary fingerprint below with
+the maintainer through a separate channel you already trust before using this key.
+
+`040BB94B48AA993F451C0CEEEFA226ABDA6D9D0D`
+
+In a new working directory, download and inspect the release's public key.
+
+```bash
+mkdir -m 700 gnupg &&
+  curl -fsSLo helm.asc \
+    https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/163e5327a55051e5520771f7adedd4b8f4c873e6/keys/helm.asc &&
+  gpg --no-options --batch --homedir "$PWD/gnupg" --show-keys --fingerprint helm.asc
+```
+
+Proceed only if GnuPG shows one `pub` entry, no secret keys and the full fingerprint you
+confirmed immediately below `pub`. The checksum below checks that the file is the exact
+reviewed export of this single public key before converting it to a binary keyring.
+
+```bash
+printf '%s  helm.asc\n' c138f853669f953a114f431936b93c83b1d7e13e103c881231c35e82c68e9d9f |
+  shasum -a 256 -c - &&
+  gpg --no-options --batch --homedir "$PWD/gnupg" --dearmor --output helm-public.gpg helm.asc
+```
+
+Choose either source below. Use `helm pull` to verify and download the chart, or `helm install`
+to verify and install it. Helm fails if the signature is missing or verification fails.
+
+**Helm repository**
+
+```bash
+helm repo add mcp-helm-charts https://hmetcalfew.github.io/mcp-helm-charts
+helm repo update
+helm pull mcp-helm-charts/mcp-server --version 0.7.1 --verify --keyring ./helm-public.gpg
+helm install fetch mcp-helm-charts/mcp-server --version 0.7.1 --verify --keyring ./helm-public.gpg \
+  --set command="uvx mcp-server-fetch" --wait
+```
+
+**OCI registry**
+
+```bash
+helm pull oci://ghcr.io/hmetcalfew/charts/mcp-server --version 0.7.1 --verify --keyring ./helm-public.gpg
+helm install fetch oci://ghcr.io/hmetcalfew/charts/mcp-server --version 0.7.1 --verify --keyring ./helm-public.gpg \
+  --set command="uvx mcp-server-fetch" --wait
+```
+
 ### Cosign verification for OCI
 
 The `mcp-server` 0.7.0 release has a keyless signature on its OCI manifest and shipped without
@@ -68,43 +116,8 @@ cosign verify \
   "ghcr.io/hmetcalfew/charts/mcp-server@$digest"
 ```
 
-To verify another version, use that version's OCI manifest digest, including the `sha256:` prefix.
-
-### Helm provenance
-
-For a release that includes a `.tgz.prov` asset, save its armored public key as `helm.asc` and get
-the expected full primary fingerprint through an independent trusted channel. Check that the
-entire file is a single `PGP PUBLIC KEY BLOCK`, then inspect the keys it contains.
-
-```bash
-gpg --show-keys --fingerprint helm.asc
-```
-
-Proceed only if GnuPG succeeds and reports exactly one `pub` entry, no secret keys, and a full
-primary fingerprint that matches the expected value. Convert the checked file to a binary keyring
-for Helm.
-
-```bash
-gpg --dearmor <helm.asc >helm-public.gpg
-```
-
-Set `version` to the signed chart version you want. Use the repository or OCI reference with
-`--verify` and point Helm at the binary keyring.
-
-```bash
-helm repo add mcp-helm-charts https://hmetcalfew.github.io/mcp-helm-charts
-helm repo update
-helm pull mcp-helm-charts/mcp-server --version "$version" --verify --keyring ./helm-public.gpg
-helm install fetch mcp-helm-charts/mcp-server --version "$version" --verify --keyring ./helm-public.gpg \
-  --set command="uvx mcp-server-fetch" --wait
-```
-
-```bash
-oci=oci://ghcr.io/hmetcalfew/charts/mcp-server
-helm pull "$oci" --version "$version" --verify --keyring ./helm-public.gpg
-helm install fetch "$oci" --version "$version" --verify --keyring ./helm-public.gpg \
-  --set command="uvx mcp-server-fetch" --wait
-```
+To verify another version's Cosign signature, use that version's OCI manifest digest, including
+the `sha256:` prefix.
 
 ## Links
 

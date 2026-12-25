@@ -2,7 +2,7 @@
 name: release-chart
 description: "Prepare a new version of an existing chart for release. Use when asked to release, bump, publish or ship a chart, bump the chart version or appVersion, update the image tag, write the Artifact Hub changelog (artifacthub.io/changes) or mark a security fix. Decides the SemVer bump, rewrites the changelog annotation for this version only, updates the README, runs make ci and hands off. The maintainer merges; agents never tag, merge or publish."
 license: Apache-2.0
-compatibility: "Needs helm, helm-unittest and shellcheck on PATH. ct is optional. Needs the network access verify-upstream needs only when the image changes. Works in Claude Code and Codex."
+compatibility: "Needs helm, helm-unittest, shellcheck and GnuPG on PATH. ct is optional. Needs the network access verify-upstream needs only when the image changes. Works in Claude Code and Codex."
 ---
 
 # release-chart
@@ -40,6 +40,8 @@ commands and git rules. Do the work in a git worktree of its own.
    detail. For a security fix also add a `kind: security` entry and set
    `artifacthub.io/containsSecurityUpdates: "true"` in the same annotations block, for this
    version only.
+   Check that `artifacthub.io/signKey` gives the active public key's fingerprint and immutable
+   URL. See [Helm signing key setup](../../../SECURITY.md#helm-provenance-setup).
 4. **Write the release notes** in `docs/releases/<name>-<version>.md`, the text of the GitHub
    release. Write for users: highlights, upgrade steps and breaking changes. Claim only what
    the diff and your checks show. `make ci` fails without the file.
@@ -62,9 +64,10 @@ commands and git rules. Do the work in a git worktree of its own.
 
 The maintainer merges the PR. A merge that raises a chart version starts the Release Charts
 workflow (`release.yaml`). Its run summary shows what will go out; it runs the full test
-suite, then waits for the maintainer to approve the `release` environment. After that,
-chart-releaser publishes `<chart>-<version>` to GitHub Pages, and Artifact Hub picks it up
-from the repository. `sign-oci` then puts a signed copy on GHCR. When two runs wait, the
+suite, then waits for the maintainer to approve the `release` environment. `sign-helm` signs
+the chart, and chart-releaser publishes the archive and provenance to GitHub Releases
+and updates the GitHub Pages index that Artifact Hub reads. `sign-oci` then puts the same
+files on GHCR and signs the OCI manifest with Cosign. When two runs wait, the
 maintainer rejects the older and approves the newer; retries are in CONTRIBUTING,
 "Publishing". Agents never tag, merge, publish, start that workflow, approve a PR or edit
 the workflows to speed this up.

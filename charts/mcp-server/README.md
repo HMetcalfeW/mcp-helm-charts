@@ -12,6 +12,8 @@ helm test fetch --logs
 kubectl port-forward svc/fetch-mcp-server 8000:8000
 ```
 
+To verify the chart signature before installing, follow the [Helm provenance instructions](https://github.com/HMetcalfeW/mcp-helm-charts/blob/mcp-server-0.7.1/README.md#helm-provenance).
+
 Clients connect to `http://localhost:8000/mcp` through the port-forward, or to `http://fetch-mcp-server.<namespace>.svc.cluster.local:8000/mcp` inside the cluster.
 
 `command` is one string, which supergateway runs in a shell. The default image has `uvx` and `npx`; both download the package at run time, so the pod needs network access to the package registry. Pin a version, or you get the newest release. Only `/tmp` is writable, and `HOME` is `/tmp` in this mode; point anything else your server writes there through `env`.
@@ -32,8 +34,8 @@ Run it once the pod is Ready (`--wait`): the test does not wait for the server, 
 A preset is a values file in the chart, `presets/<name>.yaml`, that runs one published server from an image pinned by digest. Install one by its URL at the release tag:
 
 ```bash
-helm install github mcp-helm-charts/mcp-server --version 0.7.0 --wait \
-  -f https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/mcp-server-0.7.0/charts/mcp-server/presets/github.yaml
+helm install github mcp-helm-charts/mcp-server --version 0.7.1 --wait \
+  -f https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/mcp-server-0.7.1/charts/mcp-server/presets/github.yaml
 helm test github --logs
 ```
 
@@ -43,7 +45,7 @@ helm test github --logs
 | `perses` | Perses, read-only; set `env.PERMCP_PERSES_SERVER_URL` | it lists tools, with no Perses server needed |
 | `toolbox` | MCP Toolbox on a scratch SQLite database; anyone who reaches it can run any SQL | it lists tools |
 
-Each file's header names its other settings and Secret keys. Add your own with a second `-f`, which wins, and pass both again on upgrade. To read or copy the files: `helm pull mcp-helm-charts/mcp-server --version 0.7.0 --untar`.
+Each file's header names its other settings and Secret keys. Add your own with a second `-f`, which wins, and pass both again on upgrade. To read or copy the files, run `helm pull mcp-helm-charts/mcp-server --version 0.7.1 --untar`.
 
 ## Native mode
 
@@ -346,7 +348,9 @@ An unknown value, such as `comand` or `server.statefull`, fails the install or u
 
 ## Upgrading
 
-From 0.5.x or 0.6.0 there is nothing to change, unless a parent chart sets `global.imageRegistry` or `global.imagePullSecrets`: ignored until now, they apply to the server and test images. If you patched the Deployment's strategy by hand, set it in `strategy` too, or Helm 3 resets it and Helm 4 reports a conflict.
+0.7.1 adds chart signing without any values changes. Pass your existing values when upgrading from 0.7.0.
+
+From 0.5.x or 0.6.0 there is nothing to change, unless a parent chart sets `global.imageRegistry` or `global.imagePullSecrets`: starting with 0.7.0, they apply to the server and test images. If you patched the Deployment's strategy by hand, set it in `strategy` too, or Helm 3 resets it and Helm 4 reports a conflict.
 
 Pass your values file or use `--reset-then-reuse-values` (Helm 3.14 or newer). Do not use `--reuse-values`: it keeps the old release's values and does not pick up new defaults (from 0.3.x, that keeps the 3.4.1 image, which never stops its `streamableHttp` server processes). With `env` or `config.files`, or with `secrets` and no `existingSecret`, the pod restarts when the chart version changes. Changing `nameOverride` changes the Deployment's immutable selector: the upgrade fails, or resources are replaced under new names.
 

@@ -9,9 +9,10 @@ directly. Section 9 says which git rules apply to whom.
 This repository holds Helm charts for Model Context Protocol (MCP) servers. It has one chart,
 `mcp-server`, a generic chart that wraps a stdio server with supergateway or runs a native HTTP
 server. A merge to `main` that raises a chart's version starts the Release Charts workflow. It
-runs the full test suite, then waits for the maintainer to approve the `release` environment;
-nothing is published before that. chart-releaser then publishes each new chart version, GitHub
-Pages serves it, GHCR holds a cosign-signed copy, and Artifact Hub lists it.
+runs the full test suite and waits for the maintainer to approve the `release` environment.
+Chart-releaser publishes the archive and its provenance to GitHub Releases and updates the
+GitHub Pages index. GHCR holds the same files with a Cosign-signed manifest, and Artifact Hub
+lists the chart.
 
 ## 2. Commands
 
@@ -26,6 +27,7 @@ make test-list-unpublished-charts    # test the script the release workflow find
 make test-summarize-unpublished-charts  # test the script that writes the release run's summary (needs ruby)
 make test-publish-chart-oci          # test the script that publishes and signs a chart on GHCR (needs ruby)
 make test-package-unpublished-charts  # test the script that packages what the release workflow uploads (needs ruby)
+make test-chart-provenance           # test Helm signing and provenance metadata (needs gpg and ruby)
 make test-set-release-notes          # test the script that sets each GitHub release's notes (needs ruby)
 make check-skills                    # test the skill checker, then check the skills and agent instructions (needs ruby)
 make check-presets                   # test the preset checker, then lint, render and check every chart preset (needs ruby)

@@ -7,6 +7,7 @@ Fork the repository, branch, and open a pull request from your fork. [`AGENTS.md
 - [Helm](https://helm.sh/docs/intro/install/) v3.17+ and the [helm-unittest](https://github.com/helm-unittest/helm-unittest) plugin
 - [shellcheck](https://www.shellcheck.net/), [jq](https://jqlang.org/) and [Node.js](https://nodejs.org/) 18 or newer
 - [Ruby](https://www.ruby-lang.org/) (ships with macOS; `apt install ruby` on Debian and Ubuntu)
+- [GnuPG](https://gnupg.org/), for the Helm provenance tests
 - [kind](https://kind.sigs.k8s.io/), for install tests
 - [chart-testing (ct)](https://github.com/helm/chart-testing) with [yamllint](https://github.com/adrienverge/yamllint) and [Yamale](https://github.com/23andMe/Yamale), for `make ct-lint`
 
@@ -72,9 +73,27 @@ Every version, a chart's first included, also needs release notes in `docs/relea
 
 ## Publishing
 
-A merge to `main` that raises a chart version starts the **Release Charts** workflow. Its run summary shows what will go out: each version, its release notes and a diff since the last release. It runs the full test suite, installing every chart, then waits for approval of the `release` environment before [chart-releaser-action](https://github.com/helm/chart-releaser-action) publishes to the Helm repository on GitHub Pages. The same job then sets the notes of each chart's GitHub release. A second job, `sign-oci`, then pushes each chart to `oci://ghcr.io/<owner>/charts` and signs it with cosign, keyless, if the archive matches both the published index and the chart on `main`. After a passing fault in either job, re-run the failed jobs. For a bug, merge the fix and start a run by hand: with nothing unpublished it goes straight to `sign-oci`, without approval, and signs the version of each chart on `main`. That run does not set release notes; use the `gh release edit` command above.
+A merge to `main` that raises a chart version starts the **Release Charts** workflow. The run
+summary lists each version, its release notes and a diff since the last release. After the full
+test suite passes, `sign-helm` waits for maintainer approval in the `release` environment. It
+signs new archives, verifies each archive and its `.prov` file, and uploads the pairs as a run
+artifact. See [Helm signing key setup](SECURITY.md#helm-provenance-setup).
 
-When two runs wait, the maintainer rejects the older and approves the newer; the `release` job refuses a version lower than a published one, ignoring prerelease parts. A version stays unpublished, and later merges ask for approval again, until a run publishes it. To retry while `main` still has that version, re-run the failed jobs (GitHub allows that for 30 days) or start a new run with `gh workflow run release.yaml --ref main`. If a workflow file has changed on `main` since that run, start a new run; GitHub can refuse the old one. A release left without its archive must be deleted first, with its tag.
+The `release` job passes the verified pairs to [chart-releaser-action](https://github.com/helm/chart-releaser-action)
+to publish to GitHub Releases and index them on GitHub Pages. It then checks the published files
+and sets the release notes. The `sign-oci` job checks the chart against the published index and
+the source on `main`, pushes the same chart and provenance to `oci://ghcr.io/<owner>/charts`,
+and signs the OCI manifest with keyless Cosign.
+
+When two runs wait for approval, the maintainer rejects the older and approves the newer. The
+workflow refuses a version lower than one already published, ignoring prerelease parts.
+For a transient failure, re-run the failed jobs within 30 days. If the approved artifact has expired,
+the workflow changed, or a fix was required, start a new run with `gh workflow run release.yaml --ref main`
+while `main` still has the version to publish. For an incomplete or invalid GitHub release, see
+[release recovery](SECURITY.md#release-recovery).
+
+If the version is already indexed, manually starting the workflow runs `sign-oci` without
+Helm signing approval. Use `gh release edit` above to update the release notes in that case.
 
 ## Agent skills
 
