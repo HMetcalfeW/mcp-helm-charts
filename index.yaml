@@ -5,6 +5,52 @@ entries:
       artifacthub.io/category: ai-machine-learning
       artifacthub.io/changes: |
         - kind: added
+          description: Verify the chart with native Helm provenance from the Helm repository or the OCI registry.
+      artifacthub.io/images: |
+        - name: supergateway
+          image: supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Chart source
+          url: https://github.com/HMetcalfeW/mcp-helm-charts/tree/main/charts/mcp-server
+        - name: Model Context Protocol
+          url: https://modelcontextprotocol.io
+      artifacthub.io/signKey: |
+        fingerprint: 040BB94B48AA993F451C0CEEEFA226ABDA6D9D0D
+        url: https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/163e5327a55051e5520771f7adedd4b8f4c873e6/keys/helm.asc
+    apiVersion: v2
+    appVersion: 4.5.0
+    created: "2026-12-25T18:19:40.209681306Z"
+    description: Generic Helm chart for deploying MCP servers on Kubernetes — supergateway
+      (stdio wrapper) or native (server speaks HTTP directly)
+    digest: be43ed5f16ea2c2dd338e6959a42ee66ba9045314f4663cc16aa530862cf2f72
+    home: https://github.com/HMetcalfeW/mcp-helm-charts
+    keywords:
+    - mcp
+    - model-context-protocol
+    - supergateway
+    - stdio
+    - streamable-http
+    - sse
+    - fastmcp
+    - gateway-api
+    - github
+    maintainers:
+    - name: Hunter Metcalfe
+      url: https://github.com/HMetcalfeW
+    name: mcp-server
+    sources:
+    - https://github.com/HMetcalfeW/mcp-helm-charts
+    - https://hub.docker.com/r/supercorp/supergateway
+    - https://github.com/supercorp-ai/supergateway
+    type: application
+    urls:
+    - https://github.com/HMetcalfeW/mcp-helm-charts/releases/download/mcp-server-0.7.1/mcp-server-0.7.1.tgz
+    version: 0.7.1
+  - annotations:
+      artifacthub.io/category: ai-machine-learning
+      artifacthub.io/changes: |
+        - kind: added
           description: priorityClassName and topologySpreadConstraints for the server pod; a constraint without a labelSelector gets the chart's selector labels
         - kind: added
           description: image.digest and helmTest.image.digest, which replace a digest in the tag
@@ -343,4 +389,4 @@ entries:
     urls:
     - https://github.com/HMetcalfeW/mcp-helm-charts/releases/download/mcp-server-0.2.0/mcp-server-0.2.0.tgz
     version: 0.2.0
-generated: "2026-12-24T04:03:31.726190789Z"
+generated: "2026-12-25T18:19:40.209707755Z"
