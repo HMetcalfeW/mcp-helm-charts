@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the latest released version of each chart receives security fixes. A fix ships as a new chart version; older versions are not patched. The `atlassian` chart gets no fixes; see [Withdrawn charts](#withdrawn-charts).
+Only the latest released version of each chart receives security fixes. A fix ships as a new chart version; older versions are not patched. A fix in the `mcp-common` library ships as a new version of the library and of every chart built on it, so upgrade the chart you installed. The `atlassian` chart gets no fixes; see [Withdrawn charts](#withdrawn-charts). `atlassian-mcp` is a different chart and is supported.
 
 ## Reporting a vulnerability
 
@@ -48,11 +48,11 @@ revocation certificate, with a plan for publishing the revocation if the key is 
 - In the protected `release` environment, require maintainer approval and restrict deployments to
   `main`. Set `HELM_SIGNING_KEYRING_B64` to the base64-encoded binary secret-key export and
   `HELM_SIGNING_PASSPHRASE` to its passphrase. Keep both values out of the repository and logs.
-- Set `artifacthub.io/signKey` in the chart to the full fingerprint and the immutable public
+- Set `artifacthub.io/signKey` in each chart to the full fingerprint and the immutable public
   key URL that match the reviewed key. Update the verification instructions when the key
   changes. See the [Artifact Hub signing-key annotation](https://artifacthub.io/docs/topics/annotations/helm/).
 - Rotate the public pin and environment secrets together before signing a new version. Preserve each
-  prior public key at its versioned URL and record the releases it signed. Keep the current chart's
+  prior public key at its versioned URL and record the releases it signed. Keep the current charts'
   key active until its GitHub and OCI publication completes, and publish revocations when required.
 
 ### Release recovery
@@ -73,3 +73,5 @@ If you installed it:
 1. Run `helm uninstall <release> -n <namespace>`.
 2. Delete any Secret you created for it (`existingSecret`); the uninstall leaves it.
 3. Rotate the API token if untrusted workloads could reach the Service.
+
+[`atlassian-mcp`](charts/atlassian-mcp/README.md) is a different, new chart, not a new version of `atlassian`. Its image is the mcp-atlassian project's own, `ghcr.io/sooperset/mcp-atlassian`, pinned by version and digest; its first release has 0.25.2, and both problems above are fixed from 0.22.0. Do not upgrade an `atlassian` release to it: follow the steps above, then install `atlassian-mcp` as a new release.

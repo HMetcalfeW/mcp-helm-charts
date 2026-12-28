@@ -1,13 +1,13 @@
 ---
 name: release-chart
-description: "Prepare a new version of an existing chart for release. Use when asked to release, bump, publish or ship a chart, bump the chart version or appVersion, update the image tag, write the Artifact Hub changelog (artifacthub.io/changes) or mark a security fix. Decides the SemVer bump, rewrites the changelog annotation for this version only, updates the README, runs make ci and hands off. The maintainer merges; agents never tag, merge or publish."
+description: "Prepare a new version of an existing chart for release. Use when asked to release, bump, publish or ship a chart, bump the chart version or appVersion, update the image tag, change the mcp-common library, write the Artifact Hub changelog (artifacthub.io/changes) or mark a security fix. Decides the SemVer bump, rewrites the changelog annotation for this version only, updates the README, runs make ci and hands off. The maintainer merges; agents never tag, merge or publish."
 license: Apache-2.0
-compatibility: "Needs helm, helm-unittest, shellcheck and GnuPG on PATH. ct is optional. Needs the network access verify-upstream needs only when the image changes. Works in Claude Code and Codex."
+compatibility: "Needs helm, helm-unittest, shellcheck, ruby and GnuPG on PATH. ct is optional. Needs the network access verify-upstream needs only when the image changes. Works in Claude Code and Codex."
 ---
 
 # release-chart
 
-Prepare one chart version as a normal change. The maintainer merges it and approves the
+Prepare a chart version, or the set that one change needs, as a normal change. The maintainer merges it and approves the
 release; nothing here tags, merges or publishes. Read `AGENTS.md` first; it owns the
 commands and git rules. Do the work in a git worktree of its own.
 
@@ -15,7 +15,8 @@ commands and git rules. Do the work in a git worktree of its own.
 
 1. **Decide the bump** in `charts/<name>/Chart.yaml` `version`. Any change under
    `charts/<name>/` needs a bump, because `ct` checks that the version increased. Never
-   reuse a version.
+   reuse a version. If the change touches the library or a file copied between charts, it
+   needs more than one bump: see [Which charts a change bumps](#which-charts-a-change-bumps).
    - **Patch**: fixes, docs, tests and metadata inside the chart.
    - **Minor**: backwards-compatible additions to values or templates.
    - **Breaking** (a value renamed or removed, a default changed in a way that changes
@@ -23,8 +24,10 @@ commands and git rules. Do the work in a git worktree of its own.
      and call out the break in the changelog and the PR; from `1.0.0` bump the **major**.
 2. **`appVersion` changes only with the default image.** When the default `image.tag`
    changes, run `verify-upstream` for the new tag, take `appVersion` and the tag from its
-   block, bump the chart `version` too, and update `artifacthub.io/images` if the chart
-   has it. Never change `appVersion` without the image, and never pick a tag from memory.
+   block, keep the pin by tag and digest, bump the chart `version` too, and update
+   `artifacthub.io/images`. Never change `appVersion` without the image, and never pick a tag
+   from memory. Edit a product chart's pin in its own `values.yaml`, never in a preset, then
+   run `make sync-shared-chart-files`.
 3. **Rewrite `artifacthub.io/changes` for this version only.** Replace the old entries;
    do not append to them. Use the structured form, one entry per change:
 
@@ -45,12 +48,13 @@ commands and git rules. Do the work in a git worktree of its own.
 4. **Write the release notes** in `docs/releases/<name>-<version>.md`, the text of the GitHub
    release. Write for users: highlights, upgrade steps and breaking changes. Claim only what
    the diff and your checks show. `make ci` fails without the file.
-5. **Update the chart README** so the parameters table and examples match `values.yaml`.
+5. **Update the chart README** so the parameters table, where it has one, and the examples
+   match `values.yaml`.
    READMEs are hand-written today, so check each changed value by hand. If the repository
    later generates them, this step changes.
-6. **Update the other docs the change touches**: `NOTES.txt`, and the chart's line in the root
-   `README.md` when the change alters what it says. If `ROADMAP.md` lists the chart, remove
-   that entry when the chart is released.
+6. **Update the other docs the change touches**: the notes template
+   (`charts/mcp-common/templates/_notes.tpl`, a library change), and the chart's row in the
+   root `README.md` table, which gives its version and image.
 7. **Verify**: `make ci`; `make ct-lint` if `ct` is installed. Report anything not run.
    Do not run `make kind-test` unless the maintainer asked.
 8. **Hand off** per `AGENTS.md`: stage and give the commit commands, or, when a PR was
@@ -59,6 +63,37 @@ commands and git rules. Do the work in a git worktree of its own.
    changed. Use a conventional title with the chart as scope, such as
    `fix(<chart>): <what changed>` or `feat(<chart>): <what changed>`, first line under 72
    characters.
+
+## Which charts a change bumps
+
+| Change | Bump |
+|--------|------|
+| A file that belongs to one chart alone, such as its README or tests | that chart |
+| `values.yaml` of `github-mcp`, `perses-mcp` or `toolbox-mcp` | that chart, and `mcp-server`, whose preset is generated from it |
+| `values.schema.json`, `files/mcp-check.js`, `.helmignore` or a template in `charts/mcp-server` | `mcp-server` and every product chart |
+| Anything under `charts/mcp-common/`, or `charts/mcp-server/values.yaml` | the library and every chart built on it |
+
+A new or changed value is in the last row, and also edits the schema.
+
+## Changing the library
+
+One PR carries all of it, so no chart version is ever packaged with two different libraries.
+
+1. Make the change: templates in `charts/mcp-common/templates/`, defaults in
+   `charts/mcp-server/values.yaml`. Then run `make sync-shared-chart-files`.
+2. Raise `version` in `charts/mcp-common/Chart.yaml`, rewrite its `artifacthub.io/changes` and
+   write `docs/releases/mcp-common-<version>.md`.
+3. In **every** chart that depends on it, `mcp-server` and each `charts/*-mcp`:
+   - set the dependency's `version` to the new library version;
+   - run `helm dependency update charts/<chart>` and keep the new `Chart.lock`;
+   - raise the chart's own `version`, rewrite its `artifacthub.io/changes` and write its
+     release notes;
+   - update its README and its row in the root `README.md`.
+4. Run `make ci`. Helm refuses a stale pin, and the shared file check names what is out of step.
+
+Run `helm dependency update` only for a chart whose pin changes: it rewrites `Chart.lock`,
+which is a change to the chart. A new `supergateway` pin is a library change, and the
+`helm test` image in each product chart's `artifacthub.io/images` changes with it.
 
 ## What happens after
 

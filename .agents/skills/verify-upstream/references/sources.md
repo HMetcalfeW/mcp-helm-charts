@@ -53,7 +53,7 @@ placeholders and must not be copied.
 
 ## Upstream repository at a commit
 
-Read files at the exact commit from `source.commit`, not at a moving branch. If the
+Read files at the exact commit from `source.commit`, or the one step 3 of the skill found, not at a moving branch. If the
 registry entry has `source.directory`, read the code under that directory; if it has
 `source.dockerfile` instead, read the code under the Dockerfile's directory. The server is
 often a subdirectory of a larger repository, and files elsewhere in that repository
@@ -74,17 +74,24 @@ credentials). A health endpoint counts as verified when a file at that commit de
 
 ## Images outside Docker Hub's `mcp/` namespace
 
-The Docker Hub endpoints above cover `mcp/<name>` only. An image in another namespace or
-registry (for example on `ghcr.io`) is `UNVERIFIED` unless the upstream project documents
-a registry endpoint that can be queried anonymously and you query it. Where a registry
-implements the OCI distribution specification
-(https://github.com/opencontainers/distribution-spec/blob/main/spec.md), that
-specification defines these endpoints, read on 2026-12-19:
+First find the upstream project's repository or documentation page that names the image
+reference; record its URL. Then look the image up in its own registry.
+
+On Docker Hub, the paths above work with the image's own namespace in place of `mcp`
+(checked on 2026-12-27: 200 for a real repository, 404 for a missing one).
+
+Another registry (for example `ghcr.io`) is queried where it implements the OCI distribution
+specification
+(https://github.com/opencontainers/distribution-spec/blob/main/spec.md), which defines
+these endpoints, read on 2026-12-19:
 
 | What | Request |
 |---|---|
 | Tags | `GET /v2/<name>/tags/list` (paged with `?n=<integer>&last=<tagname>`) |
 | Manifest for a tag or digest | `GET /v2/<name>/manifests/<tag-or-digest>` |
+
+A registry need not answer 404 for a missing image: on 2026-12-27, `ghcr.io` refused the
+anonymous token request for one with 403. That is `UNVERIFIED`, not a pass.
 
 Many public registries answer an unauthenticated request with `401` and a
 `WWW-Authenticate: Bearer realm="...",service="...",scope="..."` header. The Docker

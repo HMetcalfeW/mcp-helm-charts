@@ -1,22 +1,29 @@
 # Roadmap
 
-One hardened chart that runs any MCP server and proves the install with a real MCP request. Not a catalogue of per-server charts.
+A catalogue of Helm charts for MCP servers: a chart per server, built on the `mcp-common` library, and `mcp-server` for any other server. Each installable chart has a `helm test` that makes an MCP request to the running server.
+
+## Charts
+
+- `mcp-server`: any stdio command or HTTP image
+- `atlassian-mcp`, `github-mcp`, `perses-mcp`, `toolbox-mcp`
+- `mcp-common`: the library, not installable
 
 ## Next
 
-- Automatic pull requests for image updates, a weekly image scan and a check of the published chart.
+- Automatic pull requests for image updates, a weekly image scan and a check of the published charts.
+- More server charts, each from the vendor's or upstream project's own image, after its facts are verified.
+- Removing the `mcp-server` presets, which repeat the values of `github-mcp`, `perses-mcp` and `toolbox-mcp`, in a release of its own.
+- Server images that speak only stdio. A way to run them has been researched but not proven on Linux, so this is not promised.
 
 ## Later, if users ask
 
-- More presets
 - An `MCPServer`, once the SIG Apps operator releases `v1`
 - Metrics, once supergateway has them
 
 ## Not planned
 
-- A chart per MCP server
 - Ingress
-- OAuth or an auth proxy inside the chart
+- OAuth or an auth proxy inside a chart
 - Gateway-specific resource types
 
 Send requests through the [issue forms](https://github.com/HMetcalfeW/mcp-helm-charts/issues/new/choose).

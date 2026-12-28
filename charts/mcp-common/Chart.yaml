@@ -26,4 +26,4 @@ annotations:
     url: https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/163e5327a55051e5520771f7adedd4b8f4c873e6/keys/helm.asc
   artifacthub.io/changes: |
     - kind: added
-      description: First release of the templates and defaults that mcp-server is built on.
+      description: First release of the templates and defaults that the MCP server charts in this repository are built on.

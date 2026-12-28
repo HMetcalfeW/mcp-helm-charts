@@ -1,5 +1,5 @@
-name: Feature or example request
-description: Ask for a chart setting, or a tested example for an MCP server
+name: Feature, chart or example request
+description: Ask for a chart setting, a chart for a named MCP server, or a tested example
 labels: ["enhancement"]
 body:
   - type: markdown
@@ -10,14 +10,19 @@ body:
     id: request
     attributes:
       label: What do you need?
-      description: The setting or behaviour, or the MCP server you want to run, and why the chart cannot do it today.
+      description: The setting or behaviour, or the MCP server you want a chart or an example for, and why the charts cannot do it today.
     validations:
       required: true
+  - type: input
+    id: server-name
+    attributes:
+      label: MCP server
+      description: For a chart or example request, the name of the server.
   - type: input
     id: upstream-url
     attributes:
       label: Server repository or image URL
-      description: For an example request. The image must come from the upstream project or Docker's `mcp/` namespace.
+      description: For a chart or example request. The image must come from the upstream project or Docker's `mcp/` namespace. A chart of its own also needs a version tag and a server that serves HTTP.
   - type: textarea
     id: values
     attributes:

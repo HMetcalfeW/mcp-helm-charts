@@ -6,18 +6,30 @@ directly. Section 9 says which git rules apply to whom.
 
 ## 1. Overview
 
-This repository holds Helm charts for Model Context Protocol (MCP) servers. It has one chart,
-`mcp-server`, a generic chart that wraps a stdio server with supergateway or runs a native HTTP
-server. A merge to `main` that raises a chart's version starts the Release Charts workflow. It
-runs the full test suite and waits for the maintainer to approve the `release` environment.
-Chart-releaser publishes the archive and its provenance to GitHub Releases and updates the
+This repository is a catalogue of Helm charts for Model Context Protocol (MCP) servers:
+
+- `mcp-common`, a library chart that holds every template and default once. It cannot be
+  installed.
+- `mcp-server`, the generic chart built on it, which wraps a stdio server with supergateway or
+  runs a native HTTP server.
+- A product chart per server, `<name>-mcp`, built on the same library: `atlassian-mcp`,
+  `github-mcp`, `perses-mcp` and `toolbox-mcp`.
+
+A merge to `main` that raises a chart's version starts the Release Charts workflow. It runs the
+full test suite and waits for the maintainer to approve the `release` environment.
+Chart-releaser publishes each new archive and its provenance to GitHub Releases and updates the
 GitHub Pages index. GHCR holds the same files with a Cosign-signed manifest, and Artifact Hub
-lists the chart.
+lists the charts.
 
 ## 2. Commands
 
 ```bash
-make ci                              # local gate: lint + helm-unittest + script tests + skill, preset and release notes checks. Run before saying done.
+make ci                              # local gate: lint + helm-unittest + script tests + skill, preset, shared file, product values and release notes checks. Run before saying done.
+make chart-dependencies              # helm dependency build for each chart; lint, test and template run it
+helm dependency update charts/<chart>  # after a change to the chart's dependency pin; writes Chart.lock
+make sync-shared-chart-files         # write the shared and generated files (section 3; needs ruby)
+make check-shared-chart-files        # test that script, then fail on a shared file or pin that is out of step (needs ruby)
+make test-product-chart-values       # check the product charts' values with the real helm binary
 make lint                            # helm lint + shellcheck
 make test CHART=<chart>              # helm-unittest for one chart (omit CHART for all)
 make test-mcp-check                  # run the mcp-server helm test script against a mock server (needs node)
@@ -38,6 +50,10 @@ make kind-test CHART=<chart>         # creates a local kind cluster and installs
 make kind-teardown                   # deletes that kind cluster
 ```
 
+- `make chart-dependencies` rewrites `charts/*/charts/`. Do not run two targets that use it
+  (lint, test, template, check-presets, test-alias, kind-test) at the same time in one
+  worktree.
+- `mcp-common` is a library: `make template` and `make kind-test` do not apply to it.
 - `mcp-server` fails on defaults by design (`command` is required), so `make template` and
   `make kind-test` pass the chart's `ci/install-values.yaml`. Render native mode with
   `helm template test charts/mcp-server -f charts/mcp-server/ci/native-values.yaml`.
@@ -53,8 +69,9 @@ make kind-teardown                   # deletes that kind cluster
   secrets across the tree), the second Helm version of the `make-ci` matrix, `ct install` on
   kind, and two jobs that run on kind with Helm 3 and 4: `install-matrix` (every
   `ci/*-values.yaml` in a `restricted` namespace) and `upgrade` (from the newest published
-  chart). For any change under `charts/`, also run `make ct-lint`; it needs `ct` and a
-  fetched `origin/main` to compare against. Say which of these you could not run.
+  chart). The kind installs leave out the library, `mcp-common`. For any change under
+  `charts/`, also run `make ct-lint`; it needs `ct` and a fetched `origin/main` to compare
+  against. Say which of these you could not run.
 - `ci-ok` is the required check on `main`, and a branch must be up to date with `main` to
   merge. The check runs on every PR and passes only when every other job in `lint-test.yaml`
   succeeded; add a new job to its `needs`.
@@ -63,29 +80,55 @@ make kind-teardown                   # deletes that kind cluster
 
 ## 3. Repo layout
 
-This is the target layout for a chart. `mcp-server` matches it.
-
 ```
-charts/<chart>/
-  Chart.yaml  values.yaml  values.schema.json  README.md  .helmignore
-  templates/    chart templates and NOTES.txt
-  files/        scripts that templates embed, if any
-  tests/        helm-unittest suites, one per template
-  ci/           *-values.yaml files that CI installs; install-values.yaml is the basic one
-  presets/      optional values files, one per named server
+charts/mcp-common/    the library
+  Chart.yaml  values.yaml (generated)  README.md  .helmignore
+  templates/    _helpers.tpl and one _<object>.tpl per object: every named template
+charts/mcp-server/    the generic chart, and the source of the shared files
+  Chart.yaml  Chart.lock  values.yaml  values.schema.json  README.md  .helmignore
+  templates/    one include line per object
+  files/        scripts that templates embed
+  tests/        helm-unittest suites, one per template and a few more
+  ci/           *-values.yaml files that CI installs
+  presets/      generated values files, one per preset
+charts/<name>-mcp/    a product chart
+  Chart.yaml  Chart.lock  values.yaml  README.md
+  values.schema.json  .helmignore  templates/  files/      all generated
+  tests/        defaults_test.yaml, values_schema_test.yaml, wrappers_test.yaml
+  ci/           install-values.yaml, the basic one
 docs/releases/  release notes, <chart>-<version>.md, one per chart version
 scripts/        repository check scripts
 scripts/tests/  regression tests for the scripts, and chart tests that helm-unittest cannot express
 .github/        workflows, PR template, CODEOWNERS
 ```
 
+`make sync-shared-chart-files` writes the generated files. Never edit one by hand: edit its
+source, run the target and commit both.
+
+| Generated | Source |
+|-----------|--------|
+| `charts/mcp-common/values.yaml` | `charts/mcp-server/values.yaml` |
+| `charts/<name>-mcp/values.schema.json`, `templates/`, `files/mcp-check.js`, `.helmignore` | the same files in `charts/mcp-server` |
+| `charts/mcp-server/presets/<name>.yaml` | `charts/<name>-mcp/values.yaml` |
+
 A preset is `presets/<name>.yaml` (lower case, digits and `-`): one YAML document with
 `mode: native`, every image pinned by version tag and `sha256` digest, and no credentials.
-Each has a `tests/preset_<name>_test.yaml` suite and a `ci/preset-<name>-values.yaml`
-symlink to it, so CI installs it. `make check-presets` enforces the mode and the pins.
+`mcp-server` has them for `github`, `perses` and `toolbox`. Each is generated from the product
+chart of that server, and has a `tests/preset_<name>_test.yaml` suite and a
+`ci/preset-<name>-values.yaml` symlink to it, so CI installs it. `make check-presets` enforces
+the mode and the pins.
 
 ## 4. Chart rules
 
+- Every template and default lives once: templates in `charts/mcp-common/templates/`, defaults
+  in `charts/mcp-server/values.yaml`. A product chart is values, tests and docs only, with no
+  template of its own, and its name ends in `-mcp`.
+- A chart depends on the library with `repository: file://../mcp-common` and the library's exact
+  `version`, and commits its `Chart.lock`. Product charts set `import-values: [defaults]`, so
+  their values stay flat; `mcp-server` does not.
+- A product chart's `values.yaml` holds only what differs from the library. Its image is pinned
+  by version tag and `sha256` digest, `appVersion` is that tag, and `artifacthub.io/images`
+  lists it and the `helm test` image.
 - Run as non-root UID and GID 10001, drop ALL capabilities, set `readOnlyRootFilesystem`
   with `emptyDir` mounts for writable paths, use seccomp `RuntimeDefault`, and disable
   privilege escalation.
@@ -94,23 +137,31 @@ symlink to it, so CI installs it. `make check-presets` enforces the mode and the
 - Use TCP probes on a named port unless upstream documents an HTTP health path.
 - Defaults are a single replica, a `ClusterIP` Service and no ingress.
 - `values.schema.json` must cover every new or changed value, and new objects are closed
-  (`additionalProperties: false`). The `mcp-server` schema closes its root and the objects
-  the chart defines. Objects that hold Kubernetes' or the user's own keys, such as `env`,
+  (`additionalProperties: false`). `charts/mcp-server/values.schema.json` is the source,
+  product charts hold identical copies and the library has none. The schema closes its root
+  and the objects the chart defines. Objects that hold Kubernetes' or the user's own keys, such as `env`,
   `resources` and the probe handlers, stay open. Its root also allows `global` and `enabled`,
-  so the chart works as a dependency.
+  so the chart works as a dependency, and `mcp-common`, where Helm puts the library's values.
 - Name chart-specific scripts and workflows by chart, never generically.
 - The full scaffold for a new chart is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## 5. Testing
 
 - Every behaviour change ships a positive test and a negative test.
-- One helm-unittest suite per template, at `charts/<chart>/tests/<template>_test.yaml`.
-  `mcp-server` has more: `deployment_defaults_test.yaml`, for shipped defaults that other
-  suites override suite-wide, `extra_ports_test.yaml`, for `extraPorts` across the Deployment
-  and Service, `values_schema_test.yaml`, for the closed schema, `common_labels_test.yaml`,
-  for `commonLabels` on every object, and `preset_<name>_test.yaml`, one per preset.
-  `helm-test_test.yaml` covers the `helm test` pod, and `make test-mcp-check` runs the script it
-  embeds, `files/mcp-check.js`.
+- Library behaviour is tested in `mcp-server`, which exposes every value and both modes. The
+  library has no `tests/` or `ci/`, because it cannot render alone.
+- `mcp-server` has one helm-unittest suite per template, at
+  `charts/mcp-server/tests/<template>_test.yaml`, and more: `deployment_defaults_test.yaml`,
+  for shipped defaults that other suites override suite-wide, `extra_ports_test.yaml`, for
+  `extraPorts` across the Deployment and Service, `values_schema_test.yaml`, for the closed
+  schema, `common_labels_test.yaml`, for `commonLabels` on every object, and
+  `preset_<name>_test.yaml`, one per preset. `helm-test_test.yaml` covers the `helm test` pod,
+  and `make test-mcp-check` runs the script it embeds, `files/mcp-check.js`.
+- A product chart has three suites in `tests/`: `defaults_test.yaml`, for what its values
+  render; `values_schema_test.yaml`, for rejected and accepted values, credentials through a
+  Secret and `mode: supergateway` without a command; and `wrappers_test.yaml`, which turns on
+  every optional object and checks that each template renders. `make test-product-chart-values`
+  checks the same charts with the real `helm` binary.
 - For new and changed tests, negative cases use `failedTemplate`: one for each `required`
   or `fail` path and one for each schema rejection. `mcp-server`'s suites use it.
 - `mcp-server` has two modes, supergateway and native. They are separate output paths; test both.
@@ -121,13 +172,21 @@ symlink to it, so CI installs it. `make check-presets` enforces the mode and the
 
 - Any change under `charts/<name>/` bumps that chart's `version` in `Chart.yaml` (SemVer),
   because `ct lint` enforces the increment. Never reuse a version.
+- A change to `mcp-common` bumps the library and every chart built on it, in one PR: raise the
+  library's version, set each chart's pin to it, run `helm dependency update charts/<chart>`,
+  raise that chart's version and add its release notes. Helm refuses a stale pin. A change to
+  `charts/mcp-server/values.yaml` is a library change.
+- A change to a file that product charts copy from `mcp-server` bumps each product chart. An
+  image change in `github-mcp`, `perses-mcp` or `toolbox-mcp` regenerates a preset, so
+  `mcp-server` takes a bump too.
 - A new version needs `docs/releases/<name>-<version>.md`, written for users: highlights,
   upgrade steps and breaking changes. It becomes the GitHub release's text.
 - Rewrite `artifacthub.io/changes` for that version only. Use the structured `kind` and
   `description` form already in each `Chart.yaml`. The kinds are `added`, `changed`,
   `deprecated`, `removed`, `fixed` and `security`.
 - `appVersion` tracks the default image and changes only when the image does. For `mcp-server`
-  it is the supergateway version in the default image tag.
+  it is the supergateway version in the default image tag; for a product chart, the server
+  image's tag before `@`. The library has none.
 - Set `artifacthub.io/containsSecurityUpdates: "true"` only on a version that fixes a
   security issue, and remove it in the next version unless that one is also a security fix.
 
@@ -193,7 +252,8 @@ ships with macOS; on Debian and Ubuntu run `apt install ruby`.
 
 - `verify-upstream`: before using any fact about an upstream image or server (existence,
   tag, digest, transport, port, env vars). Anything unconfirmed is `UNVERIFIED`.
-- `add-chart`: when the maintainer asks for a new per-server chart. It runs `verify-upstream`.
-- `release-chart`: to bump a chart version, write `artifacthub.io/changes` and hand off.
+- `add-chart`: when the maintainer asks for a new product chart. It runs `verify-upstream`.
+- `release-chart`: to bump a chart version, or the library and every chart on it, write
+  `artifacthub.io/changes` and hand off.
 
 Edit the files under `.agents/skills/`. Never replace a link with a copy of the skill.

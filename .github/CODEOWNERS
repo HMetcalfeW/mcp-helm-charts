@@ -2,4 +2,9 @@
 * @HMetcalfeW
 
 # Chart-specific owners
+/charts/mcp-common/ @HMetcalfeW
 /charts/mcp-server/ @HMetcalfeW
+/charts/atlassian-mcp/ @HMetcalfeW
+/charts/github-mcp/ @HMetcalfeW
+/charts/perses-mcp/ @HMetcalfeW
+/charts/toolbox-mcp/ @HMetcalfeW

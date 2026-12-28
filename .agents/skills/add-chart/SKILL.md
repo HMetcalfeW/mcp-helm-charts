@@ -1,110 +1,124 @@
 ---
 name: add-chart
-description: "Add a new per-server Helm chart under charts/ for an MCP server image. Use when the maintainer asks to add, create, scaffold or implement a chart for a named server such as mcp/<name>. Runs verify-upstream first, scaffolds the chart with closed schema, secure defaults and negative tests, and wires README and the bug report form. Stops if the upstream is stdio-only or the maintainer did not ask for this chart."
+description: "Add a new product chart, charts/<name>-mcp, for one MCP server on the mcp-common library chart. Use when the maintainer asks to add, create, scaffold or implement a chart for a named MCP server. Runs verify-upstream first, writes the thin values, Chart.yaml with the pinned dependency, README, release notes and three test suites, generates the shared files and wires the repository docs. Stops if the image cannot serve HTTP, has no version tag, or the maintainer did not ask for this chart."
 license: Apache-2.0
-compatibility: "Needs helm, helm-unittest and shellcheck on PATH, plus the network access verify-upstream needs (hub.docker.com, raw.githubusercontent.com, github.com). ct is optional. Works in Claude Code and Codex."
+compatibility: "Needs helm, helm-unittest, shellcheck and ruby on PATH, plus the network access verify-upstream needs (the image's registry, hub.docker.com, raw.githubusercontent.com, github.com). ct is optional. Works in Claude Code and Codex."
 ---
 
 # add-chart
 
-Create one new chart in `charts/<chart>/` from verified upstream facts. Read `AGENTS.md`
-first; it owns the commands and the git rules. `CONTRIBUTING.md` owns the scaffold layout.
+Create one product chart in `charts/<name>-mcp/` from verified upstream facts. Read
+`AGENTS.md` first; it owns the commands, the chart rules and the git rules.
 
-This skill describes today's tree. Once a shared base chart exists in this repository, its
-scaffold steps are obsolete: stop and ask the maintainer how new charts are built then.
+A product chart is values, tests and docs on the `mcp-common` library. It has no template of
+its own: its `templates/` are copies of the one-line files in `charts/mcp-server`.
 
 ## Stop conditions
 
 Check these before any file is written. Each is a stop: report it and ask.
 
 - **The maintainer did not ask for this specific chart.** A roadmap entry is not a request.
-- **A shared base chart already exists** in `charts/`. This skill predates it.
-- **The upstream is stdio-only**, meaning the image cannot serve HTTP at all. The
-  `mcp-server` chart runs `supercorp/supergateway` with an `npx` or `uvx` command, not the
-  `mcp/<name>` image, so a per-server chart has no supported path for such an image. Use
-  `mcp-server` for it instead. An image that defaults to stdio but can serve HTTP when an
-  environment variable or flag selects it is acceptable: the chart must then set that
-  transport explicitly, in `values.yaml` and in the rendered container.
+- **The upstream is stdio-only**, meaning the image cannot serve HTTP at all. There is no
+  product chart for such an image yet; `mcp-server` runs stdio servers as `npx` or `uvx`
+  commands. An image that defaults to stdio but can serve HTTP when an environment variable
+  or flag selects it is acceptable: the values must then set that transport explicitly.
+- **The image has no version tag**, only `latest`: it cannot be pinned by version.
 - **`verify-upstream` ends with a blocking `UNVERIFIED` fact** (image, tag, transport, port,
   credentials).
-- **The server cannot reach Ready without real credentials** (see step 8).
+- **The server cannot reach Ready, or pass `helm test`, without real credentials.**
+- **The chart needs a template or a value the library does not have.** That is a library
+  change, and the maintainer decides it.
 - A tool is missing: name it and its install command; do not work around it.
 
 ## Steps
 
 1. **Check the stops above.** Work in a git worktree of its own.
-2. **Run `verify-upstream`** for `mcp/<name>`. Carry its output block into the PR body, under
-   "Upstream verification". These rows of the block feed `Chart.yaml`: `home` is the tree
-   URL of the "Source directory" row at the "Upstream repo" commit
-   (`<repo>/tree/<commit>/<directory>`), or the repo URL when the source directory is the
-   repository root. `sources` lists the image page from the "CHART.YAML" line, then that
-   `home` URL, then the repo URL if it differs. If any of these is `UNVERIFIED`, stop.
-3. **Scaffold** per `CONTRIBUTING.md` section 1. From `charts/mcp-server` you may reuse
-   the `_helpers.tpl` patterns, the checksum annotation pattern, the test layout and the
-   security contexts. Everything specific to the server (ports, flags, env vars, transport,
-   paths, probes) comes from the `verify-upstream` block, never from `mcp-server`. It does not
-   yet follow every rule below, so do not copy a pattern you have not checked against them.
-4. **`Chart.yaml`**: `version: 0.1.0`. `appVersion` and the default `image.tag` come from
-   the verified tag; if upstream publishes only `latest`, use `latest` and say so in the PR.
-   Set `home` and `sources` as in step 2, and `maintainers`. Add the Artifact Hub
-   annotations `mcp-server` carries (`category`, `license`, `links`, and `images` when the
-   image is fixed), with `artifacthub.io/changes` as one entry: `kind: added`.
-5. **`values.yaml` and `values.schema.json`.** Close the schema: `additionalProperties: false`
-   at the root and on every object the chart defines, `minLength: 1` on image fields, an
-   `enum` for transport. Kubernetes pass-through objects (`podSecurityContext`,
-   `securityContext`, probes, `resources`, `nodeSelector`, `tolerations`, `affinity` and the
-   like) may be plain `{"type": "object"}`, because Kubernetes defines their keys. Every
-   value in `values.yaml` appears in the schema.
-6. **Templates** follow the rules in the next section. Secrets come from a Secret the chart
-   creates or from `existingSecret`, never from a ConfigMap, container args or defaults.
-7. **Tests**, one suite per template at `tests/<template>_test.yaml`: positive cases, plus
-   `failedTemplate` for every `required`/`fail` path, for an unknown key and for a bad enum
-   value. Test credentials are obvious dummies, not token-shaped.
-8. **`ci/install-values.yaml`** with dummy credentials. If the server cannot reach Ready
-   with dummies, stop and ask; do not add real values and do not weaken the probe.
-9. **Chart README**: `existingSecret` shown first; no secret in any `--set` example; a
-   parameters table that matches `values.yaml`; the server's egress destinations; links to
-   the image and upstream repo.
-10. **Repo wiring**: add a line for the chart in the root `README.md` and add it to the chart
-    dropdown in `.github/ISSUE_TEMPLATE/bug_report.yml`. If `ROADMAP.md` lists the chart,
-    remove that entry when the chart is released, not before.
-11. **Verify**: `make ci`; `make ct-lint` if `ct` is installed. Do not run `make kind-test`
-    unless the maintainer asked. Then hand off or open a draft PR per
-    `AGENTS.md`. Agents never merge, tag or publish.
+2. **Run `verify-upstream`** for the image the server's vendor or upstream project publishes,
+   or Docker's `mcp/` image. Carry its output block into the PR body, under "Upstream
+   verification".
+3. **`values.yaml`**: only what differs from `charts/mcp-server/values.yaml`, each taken from
+   the `verify-upstream` block. Usually:
+   - `mode: native`;
+   - `image.repository`, and `image.tag` as `"<tag>@sha256:<digest>"`;
+   - `nativeArgs`, `server.port`, `server.path`, `service.port`;
+   - `server.healthEndpoint`, only for a health path that upstream code defines at the
+     verified commit (file and line recorded); the PR says a kind install must confirm it;
+   - `env` for non-secret settings, and `helmTest.expect` (`tools` or `unauthorized`).
 
-## Template rules
+   No credential and no credential default. Start with a comment that says what the server is
+   and what the user must set (URLs, Secret keys), with the source URLs, and end with a link
+   to the full parameter list,
+   `https://github.com/HMetcalfeW/mcp-helm-charts/blob/main/charts/mcp-server/README.md#parameters`.
+4. **`Chart.yaml`**: `apiVersion: v2`, `name: <name>-mcp`, `type: application`,
+   `version: 0.1.0`, `appVersion` the image tag before `@`, `home` and `sources` from the
+   verified facts, `maintainers` as in `mcp-server`, and the dependency, with the version that
+   `charts/mcp-common/Chart.yaml` has now:
 
-These apply to every new chart from the first commit.
+   ```yaml
+   dependencies:
+     - name: mcp-common
+       version: <library version>
+       repository: file://../mcp-common
+       import-values:
+         - defaults
+   ```
 
-- **Schema is closed**: no object accepts keys the chart does not read.
-- **ServiceAccount** sets `automountServiceAccountToken: false`, and so does the pod spec.
-- **Probes are `tcpSocket` on a named port by default.** `httpGet` is allowed only on a
-  health path that the `verify-upstream` block shows is defined in upstream code at the
-  verified commit (file and line recorded). If you use one, say in the PR that the probe
-  needs confirmation on a kind install.
-- **Fail on missing mandatory config**: `required` or `fail` with a message that names the
-  value, so an install without credentials or URLs errors instead of starting broken. Each
-  such path has a `failedTemplate` test.
-- **Config checksums hash the rendered templates**, such as
-  `{{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}`, not a subset
-  of values, so any change to the rendered ConfigMap or Secret rolls the pods. Skip the
-  Secret checksum when `existingSecret` is used.
-- **Quote map keys** that come from values or contain dots, dashes or slashes, such as
-  `index .Values.x "some-key"` and `"app.kubernetes.io/name": ...`.
-- **Security context**: UID and GID 10001, non-root, drop ALL, `readOnlyRootFilesystem` with
-  `emptyDir` mounts for each path the upstream writes to, seccomp `RuntimeDefault`, no
-  privilege escalation.
-- **Defaults**: one replica, `ClusterIP`, no ingress.
-- **NetworkPolicy, opt-in**: off by default, with the values shape of
-  `charts/mcp-server/templates/networkpolicy.yaml`, stable selector labels, and the server's
-  egress destinations listed in the chart README.
-- Per-file detail: [references/chart-checklist.md](references/chart-checklist.md).
+   Annotations as in `mcp-server`: `category`, `license`, `links`, `signKey` (copy it), then
+   `artifacthub.io/images` with the server image and the `helm test` image (`helmTest.image`
+   in `charts/mcp-server/values.yaml`), and `artifacthub.io/changes` with one
+   `kind: added` entry.
+5. **README** (`charts/<name>-mcp/README.md`): what it runs and whose image it is; install;
+   credentials, with `existingSecret` shown first and no secret in any `--set` example; who
+   can call the tools and with whose account; the server's egress destinations; what
+   `helm test` proves; how to verify the signature; links to the image, the upstream
+   repository and the full parameter list.
+6. **Release notes**: `docs/releases/<name>-mcp-0.1.0.md`, written for users.
+7. **Dependency**: `helm dependency update charts/<name>-mcp`. Commit the `Chart.lock` it
+   writes, not the archive under `charts/<name>-mcp/charts/`.
+8. **Shared files**: `make sync-shared-chart-files` writes `templates/`,
+   `values.schema.json`, `files/mcp-check.js` and `.helmignore`. Never edit those by hand.
+9. **Tests**, three suites in `tests/`, with obvious dummy credentials:
+   - `defaults_test.yaml`: the pinned image, no command, arguments, container and Service
+     port, probes, security context, `helm test` expectation and notes.
+   - `values_schema_test.yaml`: `failedTemplate` for a misspelled root key, a misspelled
+     nested key and a wrong type, and for `mode: supergateway` without a command; positives
+     for a library value set flat, an `env` entry merged with the chart's own,
+     `startupProbe: null` removing the probe, and credentials reaching the container only
+     through `secrets` or `existingSecret`.
+   - `wrappers_test.yaml`: turn on every optional object and assert that each template renders
+     its kind.
+
+   A suite that asserts on a template with a checksum annotation also lists the templates the
+   checksum includes under `templates:` and sets `template:` per test. The notes are not YAML:
+   assert on them with `matchRegexRaw`.
+10. **`ci/install-values.yaml`**: what CI installs on kind, with no real credential. A comment
+    is enough when the defaults install as they are.
+11. **Repo wiring**: add the chart's row to the table in the root `README.md`, its option to
+    the `chart` dropdown in `.github/ISSUE_TEMPLATE/bug_report.yml` and its line to
+    `.github/CODEOWNERS`; add it to the lists of charts in `ROADMAP.md` and `AGENTS.md`
+    section 1.
+12. **Verify**: `make ci`; `make ct-lint` if `ct` is installed. Do not run `make kind-test`
+    unless the maintainer asked. Then hand off or open a draft PR per `AGENTS.md`. Agents
+    never merge, tag or publish.
+
+## What the library already does
+
+Do not repeat these in a product chart, and do not override them to weaken them:
+
+- UID and GID 10001, non-root, all capabilities dropped, read-only root filesystem, seccomp
+  `RuntimeDefault`, no privilege escalation, no API token mounted.
+- `/tmp` is the writable `emptyDir`. Point each path the server writes to under it through
+  `env`, or add an `emptyDir` with `extraVolumes` and `extraVolumeMounts`.
+- One replica, `ClusterIP`, no ingress; `NetworkPolicy`, `HTTPRoute`, autoscaling and storage
+  are off.
+- Startup and liveness probes check the TCP port; readiness uses the health path when
+  `server.healthEndpoint` is set, and the port otherwise.
+- Credentials come from `secrets` or `existingSecret`, never from the ConfigMap or args.
 
 ## Done when
 
 - `make ci` passes with the new chart present.
 - The PR body holds the `verify-upstream` block, and no secret appears anywhere.
 - The handoff lists what was not run (`ct`, kind) and every `UNVERIFIED` fact.
-- The PR flags for kind-install confirmation: the container user and writable paths (the
-  chart assumes UID/GID 10001 and a `/tmp` `emptyDir` when upstream does not say), and any
-  `httpGet` probe.
+- The PR flags for kind-install confirmation: that the image runs as UID 10001 on a read-only
+  root filesystem, its writable paths, and any health path.
