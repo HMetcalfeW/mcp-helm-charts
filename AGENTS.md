@@ -19,8 +19,9 @@ A merge to `main` that raises a chart's version starts the Release Charts workfl
 full test suite and waits for the maintainer to approve the `release` environment.
 Chart-releaser publishes each new archive and its provenance to GitHub Releases and updates the
 GitHub Pages index. GHCR holds the same files with a Cosign-signed manifest, and Artifact Hub
-lists the charts. After each release, and daily, the published charts are compared with their
-release tags and installed on kind.
+lists the charts. After each release, and daily, the newest stable version of each published chart,
+or the one that the release published, is compared with its release tag, and the application charts
+are installed on kind.
 
 ## 2. Commands
 
@@ -74,9 +75,10 @@ make kind-teardown                   # deletes that kind cluster
   a vulnerability report per chart to the branch `reports`;
   `chart-image-updates.yaml` records newer image releases daily and, after 7 days, prepares an
   update branch with a link that opens the pull request;
-  `published-charts-check.yaml` compares the charts that the Helm repository serves with their
-  release tags daily, installs them on kind and runs `helm test`. Each release calls it too, and
-  then it writes no issue.
+  `published-charts-check.yaml` compares the newest stable version of each chart that the Helm
+  repository serves with its release tag daily, installs the application charts on kind and runs
+  `helm test`; older versions are not compared. Each release calls it too: for the charts it
+  published it then takes those versions instead, and it writes no issue.
 - The branch `reports` is generated: never edit it by hand and never delete it.
 - `.github/workflows/lint-test.yaml` is the authority on tool versions. It pins Helm,
   helm-unittest and Trivy; chart-testing follows the default of the pinned

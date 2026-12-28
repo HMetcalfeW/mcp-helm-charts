@@ -18,6 +18,8 @@ export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com
 export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
 
 export CALLS="$tmp/calls"
+# the installer's temporary folders go here, so that one left behind shows
+export TMPDIR="$tmp/scratch"
 mkdir "$tmp/bin"
 # Logs each call, with a values file replaced by its content. A call that starts with
 # $FAIL_ON fails.
@@ -72,8 +74,8 @@ archive() { # archive NAME VERSION LINE...: dist/NAME-VERSION.tgz, holding what 
 # a repository with one chart, tagged as published 0.1.0, whose tree has moved on
 fixture() {
   cd "$tmp"
-  rm -rf work
-  mkdir work
+  rm -rf work "$TMPDIR"
+  mkdir work "$TMPDIR"
   cd work
   chart demo install
   echo demo-at-tag >charts/demo/ci/install-values.yaml
@@ -105,6 +107,15 @@ calls() {
   (($# == 0)) || want="$(printf '%s\n' "$@")"
   if [[ "$(cat "$CALLS")" != "$want" ]]; then
     printf 'FAIL %s: want calls\n%s\ngot\n%s\n' "$label" "$want" "$(cat "$CALLS")"
+    failures=$((failures + 1))
+  fi
+}
+
+no_leftovers() { # no temporary folder of the installer is left
+  local left
+  left="$(find "$TMPDIR" -maxdepth 1 -name 'install-charts.*')"
+  if [[ -n $left ]]; then
+    echo "FAIL ${label}: left behind ${left}"
     failures=$((failures + 1))
   fi
 }
@@ -371,6 +382,7 @@ fixture
 archive demo 0.1.0
 run 0 '1 releases passed' --archives dist ns
 calls "$show" "$install" "$helm_test" "$uninstall"
+no_leftovers
 
 label='the tree is not read'
 fixture
@@ -417,6 +429,7 @@ for step in install test uninstall; do
     test) calls "$show" "$install" "$helm_test" "${diagnostics[@]}" ;;
     uninstall) calls "$show" "$install" "$helm_test" "$uninstall" "${diagnostics[@]}" ;;
   esac
+  no_leftovers
 done
 
 label='a folder with no archive'

@@ -1,7 +1,9 @@
 name: Published charts check
 
-# What users get from the public Helm repository: each chart is compared with its release tag, then the
-# compared archives are installed on kind and tested. It runs daily, and Release Charts calls it.
+# What users get from the public Helm repository. One version of each published chart is compared with
+# its release tag: the one a release passes, or else the newest stable one. Other versions are not
+# compared. When all compare equal, the archives are installed on kind and tested, the library's aside.
+# It runs daily, and Release Charts calls it.
 on:
   workflow_call:
     inputs:
@@ -38,7 +40,7 @@ jobs:
         timeout-minutes: 5
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          fetch-depth: 0  # the release tags and origin/main
+          fetch-depth: 0  # full history for the ancestor check; the script fetches main and the tags
           persist-credentials: false
 
       - name: Set up Helm

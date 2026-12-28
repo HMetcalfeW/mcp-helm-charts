@@ -89,9 +89,10 @@ the source on `main`, pushes the same chart and provenance to `oci://ghcr.io/<ow
 and signs the OCI manifest with keyless Cosign.
 
 The `verify` job runs [`published-charts-check.yaml`](.github/workflows/published-charts-check.yaml):
-it compares each chart that the public Helm repository serves with its release tag, installs them
-on kind with Helm 3 and 4 and runs `helm test`. The same check runs daily and keeps an issue open
-while it fails.
+it compares one version of each chart that the public Helm repository serves with its release tag,
+the one just published or else the newest stable one, installs the application charts among them on
+kind with Helm 3 and 4 and runs `helm test`. The same check runs daily on the newest stable versions
+and keeps an issue open while it fails. Other versions are not compared.
 
 **A new chart's first release needs one more step.** GitHub makes a newly published package
 [private by default](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility),

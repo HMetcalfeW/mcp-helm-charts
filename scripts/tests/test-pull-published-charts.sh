@@ -38,7 +38,8 @@ REAL_HELM="$(command -v helm)" || {
 export REAL_HELM
 
 # The stub logs each call. $STATE/index lists "<name> <version>", oldest first, and $STATE/late what
-# the index gains at read number $LATE_AT. The first $UNREADABLE reads fail.
+# the index gains at read number $LATE_AT. The first $UNREADABLE reads fail. The stub sleep runs
+# $STATE/meanwhile, which stands for what happens elsewhere during a wait.
 mkdir "$tmp/bin" "$tmp/sleep"
 cat >"$tmp/bin/helm" <<'SH'
 #!/usr/bin/env bash
@@ -58,15 +59,17 @@ case "$1" in
     fi
     echo '"published" has been added to your repositories'
     ;;
-  search) # repo published/ [--versions --devel] -o json
-    all=false
-    [[ $4 != --versions ]] || all=true
+  search) # repo published/ [--versions] [--devel] -o json
+    versions=false devel=false
+    [[ " $* " != *' --versions '* ]] || versions=true
+    [[ " $* " != *' --devel '* ]] || devel=true
     {
       cat "$STATE/index"
       if ((reads >= ${LATE_AT:-1000})); then cat "$STATE/late"; fi
-    } | jq -Rn --argjson all "$all" '
+    } | jq -Rn --argjson versions "$versions" --argjson devel "$devel" '
       [inputs | split(" ") | {name: ("published/" + .[0]), version: .[1]}]
-      | if $all then . else map(select(.version | contains("-") | not)) | group_by(.name) | map(last) end'
+      | if $devel then . else map(select(.version | contains("-") | not)) end
+      | if $versions then . else group_by(.name) | map(last) end'
     ;;
   pull) # published/NAME --version VERSION --destination DIR
     cp "$STATE/published/${2#published/}-$4.tgz" "$6/"
@@ -76,6 +79,7 @@ SH
 cat >"$tmp/sleep/sleep" <<'SH'
 #!/usr/bin/env bash
 echo "sleep $*" >>"$STATE/calls"
+[[ ! -f $STATE/meanwhile ]] || bash "$STATE/meanwhile"
 SH
 chmod +x "$tmp/bin/helm" "$tmp/sleep/sleep"
 
@@ -89,16 +93,21 @@ set_version() { # set_version NAME VERSION
   sed "s/^version: .*/version: $2/" "charts/$1/Chart.yaml" >chart.tmp
   mv chart.tmp "charts/$1/Chart.yaml"
 }
-commit() { # commit MESSAGE: commit everything and move origin/main to it
+commit() { # commit MESSAGE: commit everything and move main at origin to it
   git add charts
   git commit -q -m "$1"
-  git update-ref refs/remotes/origin/main HEAD
+  git push -q origin HEAD:refs/heads/main
 }
 release() { # release NAME VERSION: bump on main, tag and publish
   set_version "$1" "$2"
   commit "$1 $2"
   git tag "$1-$2"
+  git push -q origin "refs/tags/$1-$2"
   publish "$1"
+}
+untag() { # untag TAG...: as if these had never been released
+  git tag -d "$@" >/dev/null
+  git -C "$tmp/remote" tag -d "$@" >/dev/null
 }
 index() { printf '%s\n' "$@" >"$STATE/index"; }
 late() { printf '%s\n' "$@" >"$STATE/late"; }
@@ -108,6 +117,8 @@ late() { printf '%s\n' "$@" >"$STATE/late"; }
 mkdir -p "$STATE/published" "$tmp/base/charts/common/templates" "$tmp/base/charts/demo/templates"
 cd "$tmp/base"
 git init -q -b main
+git init -q --bare -b main "$tmp/remote"
+git remote add origin "$tmp/remote"
 printf '%s\n' 'apiVersion: v2' 'name: common' 'type: library' 'version: 0.1.0' >charts/common/Chart.yaml
 printf '%s\n' '{{- define "common.cm" -}}' 'apiVersion: v1' 'kind: ConfigMap' 'metadata: {name: x}' '{{- end }}' \
   >charts/common/templates/_cm.tpl
@@ -120,17 +131,20 @@ rm -r charts/demo/charts
 commit released
 git tag common-0.1.0
 git tag demo-0.1.0
+git push -q origin --tags
 publish common
 publish demo
 echo 'key: moved on' >charts/demo/values.yaml
 commit 'moved on'
 mv "$STATE/published" "$tmp/base-published"
+mv "$tmp/remote" "$tmp/base-remote"
 
 fixture() {
   cd "$tmp"
-  rm -rf work remote "$STATE"
+  rm -rf work remote releaser "$STATE"
   mkdir "$STATE"
   cp -R base work
+  cp -R base-remote remote
   cp -R base-published "$STATE/published"
   cd work
   index 'common 0.1.0' 'demo 0.1.0'
@@ -167,10 +181,6 @@ passed() { # passed NAME VERSION: the line for a chart that passed
 no_leftovers() { # no temporary folder of the script is left
   [[ -z $(find "$TMPDIR" -maxdepth 1 -name 'pull-published-charts.*') ]]
 }
-remote() { # make a copy of the fixture as it is now the clone's origin
-  git clone -q --bare . "$tmp/remote"
-  git remote add origin "$tmp/remote"
-}
 # refuses LABEL STATUS MESSAGE: stops with MESSAGE before it pulls or keeps anything
 refuses() {
   check "$1" "[[ \$status == $2 && \$output == *'$3'* ]]"
@@ -181,7 +191,6 @@ both=common-0.1.0.tgz,demo-0.1.0.tgz
 
 # ── Equal ────────────────────────────────────────────────────────────────────
 fixture
-remote
 run
 check 'all equal' '[[ $status == 0 && $(archives) == "$both" && $reads == 1 ]]'
 check 'all equal: a line for each chart, the library too' 'passed common 0.1.0 && passed demo 0.1.0'
@@ -189,7 +198,7 @@ check 'all equal: the served archives' 'cmp -s out/demo-0.1.0.tgz "$STATE/publis
 check 'all equal: pulled from the repository' \
   '[[ $calls == *"helm repo add published $url --force-update"*"helm pull published/demo --version 0.1.0 "* ]]'
 check 'the script is executable, as the workflow runs it' '[[ -x $puller ]]'
-check 'all equal: nothing fetched, as the tags are there' '[[ ! -e .git/FETCH_HEAD ]]'
+check 'all equal: fetched from origin' '[[ -s .git/FETCH_HEAD ]]'
 check 'all equal: no wait' '[[ $output != *"waiting up to"* ]]'
 check 'all equal: no temporary folder left' no_leftovers
 
@@ -243,7 +252,7 @@ check 'untagged tree version' '[[ $status == 0 && $(archives) == "$both" ]] && p
 
 fixture
 index 'common 0.1.0'
-git tag -d demo-0.1.0 >/dev/null
+untag demo-0.1.0
 run
 check 'chart never released' '[[ $status == 0 && $(archives) == common-0.1.0.tgz ]]'
 check 'chart never released: notice' '[[ $output == *"::notice::$url lists no stable version of demo: not checked"* ]]'
@@ -353,18 +362,9 @@ check 'tag missing' '[[ $status == 1 && $output == *"demo 0.9.0: there is no tag
 check 'tag missing: the other chart passed' '[[ $(archives) == common-0.1.0.tgz ]] && passed common 0.1.0'
 check 'tag missing: no temporary folder left' no_leftovers
 
-# that was a clone with no origin; here origin lacks the tag too
-fixture
-remote
-index 'common 0.1.0' 'demo 0.1.0' 'demo 0.9.0'
-run
-check 'tag that origin lacks' '[[ $status == 1 && $output == *"demo 0.9.0: there is no tag demo-0.9.0"* ]]'
-check 'tag that origin lacks: the other chart passed' '[[ $(archives) == common-0.1.0.tgz ]]'
-
-# an old clone: neither the tag nor the commit that it is on
+# an old clone: neither its tags nor its origin/main has the release
 fixture
 release demo 0.2.0
-remote
 git tag -d demo-0.2.0 >/dev/null
 git update-ref refs/remotes/origin/main HEAD~1
 index 'common 0.1.0' 'demo 0.1.0' 'demo 0.2.0'
@@ -385,10 +385,76 @@ run
 check 'tag not on origin/main' '[[ $status == 1 && $output == *"the tag demo-0.2.0 is not on origin/main"* ]]'
 check 'tag not on origin/main: not kept' '[[ $(archives) == common-0.1.0.tgz ]]'
 
+# ── An old or partial clone ──────────────────────────────────────────────────
+# what actions/checkout leaves in a re-run after main has moved on: every tag, and origin/main put
+# back to the run's own commit
+fixture
+old="$(git rev-parse HEAD)"
+release demo 0.2.0
+git update-ref refs/remotes/origin/main "$old"
+index 'common 0.1.0' 'demo 0.1.0' 'demo 0.2.0'
+run
+check 'origin/main behind origin' '[[ $status == 0 && $(archives) == common-0.1.0.tgz,demo-0.2.0.tgz ]]'
+git update-ref refs/remotes/origin/main "$old"
+index 'common 0.1.0' 'demo 0.1.0'
+rm -r out
+run
+refuses 'origin/main behind origin, and the version gone' 1 'does not list demo 0.2.0'
+
+# the release is made in another clone, and reaches origin only while the script waits
+fixture
+cp -R . "$tmp/releaser"
+cd "$tmp/releaser"
+set_version demo 0.2.0
+git commit -q -a -m 'demo 0.2.0'
+git tag demo-0.2.0
+publish demo
+cd "$tmp/work"
+echo "git -C '$tmp/releaser' push -q origin HEAD:refs/heads/main refs/tags/demo-0.2.0" >"$STATE/meanwhile"
+late 'demo 0.2.0'
+export LATE_AT=2 WAIT_SECONDS=30
+run_path="$tmp/sleep:$tmp/bin:$PATH" run "$url" out 'demo=0.2.0'
+check 'a release made during the wait' \
+  '[[ $status == 0 && $reads == 2 && $(archives) == common-0.1.0.tgz,demo-0.2.0.tgz ]]'
+
+# nor a setting that would fetch it
 fixture
 git update-ref -d refs/remotes/origin/main
+git config --unset remote.origin.fetch
 run
-refuses 'no origin/main' 1 'origin/main is missing'
+check 'no origin/main yet' '[[ $status == 0 && $(archives) == "$both" ]]'
+
+# a clone made with --no-tags
+fixture
+release demo 0.2.0
+git tag -d demo-0.2.0 >/dev/null
+git config remote.origin.tagOpt --no-tags
+run
+refuses 'a release tag that the clone does not follow' 1 'does not list demo 0.2.0'
+
+# ── An origin that cannot be fetched ─────────────────────────────────────────
+# origin/main and the tags are there, so only the failed fetch can stop these
+unfetched='cannot fetch main and the tags from origin'
+fixture
+git remote remove origin
+git update-ref refs/remotes/origin/main HEAD
+run
+refuses 'no origin' 1 "$unfetched"
+check 'no origin: before the index is read' '[[ -z $calls ]]'
+
+fixture
+git remote set-url origin "$tmp/nowhere"
+run
+refuses 'origin that cannot be read' 1 "$unfetched"
+check 'origin that cannot be read: before the index is read' '[[ -z $calls ]]'
+
+fixture
+index 'common 0.1.0'
+late 'demo 0.1.0'
+echo "rm -rf '$tmp/remote'" >"$STATE/meanwhile"
+export LATE_AT=2 WAIT_SECONDS=30
+run_path="$tmp/sleep:$tmp/bin:$PATH" run
+refuses 'origin gone during the wait' 1 "$unfetched"
 
 # ── Archives that differ ─────────────────────────────────────────────────────
 # the first chart fails and the second is still checked, then the other way round
@@ -436,7 +502,7 @@ fixture
 : >"$STATE/index"
 run
 refuses 'an empty index after releases' 1 'does not list demo 0.1.0'
-git tag -d common-0.1.0 demo-0.1.0 >/dev/null
+untag common-0.1.0 demo-0.1.0
 run
 refuses 'nothing published' 1 'no chart was checked'
 

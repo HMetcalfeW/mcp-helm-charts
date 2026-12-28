@@ -5,9 +5,10 @@
 # release must fail. The index is read until it lists them all, for up to WAIT_SECONDS (default
 # 900), POLL_SECONDS (default 20) apart. Then each chart is checked at its version in EXPECTED, or
 # else the newest stable one that the index lists; one that it lists no such version of is skipped
-# with a notice. The tag must be on origin/main; one that the clone lacks is first fetched from
-# origin, with main. OUT_DIR ends up holding the archives that passed.
-# Run from the repository root of a clone with its tags and origin/main.
+# with a notice. No other version is compared. The tag must be on origin/main. main and the tags are
+# fetched from origin before the required versions are listed, and again after the wait. OUT_DIR ends
+# up holding the archives that passed.
+# Run from the repository root of a clone whose origin has main and the release tags.
 # Usage: scripts/pull-published-charts.sh REPO_URL OUT_DIR [EXPECTED]
 # EXPECTED is <name>=<version> entries separated by spaces. Needs helm, git, jq and ruby.
 set -euo pipefail
@@ -47,8 +48,6 @@ for path in charts/*/Chart.yaml; do
   [[ $name =~ $safe ]] || fail 'a folder under charts/ has a name that is not of A-Z a-z 0-9 . + _ -'
   charts="$charts $name"
 done
-git rev-parse --verify --quiet refs/remotes/origin/main >/dev/null ||
-  fail 'origin/main is missing: run in a clone that has it, with its tags'
 
 expected=''
 set -f # an entry with a * must be refused, not expanded
@@ -66,6 +65,14 @@ mkdir -p "$out" || fail "cannot create $out"
 existing="$(find "$out/" -maxdepth 1 -name '*.tgz')" || fail "cannot read $out"
 [[ -z $existing ]] || fail "$out already holds an archive: $existing"
 
+# the clone's origin/main and tags can be old: in a re-run, actions/checkout puts origin/main back to
+# the run's own commit
+fetch_origin() {
+  git fetch --quiet --tags origin +refs/heads/main:refs/remotes/origin/main ||
+    fail 'cannot fetch main and the tags from origin'
+}
+
+fetch_origin
 required="$expected"
 for name in $charts; do
   tags="$(git tag --list "$name-*" --merged refs/remotes/origin/main --sort=-v:refname)" ||
@@ -111,6 +118,8 @@ if [[ -n $missing ]]; then
   done
   exit 1
 fi
+# a release can have created tags during the wait
+fetch_origin
 # the newest stable version of every chart, by helm's own choice
 newest="$(helm search repo published/ -o json)" || fail "cannot list the charts in $url"
 
@@ -119,9 +128,7 @@ newest="$(helm search repo published/ -o json)" || fail "cannot list the charts 
 check_chart() {
   local name="$1" version="$2" tag="$1-$2" archive="$1-$2.tgz" dir="$work/check/$1"
 
-  # a clone made while a release was creating tags, or an old one, lacks a tag that origin has
-  git rev-parse --verify --quiet "refs/tags/$tag^{commit}" >/dev/null ||
-    git fetch --quiet origin +refs/heads/main:refs/remotes/origin/main "refs/tags/$tag:refs/tags/$tag" || {
+  git rev-parse --verify --quiet "refs/tags/$tag^{commit}" >/dev/null || {
     error "$name $version: there is no tag $tag"
     return 1
   }
