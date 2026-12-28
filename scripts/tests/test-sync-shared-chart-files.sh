@@ -171,8 +171,18 @@ fails "mkdir $demo/templates/tests" "$demo/templates/tests: extra"
 fails "rm $demo/values.schema.json; ln -s ../mcp-server/values.schema.json $demo/values.schema.json" \
   "$demo/values.schema.json: not a regular file"
 fails "rm -r $demo/templates; ln -s ../mcp-server/templates $demo/templates" "$demo/templates: not a directory"
+fails "rm -r $demo/files; ln -s ../mcp-server/files $demo/files" "$demo/files: not a directory"
 row 0 "touch $demo/templates/.DS_Store $server/templates/.DS_Store" 'in step'
 fails "rm $demo/values.yaml" "$demo/values.yaml: missing"
+
+# what a product chart must not have, and what it may
+fails "put $demo/files/own.js '// own'" "$demo/files/own.js: extra: a product chart has only mcp-check.js"
+fails "mkdir $demo/crds" "$demo/crds: extra: a product chart is values, tests and docs only"
+fails "put $demo/requirements.yaml 'dependencies: []'" "$demo/requirements.yaml: extra"
+fails "mkdir $demo/presets" "$demo/presets: extra"
+row 0 "mkdir $demo/ci $demo/tests $demo/charts; touch $demo/README.md $demo/charts/mcp-common-0.1.0.tgz" 'in step'
+row 0 "touch $demo/.DS_Store $demo/files/.DS_Store" 'in step'
+fails "put $library/values.schema.json '{}'" "$library/values.schema.json: the library has no schema"
 
 # a write does not go through a link, nor delete an extra template
 rm -rf "$tmp/work"
@@ -190,6 +200,43 @@ claim 'write names the extra template' grep -qF "$demo/templates/own.yaml: extra
 claim 'write says it does not fix these' grep -qF 'this script does not fix these' <<<"$out"
 claim 'source behind the link unchanged' cmp "$tmp/synced/demo-mcp/values.yaml" "$demo/values.yaml"
 claim 'extra template kept' test -f "$demo/templates/own.yaml"
+
+# linked DIR FILE: move DIR out of the tree, leave a link in its place and edit FILE there; both modes
+# must report the link and leave everything outside as it is
+linked() {
+  local dir="$1" mode got before
+  rm -rf "$tmp/work"
+  mkdir "$tmp/work"
+  cp -R "$tmp/synced" "$tmp/work/charts"
+  cd "$tmp/work"
+  mv "$dir" outside
+  ln -s "$tmp/work/outside" "$dir"
+  echo '# edited outside' >>"outside/$2"
+  before="$(sums outside)"
+  for mode in --check ''; do
+    got=0
+    out="$("$BASH" "$script" ${mode:+"$mode"} 2>&1)" || got=$?
+    claim "linked $dir ${mode:-write}: fails" test "$got" = 1
+    claim "linked $dir ${mode:-write}: named" grep -qF "$dir: not a directory" <<<"$out"
+    claim "linked $dir ${mode:-write}: outside unchanged" test "$before" = "$(sums outside)"
+  done
+}
+
+linked "$demo" .helmignore
+linked "$demo/templates" deployment.yaml
+linked "$demo/files" mcp-check.js
+linked "$library" values.yaml
+linked "$server" presets/demo.yaml
+linked "$server/presets" demo.yaml
+# a linked source is not read either
+linked "$server/templates" deployment.yaml
+claim 'nothing is copied from linked templates' cmp "$tmp/synced/demo-mcp/templates/deployment.yaml" \
+  "$demo/templates/deployment.yaml"
+linked "$server/files" mcp-check.js
+claim 'nothing is copied from linked files' cmp "$tmp/synced/demo-mcp/files/mcp-check.js" "$demo/files/mcp-check.js"
+# with no product chart to use it, a linked presets/ still fails
+row 1 "rm -r $demo; mv $server/presets outside; ln -s ../../outside $server/presets" \
+  "$server/presets: not a directory"
 
 # the mcp-common dependency
 for pin in '~0.1.0' '>=0.1.0' '0.1.x' '0.2.0'; do
@@ -213,6 +260,10 @@ fails "rm $server/Chart.lock" "$server/Chart.lock: missing"
 for without in '' 'import-values: [other]' 'import-values: [defaults, other]'; do
   fails "edit $demo/Chart.yaml 'import-values: [defaults]' '$without'" \
     "$demo/Chart.yaml: the mcp-common dependency needs import-values: [defaults]"
+done
+for key in 'condition: mcp.enabled' 'alias: other' 'tags: [mcp]' 'unknown: x'; do
+  fails "edit $demo/Chart.yaml 'import-values: [defaults]' 'import-values: [defaults]'\$'\\n''    $key'" \
+    "$demo/Chart.yaml: the mcp-common dependency must not have ${key%%:*}: only name"
 done
 fails "edit $server/Chart.yaml 'file://../mcp-common' 'file://../mcp-common'\$'\\n''    import-values: [defaults]'" \
   "$server/Chart.yaml: the mcp-common dependency must not have import-values"

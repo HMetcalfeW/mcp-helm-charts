@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Product chart values with the real helm binary: helm-unittest embeds Helm 3, so only this test shows
 # what Helm 4 does with import-values. Runs on a thin fixture chart and on every product chart (an
-# application chart other than mcp-server). CHARTS=/path runs it against another tree.
+# application chart other than mcp-server), alone and in a parent chart under an alias. CHARTS=/path
+# runs it against another tree.
 set -euo pipefail
 
 charts="${CHARTS:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/charts}"
@@ -10,6 +11,7 @@ trap 'rm -rf "$tmp"' EXIT
 failures=0
 checked=0
 out=''
+helm_version="$(helm version --template '{{.Version}}')"
 
 # Copies, so no chart's own charts/ is needed or changed.
 cp -R "$charts/mcp-common" "$tmp/mcp-common"
@@ -72,6 +74,43 @@ has() { grep -qE -- "$1" <<<"$out"; }
 want() { has "$1" || fail "$2"; }
 unwanted() { ! has "$1" || fail "$2"; }
 
+# parent_chart ALIAS...: in $parent, a chart that depends on $chart once under each ALIAS
+parent_chart() {
+  local name="${chart##*/}" as
+  parent="$tmp/parent-${name}-$#"
+  mkdir -p "$parent/charts"
+  cp -R "$chart" "$parent/charts/$name"
+  printf '%s\n' 'apiVersion: v2' 'name: parent' 'version: 0.1.0' 'dependencies:' >"$parent/Chart.yaml"
+  for as; do
+    printf '  - name: %s\n    version: ">=0.0.0"\n    alias: %s\n' "$name" "$as" >>"$parent/Chart.yaml"
+  done
+}
+
+# aliased ALIAS: the Deployment under ALIAS in $parent is named after it and has the imported values
+aliased() {
+  succeeds template t "$parent" --show-only "charts/$1/templates/deployment.yaml" || return 0
+  want "^  name: \"t-$1\"\$" "the Deployment under the alias $1 is not named t-$1"
+  want "^ +app.kubernetes.io/name: \"$1\"\$" "the alias $1 is not the app name"
+  want '^ +readOnlyRootFilesystem: true$' "the defaults of the library are not imported under the alias $1"
+}
+
+check_aliases() {
+  local names
+  parent_chart first
+  aliased first
+  if succeeds template t "$parent"; then
+    names="$(grep -E '^  name:' <<<"$out" || true)"
+    ! grep -qvE '^  name: "?t-first(-config|-test)?"?$' <<<"$names" ||
+      fail "under an alias, an object is not named after it: $names"
+  fi
+  # Helm 3 stops with a nil pointer on the second alias, as it uses import-values
+  if [[ $helm_version != v3.* ]]; then
+    parent_chart first second
+    aliased first
+    aliased second
+  fi
+}
+
 check_chart() {
   chart="$1"
   checked=$((checked + 1))
@@ -105,7 +144,13 @@ check_chart() {
     want '^image:$' 'helm show values does not print the values of the chart'
     unwanted '^[[:space:]]*exports:' 'helm show values prints exports'
   fi
+
+  check_aliases
 }
+
+if [[ $helm_version == v3.* ]]; then
+  echo "SKIP two aliases of one chart: helm ${helm_version} cannot render them with import-values"
+fi
 
 check_chart "$fixture"
 # What only the fixture can show: what the library's defaults give, and its other mode.
@@ -137,4 +182,4 @@ if ((failures)); then
   exit 1
 fi
 echo "test-product-chart-values: all passed (${checked} charts, ${products} of them product charts," \
-  "helm $(helm version --template '{{.Version}}'))"
+  "helm ${helm_version})"
