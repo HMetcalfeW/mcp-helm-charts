@@ -2,7 +2,7 @@ apiVersion: v2
 name: mcp-server
 description: Generic Helm chart for deploying MCP servers on Kubernetes — supergateway (stdio wrapper) or native (server speaks HTTP directly)
 type: application
-version: 0.7.1
+version: 0.8.0
 appVersion: "4.5.0"
 home: https://github.com/HMetcalfeW/mcp-helm-charts
 sources:
@@ -19,6 +19,10 @@ keywords:
   - fastmcp
   - gateway-api
   - github
+dependencies:
+  - name: mcp-common
+    version: 0.1.0
+    repository: file://../mcp-common
 maintainers:
   - name: Hunter Metcalfe
     url: https://github.com/HMetcalfeW
@@ -37,5 +41,7 @@ annotations:
     fingerprint: 040BB94B48AA993F451C0CEEEFA226ABDA6D9D0D
     url: https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/163e5327a55051e5520771f7adedd4b8f4c873e6/keys/helm.asc
   artifacthub.io/changes: |
-    - kind: added
-      description: Verify the chart with native Helm provenance from the Helm repository or the OCI registry.
+    - kind: changed
+      description: The templates now come from the mcp-common library chart, which the archive includes. Values are the same as in 0.7.1; manifests differ only in the chart version label and the checksum annotations.
+    - kind: changed
+      description: The named templates are renamed from mcp-server.* to mcp-common.*.

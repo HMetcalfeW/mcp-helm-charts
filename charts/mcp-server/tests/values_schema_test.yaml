@@ -170,6 +170,23 @@ tests:
       - failedTemplate:
           errorPattern: "(\\(root\\): Additional property comand is not allowed|at '': additional properties 'comand' not allowed)"
 
+  - it: should accept values under the library's key, which change nothing
+    template: deployment.yaml
+    set:
+      mcp-common.exports.defaults.replicaCount: 3
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 1
+
+  # Helm rejects it before the schema does: a subchart's key must hold a map.
+  - it: should reject a library key that is not an object
+    set:
+      mcp-common: not-an-object
+    asserts:
+      - failedTemplate:
+          errorPattern: "type mismatch on mcp-common"
+
   - it: should reject an unknown key in image
     set:
       image.sha: x

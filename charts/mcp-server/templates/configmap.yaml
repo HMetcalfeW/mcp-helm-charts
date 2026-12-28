@@ -1,12 +1,1 @@
-{{- if .Values.env }}
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: {{ include "mcp-server.fullname" . }}-config
-  labels:
-    {{- include "mcp-server.labels" . | nindent 4 }}
-data:
-  {{- range $key, $value := .Values.env }}
-  {{ $key | quote }}: {{ $value | quote }}
-  {{- end }}
-{{- end }}
+{{ include "mcp-common.configmap" . }}
