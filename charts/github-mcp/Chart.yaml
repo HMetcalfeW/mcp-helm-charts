@@ -2,7 +2,7 @@ apiVersion: v2
 name: github-mcp
 description: The GitHub MCP server over HTTP, where each client sends its own GitHub token
 type: application
-version: 0.1.0
+version: 0.1.1
 appVersion: "v2.4.2"
 home: https://github.com/github/github-mcp-server
 sources:
@@ -14,7 +14,7 @@ keywords:
   - github
 dependencies:
   - name: mcp-common
-    version: 0.1.0
+    version: 0.1.1
     repository: file://../mcp-common
     import-values:
       - defaults

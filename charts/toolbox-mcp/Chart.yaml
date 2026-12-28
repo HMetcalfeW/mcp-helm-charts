@@ -2,7 +2,7 @@ apiVersion: v2
 name: toolbox-mcp
 description: MCP Toolbox on a scratch SQLite database that anyone who reaches it can query
 type: application
-version: 0.1.0
+version: 0.1.1
 appVersion: "1.21.0"
 home: https://github.com/googleapis/mcp-toolbox
 sources:
@@ -14,7 +14,7 @@ keywords:
   - toolbox
 dependencies:
   - name: mcp-common
-    version: 0.1.0
+    version: 0.1.1
     repository: file://../mcp-common
     import-values:
       - defaults

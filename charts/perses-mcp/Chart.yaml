@@ -2,7 +2,7 @@ apiVersion: v2
 name: perses-mcp
 description: The Perses MCP server, read-only by default, with no authentication of its own
 type: application
-version: 0.1.0
+version: 0.1.1
 appVersion: "v0.4.0"
 home: https://github.com/perses/mcp-server
 sources:
@@ -14,7 +14,7 @@ keywords:
   - perses
 dependencies:
   - name: mcp-common
-    version: 0.1.0
+    version: 0.1.1
     repository: file://../mcp-common
     import-values:
       - defaults

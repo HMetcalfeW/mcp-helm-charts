@@ -2,7 +2,7 @@ apiVersion: v2
 name: atlassian-mcp
 description: mcp-atlassian, a community MCP server for Jira and Confluence, on Kubernetes over Streamable HTTP
 type: application
-version: 0.1.0
+version: 0.1.1
 appVersion: "0.25.2"
 home: https://github.com/sooperset/mcp-atlassian
 sources:
@@ -17,7 +17,7 @@ keywords:
   - streamable-http
 dependencies:
   - name: mcp-common
-    version: 0.1.0
+    version: 0.1.1
     repository: file://../mcp-common
     import-values:
       - defaults
