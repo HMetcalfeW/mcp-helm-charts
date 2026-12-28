@@ -44,6 +44,10 @@ make test-set-release-notes          # test the script that sets each GitHub rel
 make test-check-chart-images         # test the script the weekly checks scan and compare the pinned images with (needs ruby and jq)
 make test-list-chart-images          # test the script the weekly checks list the pinned images with (needs ruby)
 make test-report-scheduled-failure   # test the script that opens and closes a failed scheduled check's issue (needs jq)
+make test-list-image-releases        # test the script that lists newer releases of a pinned image (needs jq and ruby)
+make test-record-image-release       # test the script that records each release on an issue (needs jq and ruby)
+make test-propose-image-update       # test the script that puts an image update on a branch (needs git, jq and ruby)
+make test-update-chart-image         # test the script that moves every chart to a new image
 make check-skills                    # test the skill checker, then check the skills and agent instructions (needs ruby)
 make check-presets                   # test the preset checker, then lint, render and check every chart preset (needs ruby)
 make check-release-notes             # test the notes checker, then check each chart version has release notes (needs ruby)
@@ -61,6 +65,10 @@ make kind-teardown                   # deletes that kind cluster
   `make kind-test` pass the chart's `ci/install-values.yaml`. Render native mode with
   `helm template test charts/mcp-server -f charts/mcp-server/ci/native-values.yaml`.
 - Run `make kind-test` and `make kind-teardown` only when the maintainer asks.
+- Two workflows run on a schedule and report failures on an issue: `weekly-checks.yaml` scans the
+  pinned images, compares their tags with the pinned digests and checks Markdown links;
+  `chart-image-updates.yaml` records newer image releases daily and, after 7 days, prepares an
+  update branch with a link that opens the pull request.
 - `.github/workflows/lint-test.yaml` is the authority on tool versions. It pins Helm,
   helm-unittest and Trivy; chart-testing follows the default of the pinned
   `helm/chart-testing-action`. Local versions can differ. A missing tool is a stop: name it

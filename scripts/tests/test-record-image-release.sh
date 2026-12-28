@@ -1,0 +1,337 @@
+#!/usr/bin/env bash
+# Tests for scripts/record-image-release.sh, with a stub gh, and for the step of the Chart image updates
+# workflow that runs it for every image (needs jq and ruby). No network.
+# RECORDER=/path runs them against another copy.
+# shellcheck disable=SC2016 # the stub body is literal, and each row's setup is eval'd inside its fixture
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+recorder="${RECORDER:-$root/scripts/record-image-release.sh}"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/test-record-image-release.XXXXXX")"
+trap 'rm -rf "$tmp"' EXIT
+failures=0
+
+# The stub holds the issues in issues.json and each issue's comments in comments-<n>.json, and logs what
+# changes them. A list comes in two pages, and only the first without --paginate. Unlike GitHub it ignores
+# the creator filter, so the script's own check of the author is what is tested.
+mkdir "$tmp/bin"
+cat >"$tmp/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+
+refuse() {
+  echo "gh: HTTP 500 ($1)" >&2
+  exit 1
+}
+pages() { # FILE FILTER PAGINATE
+  jq "[$2] | .[:1]" "$1"
+  [[ -z $3 ]] || jq "[$2] | .[1:]" "$1"
+}
+
+[[ $1 == api ]] || refuse "call $*"
+shift
+paginate='' method=GET path='' jqf='' silent=''
+fields=()
+while (($#)); do
+  case $1 in
+    --paginate) paginate=1 ;;
+    --method) method=$2; shift ;;
+    --jq) jqf=$2; shift ;;
+    --silent) silent=1 ;;
+    -f) fields+=("$2"); shift ;;
+    repos/o/r/*) path="${1#repos/o/r/}" ;;
+    *) refuse "argument $1" ;;
+  esac
+  shift
+done
+field() { # NAME
+  local each
+  for each in ${fields[@]+"${fields[@]}"}; do
+    [[ $each != "$1="* ]] || printf '%s' "${each#*=}"
+  done
+}
+
+case "$method $path" in
+  'GET issues?state=open&creator=github-actions%5Bbot%5D&per_page=100')
+    [[ ${FAIL_GH:-} != list ]] || refuse list
+    pages issues.json '.[] | select(.state == "open")' "$paginate"
+    ;;
+  'GET issues/'*'/comments?per_page=100')
+    [[ ${FAIL_GH:-} != comments ]] || { echo '[]'; refuse comments; }
+    number="${path#issues/}"
+    number="${number%%/*}"
+    [[ -f comments-$number.json ]] || echo '[]' >"comments-$number.json"
+    pages "comments-$number.json" '.[]' "$paginate"
+    ;;
+  'GET labels/'*) [[ -f label-${path#labels/} ]] || refuse label ;;
+  'POST issues')
+    [[ ${FAIL_GH:-} != create && $jqf == .number ]] || refuse create
+    printf 'create %s\n' "$(field 'labels[]')" >>calls
+    field body >>bodies
+    jq --arg title "$(field title)" \
+      '. + [{number: 100, title: $title, state: "open", user: {login: "github-actions[bot]"}}]' issues.json >new
+    mv new issues.json
+    echo "${NUMBER:-100}"
+    ;;
+  'POST issues/'*'/comments')
+    [[ ${FAIL_GH:-} != comment && -n $silent ]] || refuse comment
+    number="${path#issues/}"
+    number="${number%/comments}"
+    body="$(field body)"
+    printf 'comment %s %s\n' "$number" "${body%%$'\n'*}" >>calls
+    printf '%s\n--\n' "$body" >>bodies
+    ;;
+  'POST issues/'*'/labels')
+    [[ ${FAIL_GH:-} != label ]] || refuse label
+    number="${path#issues/}"
+    printf 'label %s %s\n' "${number%/labels}" "$(field 'labels[]')" >>calls
+    ;;
+  'PATCH issues/'*)
+    [[ ${FAIL_GH:-} != close && $(field state) == closed && $(field state_reason) == completed ]] || refuse close
+    printf 'close %s\n' "${path#issues/}" >>calls
+    ;;
+  *) refuse "call $method $path" ;;
+esac
+STUB
+chmod +x "$tmp/bin/gh"
+
+now=1800000000
+day=86400
+week=604800
+repository=ghcr.io/o/i
+title="Image updates: $repository"
+sha() { printf 'sha256:'; printf "%064d" 0 | tr 0 "$1"; }
+a="$(sha a)" b="$(sha b)" c="$(sha c)"
+
+# issue NUMBER [TITLE] [AUTHOR] [STATE]
+issue() {
+  jq --argjson number "$1" --arg title "${2:-$title}" --arg login "${3:-github-actions[bot]}" \
+    --arg state "${4:-open}" '. + [{number: $number, title: $title, state: $state, user: {login: $login}}]' \
+    issues.json >new
+  mv new issues.json
+}
+# note NUMBER AGE BODY [AUTHOR] [EDITED]: a comment written AGE seconds ago, edited a second later if EDITED
+note() {
+  local file="comments-$1.json"
+  [[ -f $file ]] || echo '[]' >"$file"
+  jq --argjson at "$((now - $2))" --arg body "$3" --arg login "${4:-github-actions[bot]}" \
+    --argjson edited "$([[ -n ${5:-} ]] && echo 1 || echo 0)" \
+    '. + [{id: (length + 1), body: $body, user: {login: $login}, created_at: ($at | todate),
+      updated_at: ($at + $edited | todate)}]' "$file" >new
+  mv new "$file"
+}
+# seen AGE TAG DIGEST [AUTHOR] [EDITED]: a sighting on issue 7
+seen() { note 7 "$1" "Seen: \`$2\` \`$3\`"$'\n\ntext' "${4:-}" "${5:-}"; }
+
+# row STATUS WANT_ERR WANT_OUT WANT_CALLS SETUP INPUT [ARG...]: run SETUP in a repository without issues or
+# labels, then the script with INPUT on stdin and ARG (default: the repository, v1.2.0 and now); expect
+# STATUS, WANT_ERR in stderr, exactly WANT_OUT on stdout and exactly WANT_CALLS that change something.
+row() {
+  local status="$1" want="$2" out="$3" calls="$4" setup="$5" input="$6" got=0 made err did
+  shift 6
+  (($#)) || set -- "$repository" v1.2.0 "$now"
+  cd "$tmp"
+  rm -rf work
+  mkdir work
+  cd work
+  : >calls
+  : >bodies
+  echo '[]' >issues.json
+  export FAIL_GH='' NUMBER=''
+  local github=o/r
+  eval "$setup"
+  made="$(printf '%s' "$input" | GITHUB_REPOSITORY="$github" PATH="$tmp/bin:$PATH" "$BASH" "$recorder" "$@" \
+    2>"$tmp/err")" || got=$?
+  err="$(<"$tmp/err")"
+  did="$(<calls)"
+  if [[ $got != "$status" || $err != *"$want"* || $made != "$out" || $did != "$calls" ]]; then
+    echo "FAIL ${setup} <<<'${input}' $*: want ${status} '${want}' out '${out}' calls '${calls}';" \
+      "got ${got}: stderr '${err}' out '${made}' calls '${did}'"
+    failures=$((failures + 1))
+  fi
+}
+check() {
+  if ! eval "$2"; then
+    echo "FAIL $1: $2"
+    failures=$((failures + 1))
+  fi
+}
+
+nl=$'\n'
+one="v1.3.0 $a"
+first="comment 100 Seen: \`v1.3.0\` \`$a\`"
+again="comment 7 Seen: \`v1.3.0\` \`$a\`"
+ready="ready v1.3.0 $a"
+
+# nothing newer and no issue: nothing happens
+row 0 '' '' '' ':' ''
+row 0 '' '' '' ':' "$nl"
+# a first sighting opens the issue and is never ready
+row 0 '' '' "create ${nl}$first" ':' "$one"
+check 'the issue body' '[[ $(<bodies) == "Releases of \`ghcr.io/o/i\` that are newer than the tag the charts pin are recorded here, one comment for each tag and digest.
+
+A release of the pinned major is proposed once it has been recorded for 7 days with the same digest. A new major is only recorded.
+
+Only comments that this workflow wrote and nobody edited count. This issue is closed when no release is newer than the pin.
+
+https://ghcr.io/o/iSeen: \`v1.3.0\` \`$a\`
+
+Newer than the pinned \`v1.2.0\`. Its 7-day wait starts now.
+
+https://ghcr.io/o/i
+--" ]]'
+check 'the title' '[[ $(jq -r ".[0].title" issues.json) == "$title" ]]'
+# labels are added only if they exist
+row 0 '' '' "create automation${nl}$first" ': >label-automation; : >label-needs-maintainer' "$one"
+
+# the wait: 6 days 23 hours is not enough, 7 days are
+have='issue 7; seen'
+row 0 '' '' '' "$have $((week - 3600)) v1.3.0 $a" "$one"
+row 0 '' '' '' "$have $((week - 1)) v1.3.0 $a" "$one"
+row 0 '' "$ready" '' "$have $week v1.3.0 $a" "$one"
+row 0 '' "$ready" '' "$have $((30 * day)) v1.3.0 $a" "$one"
+row 0 '' '' '' "$have 0 v1.3.0 $a" "$one"
+# the oldest of two sightings of the same digest starts the wait
+row 0 '' "$ready" '' "$have $week v1.3.0 $a; seen $day v1.3.0 $a" "$one"
+
+# a moved tag is recorded and waits again
+moved="$have $((30 * day)) v1.3.0 $b"
+row 0 '' '' "$again" "$moved" "$one"
+check 'it says it moved' 'grep -qF "The tag moved: it was last recorded as \`$b\`. Its 7-day wait starts again." bodies'
+row 0 '' '' '' "$moved; seen $day v1.3.0 $a" "$one"
+row 0 '' "$ready" '' "$moved; seen $week v1.3.0 $a" "$one"
+# also when it moves back to a digest it had before
+row 0 '' '' "$again" "$have $((30 * day)) v1.3.0 $a; seen $((10 * day)) v1.3.0 $b" "$one"
+
+# what does not count: a stranger's comment, an edited one, one that only mentions a sighting
+for other in "seen $week v1.3.0 $a stranger" "seen $week v1.3.0 $a github-actions" \
+  "seen $week v1.3.0 $a 'github-actions[bot]' edited" "note 7 $week \"see Seen: \\\`v1.3.0\\\` \\\`$a\\\`\"" \
+  "note 7 $week \"\$(printf 'quote\\nSeen: \`v1.3.0\` \`%s\`' $a)\"" "note 7 $week 'Seen: v1.3.0 $a'"; do
+  row 0 '' '' "$again" "issue 7; $other" "$one"
+done
+# nor does a stranger's comment or an edited one move a tag
+row 0 '' "$ready" '' "$have $week v1.3.0 $a; seen $day v1.3.0 $b stranger" "$one"
+row 0 '' "$ready" '' "$have $week v1.3.0 $a; seen $day v1.3.0 $b 'github-actions[bot]' edited" "$one"
+
+# issues it must not take for its own: a stranger's, another title, a closed one, a pull request
+for other in "issue 7 '$title' stranger" "issue 7 '$title' github-actions" "issue 7 '$title again'" \
+  "issue 7 'Image updates: ghcr.io/o'" "issue 7 '$title' 'github-actions[bot]' closed" \
+  "issue 7; jq '.[0].pull_request = {}' issues.json >n; mv n issues.json"; do
+  row 0 '' '' "create ${nl}$first" "$other; seen $week v1.3.0 $a" "$one"
+  row 0 '' '' '' "$other" ''
+done
+
+# the second page of issues and of comments is read
+row 0 '' "$ready" '' "issue 5 'Another title'; issue 7; seen $week v1.3.0 $a" "$one"
+row 0 '' "$ready" '' "issue 7; note 7 $((30 * day)) hello; seen $week v1.3.0 $a" "$one"
+row 0 '' '' '' "issue 7; note 7 $((30 * day)) hello; seen $day v1.3.0 $a" "$one"
+# the oldest of two issues
+row 0 '' "$ready" '' "issue 9; issue 7; seen $week v1.3.0 $a" "$one"
+
+# a newer version seen yesterday next to one seen 8 days ago: the older one is ready
+two="v1.3.0 $a${nl}v1.4.0 $b"
+row 0 '' "$ready" '' "$have $((8 * day)) v1.3.0 $a; seen $day v1.4.0 $b" "$two"
+# of two that are ready, the newest by number, whatever the order of the lines
+row 0 '' "ready v1.10.0 $b" '' "$have $week v1.9.0 $a; seen $week v1.10.0 $b" "v1.10.0 $b${nl}v1.9.0 $a"
+# only what is still listed can be ready
+row 0 '' '' "comment 7 Seen: \`v1.5.0\` \`$c\`" "$have $week v1.4.0 $b" "v1.5.0 $c"
+# several new ones are recorded, oldest first
+row 0 '' '' "create ${nl}$first${nl}comment 100 Seen: \`v1.4.0\` \`$b\`" ':' "v1.4.0 $b${nl}$one"
+
+# a new major is recorded for the maintainer and is never ready
+major="comment 7 Seen: \`v2.0.0\` \`$c\`"
+row 0 '' '' "$major" 'issue 7' "v2.0.0 $c"
+check 'it needs the maintainer' 'grep -qF "This is a new major (the charts pin \`v1.2.0\`). It is not applied automatically: it needs the maintainer." bodies'
+row 0 '' '' "label 7 needs-maintainer${nl}$major" 'issue 7; : >label-needs-maintainer' "v2.0.0 $c"
+row 0 '' '' '' "$have $((30 * day)) v2.0.0 $c" "v2.0.0 $c"
+row 0 '' "$ready" '' "$have $((30 * day)) v2.0.0 $c; seen $week v1.3.0 $a" "$one${nl}v2.0.0 $c"
+
+# nothing newer than the pin closes the open issue, and every duplicate of it, but no one else's
+row 0 '' '' "comment 7 No release is newer than the pinned \`v1.2.0\`.${nl}close 7" 'issue 7' ''
+row 0 '' '' "comment 7 No release is newer than the pinned \`v1.2.0\`.${nl}close 7" \
+  "issue 7; issue 8 '$title' stranger" ''
+
+# other registries, other shapes
+row 0 '' '' "create ${nl}comment 100 Seen: \`4.6.0-uvx\` \`$a\`" ':' "4.6.0-uvx $a" o/i 4.5.0-uvx "$now"
+check 'the Docker Hub link' 'grep -qx "https://hub.docker.com/r/o/i/tags" bodies'
+row 0 '' '' "create ${nl}comment 100 Seen: \`1.3.0\` \`$a\`" ':' "1.3.0 $a" us-central1-docker.pkg.dev/p/r/i 1.2.0 "$now"
+check 'the Artifact Registry link' \
+  'grep -qx "https://console.cloud.google.com/artifacts/docker/p/us-central1/r/i" bodies'
+
+# a line that is not a newer release of the pin's shape changes nothing
+for bad in "v1.2.0 $a" "v1.1.0 $a" "v0.9.0 $a" "1.3.0 $a" "v1.3.0-rc.1 $a" "v1.3.0 sha256:abc" "v1.3.0" \
+  "v1.3.0 $a extra" "v01.3.0 $a" '-' "v1.3.0 $(sha A)" "v1.3.0 $a${nl}v1.3.0 $b" "v1.3.0 $a${nl}<script>"; do
+  row 1 'record-image-release:' '' '' 'issue 7' "$bad"
+done
+for args in 'o/i v1.2.0' 'o/i v1.2 1800000000' 'o/i latest 1800000000' 'O/i v1.2.0 1800000000' \
+  'o/i?x v1.2.0 1800000000' 'o/i v1.2.0 now' 'o/i v1.2.0 0' 'o/i v1.2.0 1800000000 extra'; do
+  # shellcheck disable=SC2086 # the words are the arguments
+  row 1 'record-image-release:' '' '' 'issue 7' "$one" $args
+done
+row 1 'GITHUB_REPOSITORY is not set' '' '' 'github=' "$one"
+
+# gh failing fails the run, and nothing is decided on a list that cannot be read
+row 1 'cannot list the open issues' '' '' "$have $week v1.3.0 $a; FAIL_GH=list" "$one"
+row 1 'cannot list the open issues' '' '' 'issue 7; FAIL_GH=list' ''
+row 1 'cannot read the comments' '' '' "$have $week v1.3.0 $a; FAIL_GH=comments" "$one"
+row 1 'cannot open the issue' '' '' 'FAIL_GH=create' "$one"
+row 1 'did not name the issue' '' 'create ' 'NUMBER=x' "$one"
+row 1 'HTTP 500' '' '' 'issue 7; FAIL_GH=comment' "$one"
+row 1 'HTTP 500' '' '' "$have $week v1.3.0 $a; FAIL_GH=comment" "$two"
+row 1 'HTTP 500' '' '' 'issue 7; : >label-needs-maintainer; FAIL_GH=label' "v2.0.0 $c"
+row 1 'HTTP 500' '' "comment 7 No release is newer than the pinned \`v1.2.0\`." 'issue 7; FAIL_GH=close' ''
+
+# The workflow's step: it records each image the checkout pins, and only with its own listing.
+workflow="$root/.github/workflows/chart-image-updates.yaml"
+ruby -ryaml -e 'puts YAML.load_file(ARGV[0])["jobs"]["record"]["steps"].find { |s| s["id"] == "record" }["run"]' \
+  "$workflow" >"$tmp/step.sh"
+mkdir -p "$tmp/step/scripts"
+cd "$tmp/step"
+cat >scripts/list-chart-images.sh <<STUB
+printf '%s\n' 'a one o/a:1.0.0@$a' 'b two ghcr.io/o/b:v2.0.0@$a' 'c three o/c:3.0.0@$a' \
+  'd four o/d:4.0.0@$a' 'e five o/e:5.0.0@$a'
+STUB
+cat >scripts/record-image-release.sh <<STUB
+{ echo "\$1 \$2"; cat; echo end; } >>recorded
+case \$1 in
+  o/a) echo 'ready 1.2.0 $c' ;;
+  o/d) exit 1 ;;
+  o/e) echo 'ready 5.1.0 $b' ;;
+esac
+STUB
+# o/c has no line: its listing failed. The other lines are of no pin here.
+releases="o/a 1.0.0 1.1.0 $b
+o/a 1.0.0 1.2.0 $c
+ghcr.io/o/b v2.0.0 -
+o/a 0.9.0 1.0.0 $a
+evil/x 1.0.0 1.1.0 $a
+o/d 4.0.0 4.1.0 $a
+o/e 5.0.0 5.1.0 $b"
+got=0
+RELEASES="$releases" GITHUB_OUTPUT="$tmp/step/output" bash -e "$tmp/step.sh" >log 2>&1 || got=$?
+check 'a failed image fails the step' '((got == 1))'
+check 'the image without a listing is named' 'grep -q "::error::no list of releases for o/c" log'
+check 'the image that cannot be recorded is named' 'grep -q "::error::cannot record the releases of o/d" log'
+check 'what is recorded' '[[ $(<recorded) == "ghcr.io/o/b v2.0.0
+
+end
+o/a 1.0.0
+1.1.0 $b
+1.2.0 $c
+end
+o/d 4.0.0
+4.1.0 $a
+end
+o/e 5.0.0
+5.1.0 $b
+end" ]]'
+check 'what is ready, despite the failures' '[[ $(<output) == "ready<<END_OF_READY
+o/a 1.2.0 $c
+o/e 5.1.0 $b
+END_OF_READY" ]]'
+
+if ((failures)); then
+  echo "test-record-image-release: ${failures} failed"
+  exit 1
+fi
+echo "test-record-image-release: all passed"

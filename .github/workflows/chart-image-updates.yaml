@@ -1,0 +1,194 @@
+name: Chart image updates
+
+# Records on an issue each release that is newer than a chart's image pin. Seven days after it first saw a
+# tag with its digest, prepares the update on a branch and comments a link that opens the pull request.
+on:
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run at a time, so two cannot record or propose the same release.
+concurrency:
+  group: chart-image-updates
+  cancel-in-progress: false
+
+# A step that can hang has its own timeout, as in the weekly checks: a job that runs out of time is
+# cancelled, which is not reported. The jobs that write run code from main only.
+jobs:
+  list:
+    name: List newer releases
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      releases: ${{ steps.releases.outputs.releases }}
+    steps:
+      - name: Checkout
+        timeout-minutes: 5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: List the releases of each image
+        id: releases
+        timeout-minutes: 15
+        run: |
+          set -uo pipefail
+          images="$(bash scripts/list-chart-images.sh)" || exit 1
+          status=0
+          releases=''
+          # <repository>:<tag> once for each image; the lister accepts no space or glob character
+          pins="$(awk '{ sub(/@.*/, "", $3); print $3 }' <<<"$images" | sort -u)"
+          for pin in $pins; do
+            repository="${pin%:*}" tag="${pin##*:}"
+            if ! newer="$(bash scripts/list-image-releases.sh "$pin")"; then
+              echo "::error::cannot list the releases of $repository"
+              status=1
+              continue
+            fi
+            # "-" says that the listing worked and found nothing
+            while read -r line; do
+              releases+="$repository $tag $line"$'\n'
+            done <<<"${newer:--}"
+          done
+          {
+            echo 'releases<<END_OF_RELEASES'
+            printf '%s' "$releases"
+            echo 'END_OF_RELEASES'
+          } >>"$GITHUB_OUTPUT"
+          exit "$status"
+
+  record:
+    name: Record each release on its issue
+    needs: [list]
+    # the images that were listed are recorded even if another could not be
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.list.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    outputs:
+      ready: ${{ steps.record.outputs.ready }}
+    steps:
+      - name: Checkout
+        timeout-minutes: 5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Record each release
+        id: record
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASES: ${{ needs.list.outputs.releases }}
+        run: |
+          set -uo pipefail
+          images="$(bash scripts/list-chart-images.sh)" || exit 1
+          status=0
+          ready=''
+          now="$(date +%s)"
+          # the images are those this checkout pins, never names taken from the list
+          pins="$(awk '{ sub(/@.*/, "", $3); print $3 }' <<<"$images" | sort -u)"
+          for pin in $pins; do
+            repository="${pin%:*}" tag="${pin##*:}"
+            lines="$(awk -v r="$repository" -v t="$tag" '$1 == r && $2 == t' <<<"$RELEASES")"
+            # no line at all means the listing failed: recording nothing newer would close the issue
+            if [[ -z $lines ]]; then
+              echo "::error::no list of releases for $repository"
+              status=1
+              continue
+            fi
+            newer=''
+            [[ $lines == "$repository $tag -" ]] || newer="$(cut -d ' ' -f 3- <<<"$lines")"
+            # the script checks every tag and digest again
+            if ! out="$(bash scripts/record-image-release.sh "$repository" "$tag" "$now" <<<"$newer")"; then
+              echo "::error::cannot record the releases of $repository"
+              status=1
+              continue
+            fi
+            [[ -z $out ]] || ready+="$repository ${out#ready }"$'\n'
+          done
+          {
+            echo 'ready<<END_OF_READY'
+            printf '%s' "$ready"
+            echo 'END_OF_READY'
+          } >>"$GITHUB_OUTPUT"
+          exit "$status"
+
+  propose:
+    name: Prepare each update that is ready
+    needs: [record]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.record.outputs.ready != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - name: Checkout
+        timeout-minutes: 5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up Helm
+        timeout-minutes: 5
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
+        with:
+          version: v3.17.1
+
+      - name: Prepare each update
+        timeout-minutes: 20
+        env:
+          GH_TOKEN: ${{ github.token }}
+          READY: ${{ needs.record.outputs.ready }}
+        run: |
+          set -uo pipefail
+          status=0
+          count=0
+          while read -r repository tag digest <&3; do
+            [[ -n $repository ]] || continue
+            # a fresh worktree for each: the updater changes the tree it runs on
+            dir="$RUNNER_TEMP/update-$((++count))"
+            if ! { git worktree add --quiet --detach "$dir" HEAD &&
+              (cd "$dir" && bash scripts/propose-image-update.sh "$repository" "$tag" "$digest"); }; then
+              echo "::error::cannot prepare the update of $repository"
+              status=1
+            fi
+          done 3<<<"$READY"
+          exit "$status"
+
+  # one issue for the workflow. A run that was cancelled leaves it as it is.
+  report:
+    name: Open or close the issue for this workflow
+    needs: [list, record, propose]
+    if: always() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          LIST: ${{ needs.list.result }}
+          RECORD: ${{ needs.record.result }}
+          PROPOSE: ${{ needs.propose.result }}
+        run: |
+          set -euo pipefail
+          case "$LIST $RECORD $PROPOSE" in
+            *failure*) result=fail ;;
+            # propose is skipped when nothing is ready
+            'success success success' | 'success success skipped') result=pass ;;
+            *) result=cancelled ;;
+          esac
+          bash scripts/report-scheduled-failure.sh "Chart image updates failed" "$RUN_URL" "$result"
