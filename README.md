@@ -17,7 +17,7 @@ Helm charts that run [Model Context Protocol](https://modelcontextprotocol.io/) 
 
 Each default image is pinned by version and digest.
 
-A badge counts the critical and high findings in the chart's main image, with or without a fix, scanned weekly. The images are built upstream, not here. See [all vulnerability reports](https://github.com/HMetcalfeW/mcp-helm-charts/blob/reports/README.md).
+A badge counts the critical and high findings in the chart's main image, with or without a fix, scanned weekly. The images the charts pin are built upstream, not here. See [all vulnerability reports](https://github.com/HMetcalfeW/mcp-helm-charts/blob/reports/README.md).
 
 ## Quick start
 
@@ -164,6 +164,10 @@ cosign verify \
 
 To verify the Cosign signature of another chart or version, use its name and its OCI manifest
 digest, including the `sha256:` prefix.
+
+## Hardened images
+
+[`images/`](images/README.md) holds this repository's own unofficial repackaging of mcp-atlassian, and a Node.js image for `helm test`, both without a shell or package manager. No chart uses them yet. [Its README](images/README.md) says how they are built, published and signed.
 
 ## Links
 
