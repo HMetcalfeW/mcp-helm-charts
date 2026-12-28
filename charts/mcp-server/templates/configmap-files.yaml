@@ -1,12 +1,1 @@
-{{- if (.Values.config).files }}
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: {{ include "mcp-server.fullname" . }}-files
-  labels:
-    {{- include "mcp-server.labels" . | nindent 4 }}
-data:
-  {{- range $name, $content := .Values.config.files }}
-  {{ $name | quote }}: {{ $content | quote }}
-  {{- end }}
-{{- end }}
+{{ include "mcp-common.configmap-files" . }}

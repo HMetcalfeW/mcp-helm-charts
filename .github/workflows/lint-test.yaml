@@ -116,11 +116,17 @@ jobs:
           fi
           for chart in "${charts[@]}"; do
             chart=${chart%/}
+            # A library renders nothing on its own; its templates are scanned in the charts that use it.
+            if grep -Eq "^type:[[:space:]]+[\"']?library[\"']?[[:space:]]*(#.*)?\$" "$chart/Chart.yaml"; then
+              echo "$chart is a library chart: nothing to render"
+              continue
+            fi
             values_files=("$chart"/ci/*-values.yaml)
             if [[ ${#values_files[@]} -eq 0 ]]; then
               echo "::error::$chart has no ci/*-values.yaml, so it cannot be scanned"
               exit 1
             fi
+            helm dependency build --skip-refresh "$chart"
             for values in "${values_files[@]}"; do
               helm template test "$chart" -f "$values" \
                 --output-dir "$RUNNER_TEMP/rendered/${chart##*/}/$(basename "$values" .yaml)"
@@ -185,9 +191,9 @@ jobs:
           ALL_CHARTS: ${{ inputs.all-charts }}
         run: |
           if [[ "$ALL_CHARTS" == "true" ]]; then
-            ct install --config ct.yaml --all
+            ct install --config ct.yaml --excluded-charts mcp-common --all
           else
-            ct install --config ct.yaml
+            ct install --config ct.yaml --excluded-charts mcp-common
           fi
 
   # Every chart with every ci values file, whether or not it changed.

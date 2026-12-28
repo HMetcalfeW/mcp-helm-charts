@@ -1,0 +1,1 @@
+# CI install values: the defaults install as they are. helm test lists tools, so no Perses server is needed.

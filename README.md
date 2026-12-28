@@ -2,9 +2,24 @@
 
 [![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/mcp-helm-charts)](https://artifacthub.io/packages/search?repo=mcp-helm-charts)
 
-One Helm chart, `mcp-server`, that runs a stdio or HTTP [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) server on Kubernetes.
+Helm charts that run [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) servers on Kubernetes: a chart per server, built on a shared library, and `mcp-server` for any other stdio or HTTP server.
+
+## Charts
+
+| Chart | Server | Image | Version |
+|-------|--------|-------|---------|
+| [`mcp-server`](charts/mcp-server/README.md) | Any: a stdio command run with `npx` or `uvx`, or your own HTTP image | `supercorp/supergateway` by default | 0.8.0 |
+| [`atlassian-mcp`](charts/atlassian-mcp/README.md) | Jira and Confluence, through [mcp-atlassian](https://github.com/sooperset/mcp-atlassian), a community project | `ghcr.io/sooperset/mcp-atlassian:0.25.2` | 0.1.0 |
+| [`github-mcp`](charts/github-mcp/README.md) | [GitHub MCP server](https://github.com/github/github-mcp-server) | `ghcr.io/github/github-mcp-server:v2.4.2` | 0.1.0 |
+| [`perses-mcp`](charts/perses-mcp/README.md) | [Perses MCP server](https://github.com/perses/mcp-server) | `persesdev/mcp-server:v0.4.0` | 0.1.0 |
+| [`toolbox-mcp`](charts/toolbox-mcp/README.md) | [MCP Toolbox](https://github.com/googleapis/mcp-toolbox) | `us-central1-docker.pkg.dev/database-toolbox/toolbox/toolbox:1.21.0` | 0.1.0 |
+| [`mcp-common`](charts/mcp-common/README.md) | None: the library the others are built on. You cannot install it | none | 0.1.0 |
+
+Each default image is pinned by version and digest.
 
 ## Quick start
+
+Run any stdio server with `mcp-server`:
 
 ```bash
 helm repo add mcp-helm-charts https://hmetcalfew.github.io/mcp-helm-charts
@@ -19,6 +34,26 @@ Point your MCP client at `http://localhost:8000/mcp`. For Claude Code, run this 
 ```bash
 claude mcp add --transport http fetch http://localhost:8000/mcp
 ```
+
+## Install a server's chart
+
+The charts named after a server already set its image, arguments and port. This installs the GitHub server:
+
+```bash
+helm install github-mcp mcp-helm-charts/github-mcp --wait
+helm test github-mcp
+kubectl port-forward svc/github-mcp 8082:8082
+```
+
+Point your MCP client at `http://localhost:8082/`. Each client sends its own GitHub token as an `Authorization: Bearer` header; the cluster holds none, and `helm test` checks that a request without a token is answered 401.
+
+For another server, use its chart's name from the table. Read that chart's README first: it says what to set, such as the address of your own instance or a Secret with credentials, and what `helm test` proves.
+
+Every installable chart takes the same values, set at the top level, such as `--set replicaCount=2` or `--set env.NAME=value`. The [`mcp-server` parameters](charts/mcp-server/README.md#parameters) list them all; `helm show values` on a server's chart prints only what that chart changes.
+
+If one parent chart depends on two of these charts, pick versions built on the same `mcp-common` version, which `helm show chart` lists under `dependencies`. Helm template names are global, so otherwise one version's templates render both charts.
+
+A parent chart can use a server's chart under an alias. Helm 3 cannot render the same server's chart twice, under two aliases (it fails with `nil pointer evaluating interface {}.create`); Helm 4 can.
 
 ## Native HTTP server
 
@@ -44,20 +79,20 @@ The server must listen on `0.0.0.0` and on `server.port` (default `8000`).
 
 - A pod that runs as non-root with a read-only root filesystem, no capabilities and no API token.
 - In supergateway (stdio) mode, a readiness check that starts your server and pings it.
-- A `helm test` that makes a real MCP request, `tools/list`, to servers of MCP 2026-07-28 and older.
+- A `helm test` that makes a real MCP request, `tools/list`, to servers of MCP 2026-07-28 and older. For a server that wants a token from each client, it checks instead that a request without one is answered 401.
 - A misspelled chart value, such as `server.statefull`, fails the install.
-- A default image pinned by digest.
 - Autoscaling, a PodDisruptionBudget, a Gateway API `HTTPRoute`, a NetworkPolicy and persistent storage, all off by default.
-- [Presets](charts/mcp-server/README.md#presets) that run the GitHub, Perses and MCP Toolbox servers.
+- In `mcp-server`, [presets](charts/mcp-server/README.md#presets) that run the GitHub, Perses and MCP Toolbox servers with the same values as their charts.
 
 > [!WARNING]
-> The chart adds no authentication: by default, anything that can reach the Service can call your server's tools. See [No authentication](charts/mcp-server/README.md#no-authentication).
+> No chart adds authentication. Unless the server itself asks for a token, as the GitHub server does, anything that can reach the Service can call its tools. See [No authentication](charts/mcp-server/README.md#no-authentication).
 
 ## Verify a chart release
 
 ### Helm provenance
 
-`mcp-server` 0.7.1 is the first release with a Helm provenance signature. The commands below
+`mcp-server` 0.7.1 is the first release with a Helm provenance signature; the release
+workflow signs every chart version after it with the same key. The commands below
 use Helm 3.17 or newer, GnuPG, `curl` and `shasum`. Confirm the full primary fingerprint below with
 the maintainer through a separate channel you already trust before using this key.
 
@@ -82,6 +117,13 @@ printf '%s  helm.asc\n' c138f853669f953a114f431936b93c83b1d7e13e103c881231c35e82
   gpg --no-options --batch --homedir "$PWD/gnupg" --dearmor --output helm-public.gpg helm.asc
 ```
 
+Name the chart and the version from the [table](#charts):
+
+```bash
+chart=github-mcp
+version=0.1.0
+```
+
 Choose either source below. Use `helm pull` to verify and download the chart, or `helm install`
 to verify and install it. Helm fails if the signature is missing or verification fails.
 
@@ -90,18 +132,20 @@ to verify and install it. Helm fails if the signature is missing or verification
 ```bash
 helm repo add mcp-helm-charts https://hmetcalfew.github.io/mcp-helm-charts
 helm repo update
-helm pull mcp-helm-charts/mcp-server --version 0.7.1 --verify --keyring ./helm-public.gpg
-helm install fetch mcp-helm-charts/mcp-server --version 0.7.1 --verify --keyring ./helm-public.gpg \
-  --set command="uvx mcp-server-fetch" --wait
+helm pull "mcp-helm-charts/$chart" --version "$version" --verify --keyring ./helm-public.gpg
+helm install "$chart" "mcp-helm-charts/$chart" --version "$version" --verify --keyring ./helm-public.gpg --wait
 ```
 
 **OCI registry**
 
 ```bash
-helm pull oci://ghcr.io/hmetcalfew/charts/mcp-server --version 0.7.1 --verify --keyring ./helm-public.gpg
-helm install fetch oci://ghcr.io/hmetcalfew/charts/mcp-server --version 0.7.1 --verify --keyring ./helm-public.gpg \
-  --set command="uvx mcp-server-fetch" --wait
+helm pull "oci://ghcr.io/hmetcalfew/charts/$chart" --version "$version" --verify --keyring ./helm-public.gpg
+helm install "$chart" "oci://ghcr.io/hmetcalfew/charts/$chart" --version "$version" --verify --keyring ./helm-public.gpg --wait
 ```
+
+Add the values the chart's README asks for to `helm install`; for `mcp-server`, that is at
+least a command, such as `--set command="uvx mcp-server-fetch"`. `mcp-common` can only be
+pulled: it is a library.
 
 ### Cosign verification for OCI
 
@@ -116,14 +160,14 @@ cosign verify \
   "ghcr.io/hmetcalfew/charts/mcp-server@$digest"
 ```
 
-To verify another version's Cosign signature, use that version's OCI manifest digest, including
-the `sha256:` prefix.
+To verify the Cosign signature of another chart or version, use its name and its OCI manifest
+digest, including the `sha256:` prefix.
 
 ## Links
 
-- [Chart README](charts/mcp-server/README.md): configuration, parameters and upgrading
+- [`mcp-server` README](charts/mcp-server/README.md): configuration, parameters and upgrading
 - [Roadmap](ROADMAP.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security policy](SECURITY.md)
-- The `atlassian` chart was withdrawn; if you installed it, see [Withdrawn charts](SECURITY.md#withdrawn-charts).
+- The `atlassian` chart was withdrawn; if you installed it, see [Withdrawn charts](SECURITY.md#withdrawn-charts). `atlassian-mcp` is a different, new chart.
 - [Apache 2.0 license](LICENSE)

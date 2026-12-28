@@ -7,8 +7,12 @@ chart="${CHART:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/charts/mcp-s
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/mcp-server-alias.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 
-mkdir -p "$tmp/charts"
-cp -R "$chart" "$tmp/charts/mcp-server"
+mkdir -p "$tmp/charts" "$tmp/src"
+# The library is beside the chart; build a copy, so the chart's own charts/ is neither needed nor changed.
+cp -R "$chart" "$tmp/src/mcp-server"
+cp -R "$chart/../mcp-common" "$tmp/src/mcp-common"
+helm dependency build "$tmp/src/mcp-server" --skip-refresh >/dev/null
+cp -R "$tmp/src/mcp-server" "$tmp/charts/mcp-server"
 cat >"$tmp/Chart.yaml" <<'YAML'
 apiVersion: v2
 name: parent

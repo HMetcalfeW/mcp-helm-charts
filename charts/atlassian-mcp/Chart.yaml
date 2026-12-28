@@ -1,0 +1,45 @@
+apiVersion: v2
+name: atlassian-mcp
+description: mcp-atlassian, a community MCP server for Jira and Confluence, on Kubernetes over Streamable HTTP
+type: application
+version: 0.1.0
+appVersion: "0.25.2"
+home: https://github.com/sooperset/mcp-atlassian
+sources:
+  - https://github.com/HMetcalfeW/mcp-helm-charts
+  - https://github.com/sooperset/mcp-atlassian
+keywords:
+  - mcp
+  - model-context-protocol
+  - atlassian
+  - jira
+  - confluence
+  - streamable-http
+dependencies:
+  - name: mcp-common
+    version: 0.1.0
+    repository: file://../mcp-common
+    import-values:
+      - defaults
+maintainers:
+  - name: Hunter Metcalfe
+    url: https://github.com/HMetcalfeW
+annotations:
+  artifacthub.io/category: ai-machine-learning
+  artifacthub.io/license: Apache-2.0
+  artifacthub.io/links: |
+    - name: Chart source
+      url: https://github.com/HMetcalfeW/mcp-helm-charts/tree/main/charts/atlassian-mcp
+    - name: mcp-atlassian
+      url: https://github.com/sooperset/mcp-atlassian
+  artifacthub.io/images: |
+    - name: mcp-atlassian
+      image: ghcr.io/sooperset/mcp-atlassian:0.25.2@sha256:323d53db44e865a498430425e7541d9e4dab629a90443c17816645f9cacc949b
+    - name: helm-test
+      image: supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
+  artifacthub.io/signKey: |
+    fingerprint: 040BB94B48AA993F451C0CEEEFA226ABDA6D9D0D
+    url: https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/163e5327a55051e5520771f7adedd4b8f4c873e6/keys/helm.asc
+  artifacthub.io/changes: |
+    - kind: added
+      description: First release. Runs mcp-atlassian 0.25.2 for Jira and Confluence, read-only by default, with each client sending its own credentials.

@@ -197,6 +197,45 @@ reject "published $archive.prov differ" "$provenance" check-published indexed.ya
 "$provenance" select indexed approved skipped '' '' "$entry"
 [[ -z $(find skipped -type f -print) ]] || fail 'the publisher selected a chart already indexed'
 
+# A chart built on a library chart beside it, with its lock committed: signing has to build the
+# dependency itself.
+mkdir -p dep/common/templates dep/consumer/templates
+printf '%s\n' 'apiVersion: v2' 'name: common' 'type: library' 'version: 0.1.0' >dep/common/Chart.yaml
+printf '%s\n' '{{- define "common.cm" -}}' 'apiVersion: v1' 'kind: ConfigMap' 'metadata: {name: x}' \
+  '{{- end }}' >dep/common/templates/_cm.tpl
+printf '%s\n' 'apiVersion: v2' 'name: consumer' 'version: 1.0.0' \
+  'dependencies:' '  - {name: common, version: 0.1.0, repository: "file://../common"}' >dep/consumer/Chart.yaml
+echo '{{ include "common.cm" . }}' >dep/consumer/templates/cm.yaml
+helm dependency update --skip-refresh dep/consumer >/dev/null
+cp dep/consumer/Chart.lock committed.lock
+
+dep_entries="$("$packager" index.yaml dep-preflight dep)"
+[[ $dep_entries == $'common=0.1.0\nconsumer=1.0.0' ]] || fail 'the library and its consumer were not selected'
+rm -r dep/consumer/charts # as in a fresh checkout
+sign_dep() { # PREFLIGHT DIR, OUTPUT DIR, LIST
+  HELM_SIGNING_KEYRING_B64="$(base64 <trusted.gpg)" HELM_SIGNING_PASSPHRASE="$(<passphrase)" \
+    "$provenance" sign "$1" "$2" dep "$3" "$3"
+}
+sign_dep dep-preflight dep-signed "$dep_entries"
+for file in common-0.1.0.tgz consumer-1.0.0.tgz; do
+  "$provenance" verify "dep-signed/$file"
+  "$tmp/scripts/compare-chart-archives.sh" "dep-preflight/$file" "dep-signed/$file" ||
+    fail "the signed $file is not the plain package"
+done
+[[ $(tar -tzf dep-signed/consumer-1.0.0.tgz) == *consumer/charts/common/templates/_cm.tpl* ]] ||
+  fail 'the signed chart does not hold its library'
+cmp committed.lock dep/consumer/Chart.lock || fail 'signing rewrote the lock'
+
+# the library moves on, the pin does not, and the copy built before is still there
+printf '%s\n' 'apiVersion: v2' 'name: common' 'type: library' 'version: 0.2.0' >dep/common/Chart.yaml
+[[ -f dep/consumer/charts/common-0.1.0.tgz ]] || fail 'the stale dependency case has no stale copy'
+mkdir dep-stale
+cp dep-preflight/consumer-1.0.0.tgz dep-stale/
+reject 'Helm signing failed for consumer=1.0.0' sign_dep dep-stale dep-stale-signed consumer=1.0.0
+grep -Fq "can't get a valid version" "$tmp/log" || fail 'signing did not fail on the stale pin'
+[[ -z $(find dep-stale-signed -type f -print) ]] || fail 'a stale pin left publishable files'
+cmp committed.lock dep/consumer/Chart.lock || fail 'a failed signing rewrote the lock'
+
 ruby -ryaml - "$repo/.github/workflows/release.yaml" <<'RUBY'
 jobs = YAML.safe_load(File.read(ARGV.first)).fetch('jobs')
 signer = jobs.fetch('sign-helm')

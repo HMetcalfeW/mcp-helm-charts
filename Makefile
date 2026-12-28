@@ -3,12 +3,20 @@ CHART ?=
 # Values that chart-testing installs with. Some charts need them to render.
 CI_VALUES = $(if $(wildcard charts/$(CHART)/ci/install-values.yaml),-f charts/$(CHART)/ci/install-values.yaml)
 
+# ── Dependencies ─────────────────────────────────────────────────────────────
+# Rebuilt on every run, so no stale copy of a library chart is used.
+.PHONY: chart-dependencies
+chart-dependencies: ## Build each chart's dependencies from its Chart.lock
+	@for chart in charts/*/; do \
+		out="$$(helm dependency build --skip-refresh "$$chart" 2>&1)" || { printf '%s\n' "$$out" >&2; exit 1; }; \
+	done
+
 # ── Lint ─────────────────────────────────────────────────────────────────────
 .PHONY: lint
 lint: lint-charts lint-scripts ## Lint charts and scripts
 
 .PHONY: lint-charts
-lint-charts: ## Lint all Helm charts (or one: make lint-charts CHART=mcp-server)
+lint-charts: chart-dependencies ## Lint all Helm charts (or one: make lint-charts CHART=mcp-server)
 ifdef CHART
 	helm lint charts/$(CHART)
 else
@@ -25,7 +33,7 @@ lint-scripts: ## Lint shell scripts with shellcheck
 
 # ── Template ─────────────────────────────────────────────────────────────────
 .PHONY: template
-template: ## Render templates (make template CHART=mcp-server)
+template: chart-dependencies ## Render templates (make template CHART=mcp-server)
 ifndef CHART
 	$(error CHART is required. Usage: make template CHART=mcp-server)
 endif
@@ -33,7 +41,7 @@ endif
 
 # ── Unit Tests ───────────────────────────────────────────────────────────────
 .PHONY: test
-test: ## Run helm-unittest (all charts or one: make test CHART=mcp-server)
+test: chart-dependencies ## Run helm-unittest (all charts or one: make test CHART=mcp-server)
 ifdef CHART
 	helm unittest charts/$(CHART)
 else
@@ -56,9 +64,23 @@ check-skills: ## Test the skill checker, then check .agents/skills and .claude/s
 	bash scripts/tests/test-check-skills.sh
 	bash scripts/check-skills.sh
 
+# ── Shared Chart Files ───────────────────────────────────────────────────────
+.PHONY: sync-shared-chart-files
+sync-shared-chart-files: ## Copy the files every chart shares from their sources
+	bash scripts/sync-shared-chart-files.sh
+
+.PHONY: check-shared-chart-files
+check-shared-chart-files: ## Test the sync script, then check that the shared chart files are in step
+	bash scripts/tests/test-sync-shared-chart-files.sh
+	bash scripts/sync-shared-chart-files.sh --check
+
+.PHONY: test-product-chart-values
+test-product-chart-values: ## Test product chart values with the helm binary
+	bash scripts/tests/test-product-chart-values.sh
+
 # ── Preset Check ─────────────────────────────────────────────────────────────
 .PHONY: check-presets
-check-presets: ## Test the preset checker, then lint, render and check every chart preset
+check-presets: chart-dependencies ## Test the preset checker, then lint, render and check every chart preset
 	bash scripts/tests/test-check-presets.sh
 	bash scripts/check-presets.sh
 
@@ -99,7 +121,7 @@ test-mcp-check: ## Test the mcp-server helm test script against a mock server (n
 
 # ── Dependency Alias ─────────────────────────────────────────────────────────
 .PHONY: test-alias
-test-alias: ## Test mcp-server as an aliased dependency
+test-alias: chart-dependencies ## Test mcp-server as an aliased dependency
 	bash scripts/tests/test-mcp-server-alias.sh
 
 # ── Kind Install Script ──────────────────────────────────────────────────────
@@ -109,7 +131,7 @@ test-install-charts: ## Test the kind install and upgrade script against stubs (
 
 # ── Kind Test ────────────────────────────────────────────────────────────────
 .PHONY: kind-test
-kind-test: ## Install chart into kind cluster (make kind-test CHART=mcp-server)
+kind-test: chart-dependencies ## Install chart into kind cluster (make kind-test CHART=mcp-server)
 ifndef CHART
 	$(error CHART is required. Usage: make kind-test CHART=mcp-server)
 endif
@@ -130,7 +152,7 @@ kind-teardown: ## Delete kind test cluster
 
 # ── CI ───────────────────────────────────────────────────────────────────────
 .PHONY: ci
-ci: lint test test-mcp-check test-alias test-install-charts test-list-unpublished-charts test-summarize-unpublished-charts test-publish-chart-oci test-package-unpublished-charts test-chart-provenance test-set-release-notes check-skills check-presets check-release-notes ## Run lint + unit + script + skill + preset + release notes checks (CI shortcut)
+ci: lint test test-mcp-check test-alias check-shared-chart-files test-product-chart-values test-install-charts test-list-unpublished-charts test-summarize-unpublished-charts test-publish-chart-oci test-package-unpublished-charts test-chart-provenance test-set-release-notes check-skills check-presets check-release-notes ## Run lint + unit + script + skill + preset + shared file + release notes checks (CI shortcut)
 
 # ── Help ─────────────────────────────────────────────────────────────────────
 .PHONY: help

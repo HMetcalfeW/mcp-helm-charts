@@ -1,0 +1,126 @@
+suite: toolbox-mcp wrappers
+templates:
+  - templates/deployment.yaml
+  - templates/service.yaml
+  - templates/serviceaccount.yaml
+  - templates/configmap.yaml
+  - templates/configmap-files.yaml
+  - templates/secret.yaml
+  - templates/hpa.yaml
+  - templates/pdb.yaml
+  - templates/pvc.yaml
+  - templates/httproute.yaml
+  - templates/networkpolicy.yaml
+  - templates/helm-test.yaml
+  - templates/NOTES.txt
+release:
+  name: test-release
+  namespace: test-ns
+tests:
+  - it: should render every template's object when everything is on
+    set:
+      env.ANY_NAME: value
+      secrets:
+        DUMMY_KEY: dummy
+      config:
+        files:
+          server.yaml: "key: value"
+      autoscaling.enabled: true
+      podDisruptionBudget.enabled: true
+      persistence:
+        enabled: true
+        accessModes:
+          - ReadWriteMany
+      httpRoute:
+        enabled: true
+        parentRefs:
+          - name: my-gateway
+      networkPolicy.enabled: true
+    asserts:
+      - isKind:
+          of: Deployment
+        template: templates/deployment.yaml
+      - equal:
+          path: metadata.name
+          value: test-release-toolbox-mcp
+        template: templates/deployment.yaml
+      - isKind:
+          of: Service
+        template: templates/service.yaml
+      - equal:
+          path: metadata.name
+          value: test-release-toolbox-mcp
+        template: templates/service.yaml
+      - isKind:
+          of: ServiceAccount
+        template: templates/serviceaccount.yaml
+      - equal:
+          path: metadata.name
+          value: test-release-toolbox-mcp
+        template: templates/serviceaccount.yaml
+      - isKind:
+          of: ConfigMap
+        template: templates/configmap.yaml
+      - equal:
+          path: metadata.name
+          value: test-release-toolbox-mcp-config
+        template: templates/configmap.yaml
+      - isKind:
+          of: ConfigMap
+        template: templates/configmap-files.yaml
+      - equal:
+          path: metadata.name
+          value: test-release-toolbox-mcp-files
+        template: templates/configmap-files.yaml
+      - isKind:
+          of: Secret
+        template: templates/secret.yaml
+      - equal:
+          path: metadata.name
+          value: test-release-toolbox-mcp-secrets
+        template: templates/secret.yaml
+      - isKind:
+          of: HorizontalPodAutoscaler
+        template: templates/hpa.yaml
+      - equal:
+          path: metadata.name
+          value: test-release-toolbox-mcp
+        template: templates/hpa.yaml
+      - isKind:
+          of: PodDisruptionBudget
+        template: templates/pdb.yaml
+      - equal:
+          path: metadata.name
+          value: test-release-toolbox-mcp
+        template: templates/pdb.yaml
+      - isKind:
+          of: PersistentVolumeClaim
+        template: templates/pvc.yaml
+      - equal:
+          path: metadata.name
+          value: test-release-toolbox-mcp-data
+        template: templates/pvc.yaml
+      - isKind:
+          of: HTTPRoute
+        template: templates/httproute.yaml
+      - equal:
+          path: metadata.name
+          value: test-release-toolbox-mcp
+        template: templates/httproute.yaml
+      - isKind:
+          of: NetworkPolicy
+        template: templates/networkpolicy.yaml
+      - equal:
+          path: metadata.name
+          value: test-release-toolbox-mcp
+        template: templates/networkpolicy.yaml
+      - isKind:
+          of: Pod
+        template: templates/helm-test.yaml
+      - equal:
+          path: metadata.name
+          value: test-release-toolbox-mcp-test
+        template: templates/helm-test.yaml
+      - matchRegexRaw:
+          pattern: "http://test-release-toolbox-mcp\\.test-ns\\.svc"
+        template: templates/NOTES.txt

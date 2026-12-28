@@ -16,43 +16,46 @@ Fork the repository, branch, and open a pull request from your fork. [`AGENTS.md
 ```bash
 make ci                            # the local gate
 make test CHART=<chart-name>       # unit tests for one chart
+make sync-shared-chart-files       # after editing a file that other files are copied from
 make ct-lint                       # chart-testing lint; run it for any change under charts/
 make kind-test CHART=<chart-name>  # install into kind
 ```
 
-Pull requests run [`lint-test.yaml`](.github/workflows/lint-test.yaml): `make ci` on Helm 3 and 4, Trivy scans, chart-testing lint and a kind install for each changed chart, and, on Helm 3 and 4, an install of every `ci/*-values.yaml` in a `restricted` namespace and an upgrade from the newest published chart. `main` requires its `ci-ok` job and an up-to-date branch.
+Pull requests run [`lint-test.yaml`](.github/workflows/lint-test.yaml): `make ci` on Helm 3 and 4, Trivy scans, chart-testing lint and a kind install for each changed application chart, and, on Helm 3 and 4, an install of every `ci/*-values.yaml` in a `restricted` namespace and an upgrade from the newest published chart. `main` requires its `ci-ok` job and an up-to-date branch.
 
 ## Adding a new chart
+
+A new chart is a product chart: one MCP server, as values, tests and docs on the [`mcp-common`](charts/mcp-common/README.md) library. It has no template of its own. It needs an official image (section 7 of [`AGENTS.md`](AGENTS.md)) that has a version tag and serves HTTP.
 
 ### 1. Scaffold the chart directory
 
 ```
-charts/<chart-name>/
-├── Chart.yaml
+charts/<name>-mcp/
+├── Chart.yaml                # depends on mcp-common, with import-values: [defaults]
+├── Chart.lock                # written by helm dependency update
 ├── README.md
-├── values.yaml
-├── values.schema.json
-├── .helmignore
+├── values.yaml               # only what differs from the library's defaults
+├── values.schema.json        # written by make sync-shared-chart-files
+├── .helmignore               # written by make sync-shared-chart-files
+├── templates/                # written by make sync-shared-chart-files
+├── files/                    # written by make sync-shared-chart-files
 ├── ci/
-│   └── install-values.yaml      # values for ct install (kind, no real creds)
-├── templates/
-│   ├── _helpers.tpl
-│   ├── deployment.yaml
-│   ├── service.yaml
-│   ├── secret.yaml
-│   ├── configmap.yaml
-│   ├── serviceaccount.yaml
-│   └── NOTES.txt
-└── tests/                       # helm-unittest suites
-    ├── deployment_test.yaml
-    ├── service_test.yaml
-    ├── secret_test.yaml
-    ├── configmap_test.yaml
-    ├── serviceaccount_test.yaml
-    └── notes_test.yaml
+│   └── install-values.yaml   # values for the kind installs, with no real credentials
+└── tests/
+    ├── defaults_test.yaml
+    ├── values_schema_test.yaml
+    └── wrappers_test.yaml
+docs/releases/<name>-mcp-0.1.0.md
 ```
 
-Use `charts/mcp-server/` as the reference, and add the new chart to the `chart` dropdown in `.github/ISSUE_TEMPLATE/bug_report.yml`. Follow sections 4 (chart rules), 5 (testing) and 7 (images) of [`AGENTS.md`](AGENTS.md), and complete the [PR template](.github/PULL_REQUEST_TEMPLATE.md) checklist.
+Write `Chart.yaml` and `values.yaml`, then run:
+
+```bash
+helm dependency update charts/<name>-mcp
+make sync-shared-chart-files
+```
+
+Register the chart: add it to the table in [`README.md`](README.md); to the lists of charts in [`ROADMAP.md`](ROADMAP.md), section 1 of [`AGENTS.md`](AGENTS.md) and [`charts/mcp-common/README.md`](charts/mcp-common/README.md); to the `chart` dropdown in `.github/ISSUE_TEMPLATE/bug_report.yml`; and to `.github/CODEOWNERS`. Follow sections 3 (layout), 4 (chart rules), 5 (testing) and 7 (images) of [`AGENTS.md`](AGENTS.md), and complete the [PR template](.github/PULL_REQUEST_TEMPLATE.md) checklist. The [`add-chart` skill](.agents/skills/add-chart/SKILL.md) has the same steps in detail.
 
 ## Changelog
 
@@ -84,6 +87,20 @@ to publish to GitHub Releases and index them on GitHub Pages. It then checks the
 and sets the release notes. The `sign-oci` job checks the chart against the published index and
 the source on `main`, pushes the same chart and provenance to `oci://ghcr.io/<owner>/charts`,
 and signs the OCI manifest with keyless Cosign.
+
+**A new chart's first release needs one more step.** GitHub makes a newly published package
+[private by default](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility),
+even one linked to this repository, so users cannot `helm pull` it from `oci://`. Once, after that
+release, the maintainer opens the new package's settings on GitHub and changes its visibility to
+public, which cannot be undone. Then check that a pull without any sign-in works:
+
+```bash
+anon="$(mktemp -d)"
+# The placeholder entry keeps Helm from using a login saved in your system's credential store.
+printf '{"auths":{"example.invalid":{}}}\n' > "$anon/config.json"
+DOCKER_CONFIG="$anon" helm pull oci://ghcr.io/<owner>/charts/<chart-name> --version <version> \
+  --registry-config "$anon/config.json" --destination "$anon"
+```
 
 When two runs wait for approval, the maintainer rejects the older and approves the newer. The
 workflow refuses a version lower than one already published, ignoring prerelease parts.

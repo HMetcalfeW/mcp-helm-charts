@@ -17,6 +17,11 @@ body:
       description: Which part of the repository is affected?
       options:
         - mcp-server
+        - atlassian-mcp
+        - github-mcp
+        - perses-mcp
+        - toolbox-mcp
+        - mcp-common
         - repository tooling
     validations:
       required: true

@@ -454,6 +454,35 @@ unmatched 'unreadable archive' \
   'cannot read an archive'
 unmatched 'helm package fails' 'echo "key: [" >charts/demo/values.yaml' 'Error:' 'helm package of charts/demo failed'
 
+# A chart built on a library chart in the same tree, its lock committed and its release built on both.
+library_template() { # CONFIGMAP NAME
+  printf '%s\n' '{{- define "common.cm" -}}' 'apiVersion: v1' 'kind: ConfigMap' "metadata: {name: $1}" \
+    '{{- end }}' >charts/common/templates/_cm.tpl
+}
+add_library() {
+  mkdir -p charts/common/templates
+  printf '%s\n' 'apiVersion: v2' 'name: common' 'type: library' 'version: 0.1.0' >charts/common/Chart.yaml
+  library_template x
+  echo '{{ include "common.cm" . }}' >charts/demo/templates/cm.yaml
+  printf '%s\n' 'dependencies:' '  - {name: common, version: 0.1.0, repository: "file://../common"}' \
+    >>charts/demo/Chart.yaml
+  "$REAL_HELM" dependency update --skip-refresh charts/demo >/dev/null
+  release 1.2.3
+}
+
+# nothing built, as in a fresh checkout
+fixture
+add_library
+rm -r charts/demo/charts
+cp charts/demo/Chart.lock committed.lock
+run
+succeeds 'library dependency' "$new" "$pushed"
+check 'library dependency: in the release' \
+  '[[ $(tar -tzf "$STATE/releases/demo-1.2.3/demo-1.2.3.tgz") == *demo/charts/common/templates/_cm.tpl* ]]'
+check 'library dependency: lock unchanged' 'cmp -s committed.lock charts/demo/Chart.lock'
+# the library edited at the same version: the copy built before the edit must not hide it
+unmatched 'library edited at the same version' 'add_library; library_template y' 'the archives differ'
+
 # bad input: nothing is called
 rejects() { # LABEL CHANGE MESSAGE [ARG...]
   local label="$1" change="$2" message="$3"

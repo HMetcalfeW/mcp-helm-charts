@@ -466,6 +466,62 @@ echo 'key: [' >charts/demo/values.yaml
 run
 refuses 'helm package fails' 'helm package of charts/demo failed'
 
+# A chart built on a library chart in the same tree, its lock committed and nothing built, as in a
+# fresh checkout.
+library_template() { # CONFIGMAP NAME
+  printf '%s\n' '{{- define "common.cm" -}}' 'apiVersion: v1' 'kind: ConfigMap' "metadata: {name: $1}" \
+    '{{- end }}' >charts/common/templates/_cm.tpl
+}
+library_version() { # VERSION
+  printf '%s\n' 'apiVersion: v2' 'name: common' 'type: library' "version: $1" >charts/common/Chart.yaml
+}
+library_fixture() {
+  fixture
+  mkdir -p charts/common/templates
+  library_version 0.1.0
+  library_template x
+  echo '{{ include "common.cm" . }}' >charts/demo/templates/cm.yaml
+  printf '%s\n' 'dependencies:' '  - {name: common, version: 0.1.0, repository: "file://../common"}' \
+    >>charts/demo/Chart.yaml
+  helm dependency update --skip-refresh charts/demo >/dev/null
+  rm -r charts/demo/charts
+}
+build_library() { helm dependency build --skip-refresh charts/demo >/dev/null; }
+
+# packaged twice: the same chart both times, and the lock is left as it is
+library_fixture
+cp charts/demo/Chart.lock committed.lock
+run index.yaml first
+check 'library: first package' '[[ $status == 0 && $output == common=0.1.0$'\''\n'\''demo=1.2.3 ]]'
+check 'library: in the archive' '[[ $(tar -tzf first/demo-1.2.3.tgz) == *demo/charts/common/templates/_cm.tpl* ]]'
+run index.yaml second
+check 'library: second package' '[[ $status == 0 ]]'
+check 'library: equal archives' '"$compare" first/demo-1.2.3.tgz second/demo-1.2.3.tgz'
+check 'library: lock unchanged' 'cmp -s committed.lock charts/demo/Chart.lock'
+
+# the library edited at the same version: the copy built before the edit must not hide it
+library_fixture
+index 'entries:' '  common: [{version: 0.1.0}]' '  demo: [{version: 1.0.0}]'
+build_library
+release demo-1.2.3
+run
+check 'library: released' '[[ $status == 0 && $output == demo=1.2.3 ]]'
+check 'library: released bytes' 'cmp -s "$(released demo-1.2.3)" out/demo-1.2.3.tgz'
+rm -r out
+library_template y
+run
+refuses 'library edited at the same version' 'holds another chart than charts/demo: bump the version'
+check 'library edited at the same version: reason' "[[ \$err == *'the archives differ'* ]]"
+
+# the library raised and the consumer's pin not: the library packages, and still nothing is written
+library_fixture
+build_library
+library_version 0.2.0
+run
+refuses 'stale library pin' 'helm package of charts/demo failed'
+check 'stale library pin: reason' '[[ $err == *"get a valid version"* ]]'
+check 'stale library pin: no file' '[[ -z $(find out -type f) ]]'
+
 # bad input: nothing is called
 rejects() { # LABEL CHANGE MESSAGE [ARG...]
   local label="$1" change="$2" message="$3"

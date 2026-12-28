@@ -47,6 +47,10 @@
     "enabled": {
       "description": "For a parent chart's dependency condition (mcp-server.enabled); this chart does not read it"
     },
+    "mcp-common": {
+      "type": "object",
+      "description": "Where Helm merges the values of the mcp-common library chart; this chart does not read it"
+    },
     "mode": {
       "type": "string",
       "enum": ["supergateway", "native"],

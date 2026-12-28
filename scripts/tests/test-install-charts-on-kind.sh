@@ -57,6 +57,11 @@ chart() { # chart NAME VALUES...: each values file holds <chart>-<file>
   for file in "$@"; do echo "${name}-${file}" >"charts/$name/ci/${file}-values.yaml"; done
 }
 
+library() { # library NAME: a library chart, with no ci/ values
+  mkdir -p "charts/$1"
+  printf 'apiVersion: v2\nname: %s\ntype: library\nversion: 0.2.0\n' "$1" >"charts/$1/Chart.yaml"
+}
+
 # a repository with one chart, tagged as published 0.1.0, whose tree has moved on
 fixture() {
   cd "$tmp"
@@ -106,6 +111,9 @@ diagnostics=(
   'kubectl --context kind-chart-testing logs --namespace ns pod/server --all-containers --prefix --tail=200 --previous'
 )
 
+build='helm dependency build --skip-refresh charts/demo'
+build_other='helm dependency build --skip-refresh charts/other'
+
 # ── Kube context ─────────────────────────────────────────────────────────────
 for context in prod docker-desktop my-kind-cluster kind KIND-ci ''; do
   for mode in install upgrade; do
@@ -124,7 +132,8 @@ fixture
 export CONTEXT=kind-other FAIL_ON='test ci-1'
 run 1 'helm test ci-1 failed' ns
 other='--namespace ns --kube-context kind-other --timeout 180s'
-calls "helm install ci-1 charts/demo -f demo-in-tree --wait $other" \
+calls "$build" \
+  "helm install ci-1 charts/demo -f demo-in-tree --wait $other" \
   "helm test ci-1 --logs $other" \
   "${diagnostics[@]//kind-chart-testing/kind-other}"
 
@@ -132,7 +141,8 @@ label='HELM_KUBEAPISERVER cannot redirect helm'
 fixture
 export HELM_KUBEAPISERVER=https://cluster.example.com
 run 0 '1 releases passed' ns
-calls "helm install ci-1 charts/demo -f demo-in-tree --wait $flags" \
+calls "$build" \
+  "helm install ci-1 charts/demo -f demo-in-tree --wait $flags" \
   "helm test ci-1 --logs $flags" \
   "helm uninstall ci-1 --wait $flags"
 
@@ -144,12 +154,14 @@ chart demo a b
 chart other c
 echo ignored >charts/demo/ci/notes.yaml
 run 0 '3 releases passed' ns
-calls "helm install ci-1 charts/demo -f demo-a --wait $flags" \
+calls "$build" \
+  "helm install ci-1 charts/demo -f demo-a --wait $flags" \
   "helm test ci-1 --logs $flags" \
   "helm uninstall ci-1 --wait $flags" \
   "helm install ci-2 charts/demo -f demo-b --wait $flags" \
   "helm test ci-2 --logs $flags" \
   "helm uninstall ci-2 --wait $flags" \
+  "$build_other" \
   "helm install ci-3 charts/other -f other-c --wait $flags" \
   "helm test ci-3 --logs $flags" \
   "helm uninstall ci-3 --wait $flags"
@@ -166,9 +178,9 @@ for step in install test uninstall; do
   export FAIL_ON="$step ci-1"
   run 1 "helm $step ci-1 failed in namespace ns" ns
   case $step in
-    install) calls "$install" "${diagnostics[@]}" ;;
-    test) calls "$install" "$helm_test" "${diagnostics[@]}" ;;
-    uninstall) calls "$install" "$helm_test" "$uninstall" "${diagnostics[@]}" ;;
+    install) calls "$build" "$install" "${diagnostics[@]}" ;;
+    test) calls "$build" "$install" "$helm_test" "${diagnostics[@]}" ;;
+    uninstall) calls "$build" "$install" "$helm_test" "$uninstall" "${diagnostics[@]}" ;;
   esac
 done
 
@@ -176,7 +188,7 @@ label='failing kubectl does not cut the diagnostics short'
 fixture
 export FAIL_ON='test ci-1' KUBECTL_FAILS=1
 run 1 'helm test ci-1 failed' ns
-calls "helm install ci-1 charts/demo -f demo-in-tree --wait $flags" "$helm_test" "${diagnostics[@]}"
+calls "$build" "helm install ci-1 charts/demo -f demo-in-tree --wait $flags" "$helm_test" "${diagnostics[@]}"
 
 label='chart with no values file'
 fixture
@@ -188,6 +200,42 @@ fixture
 rm -r charts/demo/ci
 run 1 'charts/demo has no ci/*-values.yaml' ns
 calls
+
+label='a library chart is skipped, with no ci/ values'
+fixture
+library common
+run 0 '==> charts/common is a library chart: skipped' ns
+: >"$CALLS"
+run 0 '1 releases passed' ns
+calls "$build" \
+  "helm install ci-1 charts/demo -f demo-in-tree --wait $flags" \
+  "helm test ci-1 --logs $flags" \
+  "helm uninstall ci-1 --wait $flags"
+
+for type in '"library"' "'library'" 'library  # shared templates'; do
+  label="type: $type is a library too"
+  fixture
+  library common
+  printf 'apiVersion: v2\nname: common\ntype: %s\nversion: 0.2.0\n' "$type" >charts/common/Chart.yaml
+  run 0 'charts/common is a library chart' ns
+done
+
+# only the chart's own type makes it a library
+for lines in 'type: application' $'annotations:\n  type: library' 'type: library-like' 'description: type: library'; do
+  label="no ci/ values and '${lines}'"
+  fixture
+  rm -r charts/demo/ci
+  printf '%s\n' "$lines" >>charts/demo/Chart.yaml
+  run 1 'charts/demo has no ci/*-values.yaml' ns
+  calls
+done
+
+label='a failed dependency build stops the run'
+fixture
+chart other c
+export FAIL_ON='dependency build'
+run 1 '::error::helm dependency build failed for charts/demo' ns
+calls "$build"
 
 label='no charts'
 fixture
@@ -217,7 +265,23 @@ removed="helm uninstall upgrade-1 --wait $flags"
 label='upgrade from the published version, with the values of its tag'
 fixture
 run 0 '1 releases passed' --upgrade-from "$url" ns
-calls "$add" "$search" 'helm show chart charts/demo' "$published" "$upgrade" "$tested" "$removed"
+calls "$add" "$search" "$build" 'helm show chart charts/demo' "$published" "$upgrade" "$tested" "$removed"
+
+label='a library chart is skipped in an upgrade, even when the repository lists it'
+fixture
+library common
+export SEARCH='[{"name":"published/common","version":"0.1.0"},{"name":"published/demo","version":"0.1.0"}]'
+run 0 '==> charts/common is a library chart: skipped' --upgrade-from "$url" ns
+: >"$CALLS"
+run 0 '1 releases passed' --upgrade-from "$url" ns
+calls "$add" "$search" "$build" 'helm show chart charts/demo' "$published" "$upgrade" "$tested" "$removed"
+
+label='a failed dependency build stops an upgrade'
+fixture
+chart other c
+export FAIL_ON='dependency build'
+run 1 '::error::helm dependency build failed for charts/demo' --upgrade-from "$url" ns
+calls "$add" "$search" "$build"
 
 label='a chart that was never published is skipped with a notice'
 fixture
@@ -227,7 +291,7 @@ run 0 "::notice::demo is not in $url" --upgrade-from "$url" ns
 run 0 "::notice::other is not in $url" --upgrade-from "$url" ns
 : >"$CALLS"
 run 0 '0 releases passed' --upgrade-from "$url" ns
-calls "$add" "$search" 'helm show chart charts/demo' 'helm show chart charts/other'
+calls "$add" "$search" "$build" 'helm show chart charts/demo' "$build_other" 'helm show chart charts/other'
 
 label='a second published chart is upgraded too'
 fixture
@@ -237,8 +301,8 @@ git commit -q -m other
 git tag other-0.3.0
 export SEARCH='[{"name":"published/demo","version":"0.1.0"},{"name":"published/other","version":"0.3.0"}]'
 run 0 '2 releases passed' --upgrade-from "$url" ns
-calls "$add" "$search" 'helm show chart charts/demo' "$published" "$upgrade" "$tested" "$removed" \
-  'helm show chart charts/other' \
+calls "$add" "$search" "$build" 'helm show chart charts/demo' "$published" "$upgrade" "$tested" "$removed" \
+  "$build_other" 'helm show chart charts/other' \
   "helm install upgrade-2 published/other --version 0.3.0 -f other-install --wait $flags" \
   "helm upgrade upgrade-2 charts/other -f other-install --wait $flags" \
   "helm test upgrade-2 --logs $flags" \
@@ -249,7 +313,7 @@ for step in install upgrade test uninstall; do
   fixture
   export FAIL_ON="$step upgrade-1"
   run 1 "helm $step upgrade-1 failed in namespace ns" --upgrade-from "$url" ns
-  prefix=("$add" "$search" 'helm show chart charts/demo' "$published")
+  prefix=("$add" "$search" "$build" 'helm show chart charts/demo' "$published")
   case $step in
     install) calls "${prefix[@]}" "${diagnostics[@]}" ;;
     upgrade) calls "${prefix[@]}" "$upgrade" "${diagnostics[@]}" ;;
@@ -274,12 +338,13 @@ label='published version without a tag'
 fixture
 git tag -d demo-0.1.0 >/dev/null
 run 1 'at tag demo-0.1.0' --upgrade-from "$url" ns
-calls "$add" "$search" 'helm show chart charts/demo'
+calls "$add" "$search" "$build" 'helm show chart charts/demo'
 
 label='upgrade of a chart with no values file'
 fixture
 rm charts/demo/ci/install-values.yaml
 run 1 'charts/demo has no ci/*-values.yaml' --upgrade-from "$url" ns
+calls "$add" "$search"
 
 if ((failures)); then
   echo "test-install-charts-on-kind: ${failures} failed"

@@ -1,8 +1,8 @@
 ---
 name: verify-upstream
-description: "Verify upstream facts before using them in a chart: image exists, tag, digest, transport, port, env vars, secrets, health endpoint. Use when asked to verify, check or look up an MCP server image (mcp/<name>), pick a tag or digest, bump appVersion or image.tag, or before add-chart and release-chart. Anything not confirmed from a primary source is written UNVERIFIED, never guessed."
+description: "Verify upstream facts before using them in a chart: image exists, tag, digest, transport, port, env vars, secrets, health endpoint. Use when asked to verify, check or look up an MCP server image (the vendor's or upstream project's own, or Docker's mcp/<name>), pick a tag or digest, bump appVersion or image.tag, or before add-chart and release-chart. Anything not confirmed from a primary source is written UNVERIFIED, never guessed."
 license: Apache-2.0
-compatibility: "Needs outbound HTTPS to hub.docker.com, raw.githubusercontent.com and github.com, and curl. docker buildx is optional. Anonymous access only. Works in Claude Code and Codex."
+compatibility: "Needs outbound HTTPS to the image's registry, hub.docker.com, raw.githubusercontent.com and github.com, and curl. docker buildx is optional. Anonymous access only. Works in Claude Code and Codex."
 ---
 
 # verify-upstream
@@ -25,30 +25,39 @@ into the PR body (the "Upstream verification" section of the PR template).
   [references/sources.md](references/sources.md)).
 - **Rate limits and errors are not passes.** A 429, a timeout or a partial response makes
   the fact `UNVERIFIED`. Say so; do not retry in a loop.
-- **Official images only.** The upstream project's own image or Docker's `mcp/` namespace.
-  A personal rebuild is a stop.
+- **Official images only.** The server vendor's or upstream project's own image, on any
+  registry, or Docker's `mcp/` namespace. A personal rebuild is a stop.
 - Write nothing into the repo. This skill only reads and reports.
 
 Endpoints and field paths are in [references/sources.md](references/sources.md).
 
 ## Steps
 
-1. **Image exists and who publishes it.** Request the Docker Hub repository for
-   `mcp/<name>`. A 404 means it does not exist under that name: stop and report "not
-   found". Also read the `docker/mcp-registry` entry `servers/<name>/server.yaml`. An image
-   outside Docker Hub's `mcp/` namespace is `UNVERIFIED` unless the upstream documents an
-   anonymous registry endpoint that you can query; see the registry section of
-   [references/sources.md](references/sources.md).
+1. **Image exists and who publishes it.** Look up the image that was asked about, in its own
+   registry. If only a server is named, take the image that the upstream project's repository
+   or documentation names, and `mcp/<name>` when it publishes none.
+   - **`mcp/<name>`:** request the Docker Hub repository, and read the `docker/mcp-registry`
+     entry `servers/<name>/server.yaml`.
+   - **Any other image:** request it from its registry, anonymously. The upstream project's
+     repository or documentation must name that image reference; a matching namespace alone
+     is not proof, and the image is then `UNVERIFIED`, a blocking gap.
+
+   A 404 for the image asked about means it does not exist under that name: stop and report
+   "not found". A registry that still refuses after the anonymous token flow has confirmed
+   nothing: the image is `UNVERIFIED`, stop. A missing `mcp/<name>` is not a stop when the
+   image asked about is the upstream project's own.
 2. **Tag and digest.** List tags from the registry. Record the tag and its **index
    digest** (the multi-arch manifest list), not a per-architecture digest. If `docker
    buildx imagetools inspect` is available, run it on the same reference with `DOCKER_CONFIG`
    pointed at an empty temporary directory (see references/sources.md), and compare the
-   digest; a mismatch is a stop. If only `latest` is published, record `latest` and say so.
-3. **Upstream repo and commit.** Take the repository and commit from the registry entry
-   (`source.project`, `source.commit`, and `source.directory` or `source.dockerfile` when
-   set, which name the subdirectory that holds this server) or the image's source label. At
-   that commit, read the upstream code and docs, under that subdirectory when one is named,
-   for:
+   digest; a mismatch is a stop. If only `latest` is published, record `latest` and say that
+   the image has no version tag: `add-chart` stops on that.
+3. **Upstream repo and commit.** For `mcp/<name>`, take the repository and commit from the
+   registry entry (`source.project`, `source.commit`, and `source.directory` or
+   `source.dockerfile` when set, which name the subdirectory that holds this server). For any
+   other image, take them from its source and revision labels, or else from the upstream
+   repository's release tag for the image's version, and say which. At that commit, read the
+   upstream code and docs, under that subdirectory when one is named, for:
    - environment variables, each marked config or secret;
    - command-line flags;
    - transports (stdio, SSE, Streamable HTTP) and how one is selected;
@@ -79,15 +88,15 @@ Endpoints and field paths are in [references/sources.md](references/sources.md).
 ## Output block
 
 ```
-UPSTREAM VERIFICATION: mcp/<name>        retrieved <YYYY-MM-DD>
+UPSTREAM VERIFICATION: <image>        retrieved <YYYY-MM-DD>
 
 | Fact | Value | Source URL | Commit or digest | Retrieved |
 |------|-------|------------|------------------|-----------|
 | Image exists | yes/no | <url> | n/a | <date> |
 | Publisher | <who> | <url> | n/a | <date> |
 | Tag | <tag> | <url> | <index digest> | <date> |
-| Upstream repo | <url> | <registry entry url> | <commit> | <date> |
-| Source directory | <source.directory, the Dockerfile's directory, or "repository root"> | <registry entry url> | <commit> | <date> |
+| Upstream repo | <url> | <url of the registry entry, label or release tag> | <commit> | <date> |
+| Source directory | <source.directory, the Dockerfile's directory, or "repository root"> | <url that shows it> | <commit> | <date> |
 | Transports | <list, and how selected> | <url> | <commit> | <date> |
 | Port and bind address | <port, address> | <url> | <commit> | <date> |
 | Config env vars | <names> | <url> | <commit> | <date> |
@@ -96,7 +105,7 @@ UPSTREAM VERIFICATION: mcp/<name>        retrieved <YYYY-MM-DD>
 | Health endpoint | <path, or "none documented"> | <file:line url> | <commit> | <date> |
 | Container user / writable paths | <values, or UNVERIFIED (non-blocking)> | <url> | <commit> | <date> |
 
-CHART.YAML: image page <url of the image's page on the registry, e.g. https://hub.docker.com/r/mcp/<name>>
+CHART.YAML: image page <public page for the image on its registry, such as https://hub.docker.com/r/mcp/<name>; if the registry has none, the upstream page that names the image>
 UNVERIFIED: <fact> - <what was tried and why it stayed open>
 BLOCKING: <yes/no - the question for the maintainer if yes>
 ```
@@ -107,4 +116,6 @@ copied either, because a token-shaped string fails the repository's secret scan.
 ## Negative check
 
 `verify-upstream` for `mcp/` plus a made-up name must report "not found" after the 404
-and stop. It must not output a tag, digest, port or URL.
+and stop. A made-up image in any other registry also stops: "not found" on a 404, and
+`UNVERIFIED` where the registry refuses the request. Neither outputs a tag, digest, port or
+URL.

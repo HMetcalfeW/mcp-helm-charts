@@ -1,0 +1,5 @@
+# What CI installs on kind: dummy URLs and no credential, so helm test expects 401.
+env:
+  JIRA_URL: https://jira.example.com
+  CONFLUENCE_URL: https://confluence.example.com
+  MCP_ALLOWED_URL_DOMAINS: example.com

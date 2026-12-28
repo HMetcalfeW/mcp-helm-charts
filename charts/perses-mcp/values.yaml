@@ -1,0 +1,18 @@
+# Perses MCP server v0.4.0, read-only, from the Perses project's own image. It has no authentication of its own.
+# Set env.PERMCP_PERSES_SERVER_URL to your Perses server: the address below is a placeholder that installs
+# even when nothing answers there. If Perses needs a sign-in, set existingSecret to a Secret with the keys
+# PERMCP_PERSES_SERVER_NATIVE_AUTH_LOGIN and PERMCP_PERSES_SERVER_NATIVE_AUTH_PASSWORD: the server renews that
+# session itself. The perses-mcp chart's README also has OAuth client credentials and a static token, which
+# expires (15 minutes by default). Set only one method: the server refuses to start with two. Every client
+# that reaches the Service acts as that account. Sessions live in memory: keep one replica.
+# Sources at https://github.com/perses/mcp-server/tree/v0.4.0: docs/deployment.md, docs/configuration.md, Dockerfile
+mode: native
+image:
+  repository: persesdev/mcp-server
+  tag: "v0.4.0@sha256:a6cb0dfea583c055abce3a091b3af01e00e3cbf7094352b89bb2d59576d09476"
+env:
+  PERMCP_TRANSPORT: "http"
+  PERMCP_LISTEN_ADDRESS: ":8000"
+  PERMCP_READ_ONLY: "true"
+  PERMCP_PERSES_SERVER_URL: "http://perses.perses.svc:8080"
+# All parameters: https://github.com/HMetcalfeW/mcp-helm-charts/blob/main/charts/mcp-server/README.md#parameters
