@@ -17,6 +17,10 @@ It promises no stability before 1.0.0: any release may rename a named template o
 
 The parameters are documented in [`mcp-server`'s README](https://github.com/HMetcalfeW/mcp-helm-charts/blob/main/charts/mcp-server/README.md#parameters).
 
+## Using these charts in a parent chart
+
+A parent chart can depend on a product chart once, aliased or not, on Helm 3 and 4, and on `mcp-server` twice. On Helm 3 it cannot use the same product chart twice (two aliases, or one plain entry and one alias): rendering fails with `nil pointer evaluating interface {}.create`, so use Helm 4 or a separate release for each instance.
+
 ## How a chart in this repository uses it
 
 A chart depends on the library by path, at an exact version, and commits its `Chart.lock`:

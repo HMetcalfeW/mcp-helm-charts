@@ -40,10 +40,20 @@ The default needs none. If your own configuration reads credentials from environ
 
 ```bash
 kubectl create secret generic toolbox-mcp-credentials --from-env-file=credentials.env
-helm upgrade --install toolbox-mcp mcp-helm-charts/toolbox-mcp --set existingSecret=toolbox-mcp-credentials --wait
 ```
 
-Pass your values file again on that upgrade, if you have one. Alternatively, `secrets` in a values file you do not commit makes the chart create the Secret; Helm also stores it in the release record. Never put a credential in `nativeArgs` or `env`. After you change your own Secret, run `kubectl rollout restart deployment/toolbox-mcp`.
+Name the Secret in your values file, beside whatever else you have set there, and upgrade:
+
+```yaml
+# toolbox-values.yaml: keep your other values, such as env and persistence, in this file too
+existingSecret: toolbox-mcp-credentials
+```
+
+```bash
+helm upgrade --install toolbox-mcp mcp-helm-charts/toolbox-mcp -f toolbox-values.yaml --wait
+```
+
+Pass the file with `-f` on every `helm upgrade`: an upgrade that sets any value without it drops what the file holds. Alternatively, `secrets` in a values file you do not commit makes the chart create the Secret; Helm also stores it in the release record. Never put a credential in `nativeArgs` or `env`. After you change your own Secret, run `kubectl rollout restart deployment/toolbox-mcp`.
 
 ## Who can call the tools
 

@@ -17,8 +17,12 @@ helm install perses-mcp mcp-helm-charts/perses-mcp --version 0.1.0 --wait \
 ## Before you install
 
 - **Set `env.PERMCP_PERSES_SERVER_URL`** to your Perses server. The install succeeds without it.
-- **The server has no authentication.** Anyone who reaches the Service can call its tools, and with a token in
-  `existingSecret`, every client acts with it.
+- **The server has no authentication.** Anyone who reaches the Service can call its tools, and with Perses
+  credentials set, every client acts as that account.
+- **If Perses needs a sign-in,** put `PERMCP_PERSES_SERVER_NATIVE_AUTH_LOGIN` and
+  `PERMCP_PERSES_SERVER_NATIVE_AUTH_PASSWORD` in a Secret named in `existingSecret`. The chart README also has
+  OAuth client credentials and a static token, which expires (15 minutes by default) and cannot be renewed.
+  Set only one method: the server refuses to start with two.
 - **Keep one replica:** sessions live in memory.
 
 ## Upgrading

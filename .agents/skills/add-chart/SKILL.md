@@ -95,8 +95,8 @@ Check these before any file is written. Each is a stop: report it and ask.
     is enough when the defaults install as they are.
 11. **Repo wiring**: add the chart's row to the table in the root `README.md`, its option to
     the `chart` dropdown in `.github/ISSUE_TEMPLATE/bug_report.yml` and its line to
-    `.github/CODEOWNERS`; add it to the lists of charts in `ROADMAP.md` and `AGENTS.md`
-    section 1.
+    `.github/CODEOWNERS`; add it to the lists of charts in `ROADMAP.md`, `AGENTS.md`
+    section 1 and `charts/mcp-common/README.md`.
 12. **Verify**: `make ci`; `make ct-lint` if `ct` is installed. Do not run `make kind-test`
     unless the maintainer asked. Then hand off or open a draft PR per `AGENTS.md`. Agents
     never merge, tag or publish.

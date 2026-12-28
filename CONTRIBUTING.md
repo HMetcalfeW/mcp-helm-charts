@@ -55,7 +55,7 @@ helm dependency update charts/<name>-mcp
 make sync-shared-chart-files
 ```
 
-Add the chart to the table in [`README.md`](README.md), to the `chart` dropdown in `.github/ISSUE_TEMPLATE/bug_report.yml` and to `.github/CODEOWNERS`. Follow sections 3 (layout), 4 (chart rules), 5 (testing) and 7 (images) of [`AGENTS.md`](AGENTS.md), and complete the [PR template](.github/PULL_REQUEST_TEMPLATE.md) checklist. The [`add-chart` skill](.agents/skills/add-chart/SKILL.md) has the same steps in detail.
+Register the chart: add it to the table in [`README.md`](README.md); to the lists of charts in [`ROADMAP.md`](ROADMAP.md), section 1 of [`AGENTS.md`](AGENTS.md) and [`charts/mcp-common/README.md`](charts/mcp-common/README.md); to the `chart` dropdown in `.github/ISSUE_TEMPLATE/bug_report.yml`; and to `.github/CODEOWNERS`. Follow sections 3 (layout), 4 (chart rules), 5 (testing) and 7 (images) of [`AGENTS.md`](AGENTS.md), and complete the [PR template](.github/PULL_REQUEST_TEMPLATE.md) checklist. The [`add-chart` skill](.agents/skills/add-chart/SKILL.md) has the same steps in detail.
 
 ## Changelog
 
@@ -87,6 +87,20 @@ to publish to GitHub Releases and index them on GitHub Pages. It then checks the
 and sets the release notes. The `sign-oci` job checks the chart against the published index and
 the source on `main`, pushes the same chart and provenance to `oci://ghcr.io/<owner>/charts`,
 and signs the OCI manifest with keyless Cosign.
+
+**A new chart's first release needs one more step.** GitHub makes a newly published package
+[private by default](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility),
+even one linked to this repository, so users cannot `helm pull` it from `oci://`. Once, after that
+release, the maintainer opens the new package's settings on GitHub and changes its visibility to
+public, which cannot be undone. Then check that a pull without any sign-in works:
+
+```bash
+anon="$(mktemp -d)"
+# The placeholder entry keeps Helm from using a login saved in your system's credential store.
+printf '{"auths":{"example.invalid":{}}}\n' > "$anon/config.json"
+DOCKER_CONFIG="$anon" helm pull oci://ghcr.io/<owner>/charts/<chart-name> --version <version> \
+  --registry-config "$anon/config.json" --destination "$anon"
+```
 
 When two runs wait for approval, the maintainer rejects the older and approves the newer. The
 workflow refuses a version lower than one already published, ignoring prerelease parts.

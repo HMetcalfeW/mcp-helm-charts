@@ -1,0 +1,13 @@
+# The README's Cloud API token settings, for Jira, with dummy values. CI installs them on kind, which
+# proves that the server loads Cloud API token settings and lists tools. Nothing calls Atlassian.
+# ALLOW_GLOBAL_CRED_FALLBACK is here only because helm test sends no credential. Never set it with
+# placeholders on a server of your own.
+env:
+  JIRA_URL: https://your-site.atlassian.net
+  MCP_ALLOWED_URL_DOMAINS: your-site.atlassian.net
+  ALLOW_GLOBAL_CRED_FALLBACK: "true"
+secrets:
+  JIRA_USERNAME: dummy
+  JIRA_API_TOKEN: dummy
+helmTest:
+  expect: tools
