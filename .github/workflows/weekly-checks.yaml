@@ -80,7 +80,9 @@ jobs:
           name: vulnerability-reports-${{ github.run_attempt }}
           path: ${{ runner.temp }}/vulnerability-reports/
           if-no-files-found: error
-          retention-days: 7
+          # gone before the next weekly run, so that rerunning an old publish job cannot put older pages over
+          # newer ones
+          retention-days: 6
 
   publish-reports:
     name: Publish the vulnerability reports
