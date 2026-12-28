@@ -1,4 +1,6 @@
 # What the weekly image scan (scripts/check-chart-images.sh) lets pass, in Trivy's .trivyignore.yaml format.
+# The vulnerability reports (scripts/write-vulnerability-reports.sh) show these entries too, with their
+# statements. An entry may be for a finding that has no fix yet.
 # Each entry needs an id, an image, paths without wildcards, a statement and an expired_at date (yyyy-mm-dd)
 # at most 90 days ahead. From that date on (00:00 UTC) the entry no longer applies.
 # The image is <repository>:<tag>, exactly as a chart pins it, without the digest. The entry applies to that
@@ -13,4 +15,13 @@ vulnerabilities:
       Command injection when cross-spawn runs a batch file through cmd.exe, which only happens on Windows:
       GHSA-ghv9-86vm-4v8m says other platforms are not affected. This copy is part of the npm in the Linux
       image supercorp/supergateway:4.5.0-uvx, which has no newer release.
+    expired_at: 2027-03-01
+  - id: CVE-2026-120506
+    image: ghcr.io/sooperset/mcp-atlassian:0.25.2
+    paths:
+      - app/.venv/lib/python3.13/site-packages/orjson-3.11.9.dist-info/METADATA
+    statement: >-
+      orjson is in this image for markdown-to-confluence, and the server uses only that package's Markdown
+      converter. Nothing the server runs calls orjson.dumps, where the flaw is. This was found by reading the
+      image's files, not by a test run.
     expired_at: 2027-03-01

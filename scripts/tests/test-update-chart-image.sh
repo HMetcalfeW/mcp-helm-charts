@@ -331,7 +331,8 @@ refuse 'appVersion "other" is not the version of' \
 refuse "a table row for $plain_chart" "commit_edit README.md '| [\`$plain_chart\`]' '| [$plain_chart]'" \
   "${plain_args[@]}"
 refuse "version $(version "$plain_chart") in the row of $plain_chart" \
-  "commit_edit README.md '$atlas_tag\` | $(version "$plain_chart") |' '$atlas_tag\` | 9.9.9 |'" "${plain_args[@]}"
+  "row=\$(grep '^| \[\`$plain_chart\`\]' README.md) && commit_edit README.md \"\$row\" \"\${row% | * |} | 9.9.9 |\"" \
+  "${plain_args[@]}"
 refuse 'no parameter table row states' \
   "commit_edit $server/README.md '\`${gateway_tag}\` pinned' 'pinned'" "${gateway_args[@]}"
 
@@ -513,7 +514,7 @@ edited = lambda do |path|
 
         cells = line.chomp.split('|', -1)
         cells[3] = cells[3].sub("`#{from}`", "`#{to}`")
-        cells[4] = " #{new} "
+        cells[-2] = " #{new} "
         "#{cells.join('|')}\n"
       end.join
     end

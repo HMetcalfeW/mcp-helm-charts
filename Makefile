@@ -128,7 +128,7 @@ test-report-scheduled-failure: ## Test the script that keeps an issue for a fail
 	bash scripts/tests/test-report-scheduled-failure.sh
 
 .PHONY: test-write-vulnerability-reports
-test-write-vulnerability-reports: ## Test the script that writes the vulnerability report pages (needs jq and ruby)
+test-write-vulnerability-reports: ## Test the script that writes the vulnerability report pages (needs ruby)
 	bash scripts/tests/test-write-vulnerability-reports.sh
 
 .PHONY: test-publish-vulnerability-reports

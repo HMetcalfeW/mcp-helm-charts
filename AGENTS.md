@@ -43,7 +43,7 @@ make test-chart-provenance           # test Helm signing and provenance metadata
 make test-set-release-notes          # test the script that sets each GitHub release's notes (needs ruby)
 make test-check-chart-images         # test the script the weekly checks scan and compare the pinned images with (needs ruby and jq)
 make test-list-chart-images          # test the script the weekly checks list the pinned images with (needs ruby)
-make test-write-vulnerability-reports  # test the script that writes the vulnerability report pages (needs jq and ruby)
+make test-write-vulnerability-reports  # test the script that writes the vulnerability report pages (needs ruby)
 make test-publish-vulnerability-reports  # test the script that puts those pages on the reports branch (needs git, jq and ruby)
 make test-report-scheduled-failure   # test the script that opens and closes a failed scheduled check's issue (needs jq)
 make test-list-image-releases        # test the script that lists newer releases of a pinned image (needs jq and ruby)
