@@ -1,0 +1,206 @@
+suite: github-mcp defaults
+templates:
+  - templates/deployment.yaml
+  - templates/service.yaml
+  - templates/helm-test.yaml
+  # Loaded so the checksum annotations can include them.
+  - templates/secret.yaml
+  - templates/configmap.yaml
+  - templates/configmap-files.yaml
+  - templates/hpa.yaml
+  - templates/pdb.yaml
+  - templates/pvc.yaml
+  - templates/httproute.yaml
+  - templates/networkpolicy.yaml
+  - templates/NOTES.txt
+release:
+  name: test-release
+  namespace: test-ns
+tests:
+  - it: should run the pinned image with no command
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/github/github-mcp-server:v2.4.2@sha256:ee8e77d5aef64020a222d95900fc91064259dfd683b71db315c79a618d8eec97
+      - notExists:
+          path: spec.template.spec.containers[0].command
+
+  - it: should pass the server its arguments
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: [http, --port, "8082"]
+
+  - it: should open the server's port
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].ports
+          value:
+            - name: http
+              containerPort: 8082
+              protocol: TCP
+
+  - it: should run the default probes
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.tcpSocket.port
+          value: http
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.tcpSocket.port
+          value: http
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe.httpGet
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.tcpSocket.port
+          value: http
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+
+  - it: should set the server's environment
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: templates/configmap.yaml
+      - notExists:
+          path: spec.template.spec.containers[0].env
+        template: templates/deployment.yaml
+      - notExists:
+          path: spec.template.spec.containers[0].envFrom
+        template: templates/deployment.yaml
+
+  - it: should keep the library's hardening
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 128Mi
+
+  - it: should serve the port from a ClusterIP Service
+    template: templates/service.yaml
+    asserts:
+      - equal:
+          path: spec.type
+          value: ClusterIP
+      - equal:
+          path: spec.ports
+          value:
+            - port: 8082
+              targetPort: http
+              protocol: TCP
+              name: http
+
+  - it: should set the helm test's expectation
+    template: templates/helm-test.yaml
+    asserts:
+      - equal:
+          path: spec.containers[0].image
+          value: supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
+      - equal:
+          path: spec.containers[0].env
+          value:
+            - name: MCP_URL
+              value: http://test-release-github-mcp:8082/
+            - name: MCP_EXPECT
+              value: unauthorized
+
+  - it: should name the endpoint in the notes
+    template: templates/NOTES.txt
+    asserts:
+      - matchRegexRaw:
+          pattern: "http://test-release-github-mcp\\.test-ns\\.svc\\.cluster\\.local:8082/\\n"
+
+  - it: should create no Secret
+    template: templates/secret.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should create no optional object
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: templates/configmap-files.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/hpa.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/pdb.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/pvc.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/httproute.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/networkpolicy.yaml
+
+  - it: should run two replicas
+    template: templates/deployment.yaml
+    set:
+      replicaCount: 2
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 2
+
+  - it: should load the user's Secret
+    template: templates/deployment.yaml
+    set:
+      existingSecret: github-mcp
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].envFrom
+          content:
+            secretRef:
+              name: github-mcp
+
+  - it: should let the user replace a default of the chart
+    template: templates/helm-test.yaml
+    set:
+      helmTest.expect: tools
+    asserts:
+      - equal:
+          path: spec.containers[0].env[1].value
+          value: tools
+
+  - it: should reject existingSecret together with secrets
+    template: templates/deployment.yaml
+    set:
+      existingSecret: github-mcp
+      secrets:
+        DUMMY_KEY: dummy
+    asserts:
+      - failedTemplate:
+          errorPattern: "set existingSecret or secrets, not both"

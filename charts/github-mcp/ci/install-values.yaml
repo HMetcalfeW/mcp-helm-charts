@@ -1,0 +1,1 @@
+# CI install values: the defaults install as they are. helm test expects 401, so no GitHub token is needed.
