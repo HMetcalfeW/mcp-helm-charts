@@ -63,6 +63,9 @@ commands and git rules. Do the work in a git worktree of its own.
    changed. Use a conventional title with the chart as scope, such as
    `fix(<chart>): <what changed>` or `feat(<chart>): <what changed>`, first line under 72
    characters.
+   A chart published for the first time gets a private GHCR package. Say so: after the release,
+   only the maintainer makes it public, once, in the package's settings, then checks an anonymous
+   `helm pull oci://ghcr.io/hmetcalfew/charts/<chart> --version <version>`.
 
 ## Which charts a change bumps
 

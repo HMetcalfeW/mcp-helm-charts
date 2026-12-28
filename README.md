@@ -53,6 +53,8 @@ Every installable chart takes the same values, set at the top level, such as `--
 
 If one parent chart depends on two of these charts, pick versions built on the same `mcp-common` version, which `helm show chart` lists under `dependencies`. Helm template names are global, so otherwise one version's templates render both charts.
 
+A parent chart can use a server's chart under an alias. Helm 3 cannot render the same server's chart twice, under two aliases (it fails with `nil pointer evaluating interface {}.create`); Helm 4 can.
+
 ## Native HTTP server
 
 ```yaml
