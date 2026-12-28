@@ -24,10 +24,16 @@ lists the charts. After each release, and daily, the newest stable version of ea
 or the one that the release published, is compared with its release tag, and the application charts
 are installed on kind.
 
+`images/` holds this repository's own unofficial repackaging of upstream software,
+`mcp-atlassian` and `helm-test-node`. A merge to `main` that changes it starts the Publish
+Hardened Images workflow, which publishes each new tag to GHCR and signs it, with no approval
+step. No chart uses these images yet. [images/README.md](images/README.md) covers their rules
+and maintenance.
+
 ## 2. Commands
 
 ```bash
-make ci                              # local gate: lint + helm-unittest + script tests + skill, preset, shared file, product values and release notes checks. Run before saying done.
+make ci                              # local gate: lint + helm-unittest + script tests + skill, preset, shared file, product values, release notes and hardened image checks. Run before saying done.
 make chart-dependencies              # helm dependency build for each chart; lint, test and template run it
 helm dependency update charts/<chart>  # after a change to the chart's dependency pin; writes Chart.lock
 make sync-shared-chart-files         # write the shared and generated files (section 3; needs ruby)
@@ -57,6 +63,10 @@ make test-update-chart-image         # test the script that moves every chart to
 make check-skills                    # test the skill checker, then check the skills and agent instructions (needs ruby)
 make check-presets                   # test the preset checker, then lint, render and check every chart preset (needs ruby)
 make check-release-notes             # test the notes checker, then check each chart version has release notes (needs ruby)
+make check-hardened-images           # check the rules for every image under images/ and the workflows' helper image pins (no Docker)
+make test-publish-hardened-image     # test the script that publishes and signs a hardened image, against stubs
+make test-hardened-image IMAGE=<name>  # build an image for this platform and test it (needs Docker and node; not in make ci)
+make test-hardened-image-rejections  # test that the image test rejects broken images (needs Docker; not in make ci)
 make template CHART=mcp-server       # render a chart, with its ci/install-values.yaml if present
 make ct-lint                         # chart-testing lint; enforces the version increment (needs ct)
 make kind-test CHART=<chart>         # creates a local kind cluster and installs the chart
@@ -81,6 +91,8 @@ make kind-teardown                   # deletes that kind cluster
   `helm test`; older versions are not compared. Each release calls it too: for the charts it
   published it then takes those versions instead, and it writes no issue.
 - The branch `reports` is generated: never edit it by hand and never delete it.
+- `publish-hardened-images.yaml` runs on a push to `main` that changes `images/`, and by hand on
+  `main`. Never start or re-run it yourself; the maintainer does that.
 - `.github/workflows/lint-test.yaml` is the authority on tool versions. It pins Helm,
   helm-unittest and Trivy; chart-testing follows the default of the pinned
   `helm/chart-testing-action`. Local versions can differ. A missing tool is a stop: name it
@@ -92,9 +104,19 @@ make kind-teardown                   # deletes that kind cluster
   secrets across the tree), the second Helm version of the `make-ci` matrix, `ct install` on
   kind, and two jobs that run on kind with Helm 3 and 4: `install-matrix` (every
   `ci/*-values.yaml` in a `restricted` namespace) and `upgrade` (from the newest published
-  chart). The kind installs leave out the library, `mcp-common`. For any change under
-  `charts/`, also run `make ct-lint`; it needs `ct` and a fetched `origin/main` to compare
-  against. Say which of these you could not run.
+  chart). The kind installs leave out the library, `mcp-common`. It also skips the
+  `hardened-images` job. On a PR that changes `images/`, a hardened image script or its test,
+  `mcp-check.js`, `mock-mcp-server.js`, `print-mcp-tools.js` or `lint-test.yaml`, that job fails
+  an image whose tag the base branch used with other contents, then builds, tests and
+  Trivy-scans each image on amd64 and arm64. It runs `make test-hardened-image-rejections`
+  once, in the `mcp-atlassian` job on arm64. On amd64 it also rehearses the publish of both
+  platforms, unsigned, against a local registry. The job builds only on a pull request that
+  touches those files. Its Trivy scan warns about a CRITICAL vulnerability with a fix and blocks
+  nothing.
+  For any change under `images/`, also run `make test-hardened-image IMAGE=<name>`; for a
+  change to the image test, also run `make test-hardened-image-rejections`. For any change
+  under `charts/`, also run `make ct-lint`; it needs `ct` and a fetched `origin/main` to
+  compare against. Say which of these you could not run.
 - `ci-ok` is the required check on `main`, and a branch must be up to date with `main` to
   merge. The check runs on every PR and passes only when every other job in `lint-test.yaml`
   succeeded; add a new job to its `needs`.
@@ -120,6 +142,7 @@ charts/<name>-mcp/    a product chart
   tests/        defaults_test.yaml, values_schema_test.yaml, wrappers_test.yaml
   ci/           install-values.yaml, the basic one
 docs/releases/  release notes, <chart>-<version>.md, one per chart version
+images/<name>/  a hardened image: Dockerfile and tag; images/README.md covers them all
 scripts/        repository check scripts
 scripts/tests/  regression tests for the scripts, and chart tests that helm-unittest cannot express
 .github/        workflows, PR template, CODEOWNERS
@@ -223,7 +246,10 @@ the mode and the pins.
 
 ## 7. Images and upstream facts
 
-- Use official images only: the upstream project's own image or Docker's `mcp/` namespace.
+- Use official images: the upstream project's own image or Docker's `mcp/` namespace. The one
+  other kind allowed is this repository's own repackaging of an official image under `images/`,
+  which copies the upstream build by digest, never patches or forks it, and is published under
+  its own name and as unofficial. [images/README.md](images/README.md) has the maintenance steps.
 - Never guess or fabricate a tag, digest, URL, version, environment variable or flag. Verify
   it from the registry and the upstream repository, and record the source.
 - If a fact cannot be verified, stop and say so.

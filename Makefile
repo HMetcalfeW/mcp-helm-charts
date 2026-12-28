@@ -166,6 +166,28 @@ test-mcp-check: ## Test the mcp-server helm test script against a mock server (n
 test-alias: chart-dependencies ## Test mcp-server as an aliased dependency
 	bash scripts/tests/test-mcp-server-alias.sh
 
+# ── Hardened Images ──────────────────────────────────────────────────────────
+.PHONY: check-hardened-images
+check-hardened-images: ## Test the image checker, then check the files of each image in images/ (needs ruby and git)
+	bash scripts/tests/test-check-hardened-images.sh
+	bash scripts/check-hardened-images.sh
+
+.PHONY: test-publish-hardened-image
+test-publish-hardened-image: ## Test the script that publishes and signs a hardened image (needs jq)
+	bash scripts/tests/test-publish-hardened-image.sh
+
+.PHONY: test-hardened-image
+test-hardened-image: ## Build one image and run it as the charts do (make test-hardened-image IMAGE=mcp-atlassian; needs docker and node)
+ifndef IMAGE
+	$(error IMAGE is required. Usage: make test-hardened-image IMAGE=mcp-atlassian)
+endif
+	docker buildx build --load --tag hardened-images/$(IMAGE):test images/$(IMAGE)
+	bash scripts/test-hardened-image.sh $(IMAGE) hardened-images/$(IMAGE):test
+
+.PHONY: test-hardened-image-rejections
+test-hardened-image-rejections: ## Check that the image test rejects broken images (needs docker and node)
+	bash scripts/tests/test-hardened-image-rejections.sh
+
 # ── Kind Install Script ──────────────────────────────────────────────────────
 .PHONY: test-install-charts
 test-install-charts: ## Test the kind install and upgrade script against stubs (needs jq)
@@ -194,7 +216,7 @@ kind-teardown: ## Delete kind test cluster
 
 # ── CI ───────────────────────────────────────────────────────────────────────
 .PHONY: ci
-ci: lint test test-mcp-check test-alias check-shared-chart-files test-product-chart-values test-install-charts test-pull-published-charts test-list-unpublished-charts test-summarize-unpublished-charts test-publish-chart-oci test-package-unpublished-charts test-chart-provenance test-set-release-notes test-check-chart-images test-list-chart-images test-report-scheduled-failure test-write-vulnerability-reports test-publish-vulnerability-reports test-list-image-releases test-record-image-release test-propose-image-update test-update-chart-image check-skills check-presets check-release-notes ## Run lint + unit + script + skill + preset + shared file + release notes checks (CI shortcut)
+ci: lint test test-mcp-check test-alias check-shared-chart-files test-product-chart-values test-install-charts test-pull-published-charts test-list-unpublished-charts test-summarize-unpublished-charts test-publish-chart-oci test-package-unpublished-charts test-chart-provenance test-set-release-notes test-check-chart-images test-list-chart-images test-report-scheduled-failure test-write-vulnerability-reports test-publish-vulnerability-reports test-list-image-releases test-record-image-release test-propose-image-update test-update-chart-image check-skills check-presets check-release-notes check-hardened-images test-publish-hardened-image ## Run lint + unit + script + skill + preset + shared file + release notes + image checks (CI shortcut)
 
 # ── Help ─────────────────────────────────────────────────────────────────────
 .PHONY: help

@@ -9,6 +9,7 @@ Fork the repository, branch, and open a pull request from your fork. [`AGENTS.md
 - [Ruby](https://www.ruby-lang.org/) (ships with macOS; `apt install ruby` on Debian and Ubuntu)
 - [GnuPG](https://gnupg.org/), for the Helm provenance tests
 - [kind](https://kind.sigs.k8s.io/), for install tests
+- Docker, for `make test-hardened-image` and `make test-hardened-image-rejections`
 - [chart-testing (ct)](https://github.com/helm/chart-testing) with [yamllint](https://github.com/adrienverge/yamllint) and [Yamale](https://github.com/23andMe/Yamale), for `make ct-lint`
 
 ## Checks
@@ -19,13 +20,15 @@ make test CHART=<chart-name>       # unit tests for one chart
 make sync-shared-chart-files       # after editing a file that other files are copied from
 make ct-lint                       # chart-testing lint; run it for any change under charts/
 make kind-test CHART=<chart-name>  # install into kind
+make test-hardened-image IMAGE=<name>  # build and test an image under images/
+make test-hardened-image-rejections    # after a change to the image test
 ```
 
-Pull requests run [`lint-test.yaml`](.github/workflows/lint-test.yaml): `make ci` on Helm 3 and 4, Trivy scans, chart-testing lint and a kind install for each changed application chart, and, on Helm 3 and 4, an install of every `ci/*-values.yaml` in a `restricted` namespace and an upgrade from the newest published chart. `main` requires its `ci-ok` job and an up-to-date branch.
+Pull requests run [`lint-test.yaml`](.github/workflows/lint-test.yaml): `make ci` on Helm 3 and 4, Trivy scans, chart-testing lint and a kind install for each changed application chart, and, on Helm 3 and 4, an install of every `ci/*-values.yaml` in a `restricted` namespace and an upgrade from the newest published chart. A pull request that touches the images under `images/`, their scripts and tests, `mcp-check.js`, `mock-mcp-server.js`, `print-mcp-tools.js` or `lint-test.yaml` also builds, tests and Trivy-scans each image on amd64 and arm64, and rehearses the publish against a local registry. That scan warns about a critical vulnerability with a fix and blocks nothing. A change to an image needs a new tag; see [`images/README.md`](images/README.md). `main` requires its `ci-ok` job and an up-to-date branch.
 
 ## Adding a new chart
 
-A new chart is a product chart: one MCP server, as values, tests and docs on the [`mcp-common`](charts/mcp-common/README.md) library. It has no template of its own. It needs an official image (section 7 of [`AGENTS.md`](AGENTS.md)) that has a version tag and serves HTTP.
+A new chart is a product chart: one MCP server, as values, tests and docs on the [`mcp-common`](charts/mcp-common/README.md) library. It has no template of its own. It needs an image that section 7 of [`AGENTS.md`](AGENTS.md) allows, with a version tag, that serves HTTP.
 
 ### 1. Scaffold the chart directory
 

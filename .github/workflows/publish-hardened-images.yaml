@@ -1,0 +1,101 @@
+name: Publish Hardened Images
+
+# A merge to main that changes images/ publishes each image whose tag GHCR does not have yet. A tag
+# that exists is never changed: the run only verifies that this workflow signed it. So a manual start
+# is safe for retries, and for a fix outside images/.
+# There is no approval: nothing uses an image until a chart pins it, and that chart release has one.
+# The `release` environment is not used here, because it holds the chart signing secrets.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - images/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A step that can hang has its own timeout. A step that runs out fails its job.
+jobs:
+  # A job of its own, so another ref fails loudly instead of showing as skipped.
+  main-only:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the main branch
+        timeout-minutes: 5
+        run: |
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "::error::Publish Hardened Images runs only on refs/heads/main, not on $GITHUB_REF"
+            exit 1
+          fi
+
+  publish:
+    name: Publish ${{ matrix.image }}
+    needs: main-only
+    runs-on: ubuntu-latest
+    strategy:
+      # One image that fails does not stop the other.
+      fail-fast: false
+      matrix:
+        image: [mcp-atlassian, helm-test-node]
+    # One run at a time for each image, so two cannot both find a tag missing and both add it. GitHub
+    # keeps only the newest waiting run, which builds the newer main.
+    concurrency:
+      group: publish-hardened-image-${{ matrix.image }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      # Push images to GHCR, and sign them with the run's own identity (no key).
+      packages: write
+      id-token: write
+    # Node, which the image test needs, comes with the runner.
+    steps:
+      - name: Checkout
+        timeout-minutes: 5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The two helper images below run in this job, which can push and sign, so each is pinned by
+      # version tag and digest. Dependabot does not update them: move them by hand, here and in the
+      # rehearsal in lint-test.yaml.
+      # The runner is amd64; this runs the arm64 build and its test.
+      - name: Set up QEMU
+        timeout-minutes: 5
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
+        with:
+          image: docker.io/tonistiigi/binfmt:qemu-v10.2.3-68@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+
+      # The default builder cannot build both platforms or attach the SBOM and provenance.
+      - name: Set up Buildx
+        timeout-minutes: 5
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+        with:
+          driver-opts: image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+
+      - name: Install cosign
+        timeout-minutes: 5
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
+        with:
+          # The action's own default is v3.1.5.
+          cosign-release: v3.1.7
+
+      # cosign reads the credentials that docker stores.
+      - name: Log in to GHCR
+        timeout-minutes: 5
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GHCR_TOKEN"
+
+      - name: Publish, test and sign the image
+        timeout-minutes: 45
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          if ! scripts/publish-hardened-image.sh "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/images" "$IMAGE" \
+            >> "$GITHUB_STEP_SUMMARY"; then
+            echo "::error::$IMAGE is not published and signed. Re-run the failed jobs first. If its tag exists and" \
+              "its signature still does not verify, raise r<N>: see images/README.md"
+            exit 1
+          fi

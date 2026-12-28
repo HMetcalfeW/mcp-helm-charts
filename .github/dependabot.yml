@@ -11,3 +11,30 @@ updates:
       github-actions:
         patterns:
           - "*"
+  # The FROM lines of this repository's own images. A pull request also needs the image's tag file
+  # and version label raised: see images/README.md.
+  - package-ecosystem: docker
+    directory: /images/mcp-atlassian
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+      include: scope
+    # The virtual environment copied from upstream's image works only with Python 3.13.
+    ignore:
+      - dependency-name: python
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
+  - package-ecosystem: docker
+    directory: /images/helm-test-node
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+      include: scope
+    # The image stays on an LTS line of Node.js on purpose, so a new major is chosen by hand.
+    ignore:
+      - dependency-name: node
+        update-types:
+          - version-update:semver-major
