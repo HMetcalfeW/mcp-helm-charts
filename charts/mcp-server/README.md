@@ -1,5 +1,7 @@
 # mcp-server
 
+[![Vulnerabilities in the mcp-server image](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/reports/badges/mcp-server.json)](https://github.com/HMetcalfeW/mcp-helm-charts/blob/reports/mcp-server.md)
+
 Runs one [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server on Kubernetes, as a Deployment behind a `ClusterIP` Service. In `supergateway` mode (default), [supergateway](https://github.com/supercorp-ai/supergateway) serves a stdio server over HTTP. In `native` mode, a server that speaks HTTP itself runs directly.
 
 ## Install, test, connect
@@ -12,7 +14,7 @@ helm test fetch --logs
 kubectl port-forward svc/fetch-mcp-server 8000:8000
 ```
 
-To verify the chart signature before installing, follow the [Helm provenance instructions](https://github.com/HMetcalfeW/mcp-helm-charts/blob/mcp-server-0.8.0/README.md#helm-provenance).
+To verify the chart signature before installing, follow the [Helm provenance instructions](https://github.com/HMetcalfeW/mcp-helm-charts/blob/mcp-server-0.8.1/README.md#helm-provenance).
 
 Clients connect to `http://localhost:8000/mcp` through the port-forward, or to `http://fetch-mcp-server.<namespace>.svc.cluster.local:8000/mcp` inside the cluster.
 
@@ -34,8 +36,8 @@ Run it once the pod is Ready (`--wait`): the test does not wait for the server, 
 A preset is a values file in the chart, `presets/<name>.yaml`, that runs one published server from an image pinned by digest. Install one by its URL at the release tag:
 
 ```bash
-helm install github mcp-helm-charts/mcp-server --version 0.8.0 --wait \
-  -f https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/mcp-server-0.8.0/charts/mcp-server/presets/github.yaml
+helm install github mcp-helm-charts/mcp-server --version 0.8.1 --wait \
+  -f https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/mcp-server-0.8.1/charts/mcp-server/presets/github.yaml
 helm test github --logs
 ```
 
@@ -45,7 +47,7 @@ helm test github --logs
 | `perses` | Perses, read-only; set `env.PERMCP_PERSES_SERVER_URL` | it lists tools, with no Perses server needed |
 | `toolbox` | MCP Toolbox on a scratch SQLite database; anyone who reaches it can run any SQL | it lists tools |
 
-Each file's header names its other settings and Secret keys. Add your own with a second `-f`, which wins, and pass both again on upgrade. To read or copy the files, run `helm pull mcp-helm-charts/mcp-server --version 0.8.0 --untar`.
+Each file's header names its other settings and Secret keys. Add your own with a second `-f`, which wins, and pass both again on upgrade. To read or copy the files, run `helm pull mcp-helm-charts/mcp-server --version 0.8.1 --untar`.
 
 Each of these servers also has a chart of its own, [`github-mcp`](https://github.com/HMetcalfeW/mcp-helm-charts/tree/main/charts/github-mcp), [`perses-mcp`](https://github.com/HMetcalfeW/mcp-helm-charts/tree/main/charts/perses-mcp) and [`toolbox-mcp`](https://github.com/HMetcalfeW/mcp-helm-charts/tree/main/charts/toolbox-mcp), whose defaults are the preset's values. They need no `-f` URL.
 

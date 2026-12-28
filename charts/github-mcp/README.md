@@ -1,5 +1,7 @@
 # github-mcp
 
+[![Vulnerabilities in the github-mcp image](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/reports/badges/github-mcp.json)](https://github.com/HMetcalfeW/mcp-helm-charts/blob/reports/github-mcp.md)
+
 Runs the [GitHub MCP server](https://github.com/github/github-mcp-server) v2.4.2 over HTTP on Kubernetes, as a Deployment behind a `ClusterIP` Service. It runs GitHub's own image, `ghcr.io/github/github-mcp-server`, pinned by digest. **The cluster holds no GitHub token: each client sends its own.**
 
 ## Install, test, connect
@@ -83,7 +85,7 @@ It sends a request without a token and passes when the answer is 401: the server
 
 ## Verify the signature
 
-Each release is signed. Follow [Verify a chart release](https://github.com/HMetcalfeW/mcp-helm-charts/blob/github-mcp-0.1.0/README.md#verify-a-chart-release) before you install.
+Each release is signed. Follow [Verify a chart release](https://github.com/HMetcalfeW/mcp-helm-charts/blob/github-mcp-0.1.1/README.md#verify-a-chart-release) before you install.
 
 ## Parameters
 

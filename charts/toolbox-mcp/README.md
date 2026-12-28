@@ -1,5 +1,7 @@
 # toolbox-mcp
 
+[![Vulnerabilities in the toolbox-mcp image](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/reports/badges/toolbox-mcp.json)](https://github.com/HMetcalfeW/mcp-helm-charts/blob/reports/toolbox-mcp.md)
+
 Runs [MCP Toolbox](https://github.com/googleapis/mcp-toolbox) 1.21.0 on Kubernetes, as a Deployment behind a `ClusterIP` Service. It runs the project's own image, `us-central1-docker.pkg.dev/database-toolbox/toolbox/toolbox`, pinned by digest. By default it serves the prebuilt SQLite tools on a scratch database, to try it out.
 
 > [!WARNING]
@@ -71,7 +73,7 @@ It initializes an MCP session and passes when `tools/list` returns at least one 
 
 ## Verify the signature
 
-Each release is signed. Follow [Verify a chart release](https://github.com/HMetcalfeW/mcp-helm-charts/blob/toolbox-mcp-0.1.0/README.md#verify-a-chart-release) before you install.
+Each release is signed. Follow [Verify a chart release](https://github.com/HMetcalfeW/mcp-helm-charts/blob/toolbox-mcp-0.1.1/README.md#verify-a-chart-release) before you install.
 
 ## Parameters
 

@@ -1,5 +1,7 @@
 # atlassian-mcp
 
+[![Vulnerabilities in the atlassian-mcp image](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/reports/badges/atlassian-mcp.json)](https://github.com/HMetcalfeW/mcp-helm-charts/blob/reports/atlassian-mcp.md)
+
 Runs [mcp-atlassian](https://github.com/sooperset/mcp-atlassian) 0.25.2, an MCP server for Jira and Confluence, on Kubernetes over Streamable HTTP. mcp-atlassian is a community project, not Atlassian's own. The chart uses the project's image, [`ghcr.io/sooperset/mcp-atlassian`](https://ghcr.io/sooperset/mcp-atlassian) (MIT, linux/amd64 and linux/arm64), pinned by version and digest.
 
 It is **read-only** by default, and each client is meant to send **its own credentials**: unless you choose [one shared account](#e-one-shared-account), the cluster holds no real one.

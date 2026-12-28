@@ -5,7 +5,7 @@ A catalogue of Helm charts for MCP servers: a chart per server, built on the `mc
 ## Charts
 
 - `mcp-server`: any stdio command or HTTP image
-- `atlassian-mcp`, `github-mcp`, `perses-mcp`, `toolbox-mcp`
+- `argocd-mcp`, `atlassian-mcp`, `clickhouse-mcp`, `github-mcp`, `mongodb-mcp`, `neo4j-mcp`, `perses-mcp`, `toolbox-mcp`
 - `mcp-common`: the library, not installable
 
 ## Next

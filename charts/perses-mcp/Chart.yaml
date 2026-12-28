@@ -39,4 +39,6 @@ annotations:
     url: https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/163e5327a55051e5520771f7adedd4b8f4c873e6/keys/helm.asc
   artifacthub.io/changes: |
     - kind: added
-      description: First release of a chart for the Perses MCP server, with the defaults of the mcp-server perses preset.
+      description: A badge in the chart README shows the critical and high findings in the image, scanned weekly.
+    - kind: changed
+      description: Built on mcp-common 0.1.1. Templates and default values are unchanged; manifests differ only in the chart version label and any checksum annotations.
