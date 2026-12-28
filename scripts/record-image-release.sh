@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Keep the open issue "Image updates: <repository>": one comment for each release tag and digest newer than
 # the pin. GitHub's time of that comment starts the 7-day wait, and a tag that moves to another digest gets
-# a new comment, so it waits again. With nothing newer, the issue is closed.
+# a new comment, so it waits again; that comment also says not to merge a branch made for the earlier
+# digest. With nothing newer, every such issue is closed.
 # Reads "<tag> <digest>" lines, as list-image-releases.sh prints them, on stdin. Prints
 # "ready <tag> <digest>" for the newest tag of the pin's major that has waited long enough at NOW (seconds
 # since 1970), and nothing when there is none. A newer major is recorded for the maintainer, never ready.
@@ -141,7 +142,7 @@ while read -r major _ _ tag digest <&3; do
 
   text="Seen: \`$tag\` \`$digest\`"$'\n\n'
   if [[ -n $last ]]; then
-    text+="The tag moved: it was last recorded as \`$last\`. "
+    text+="The tag moved: it was last recorded as \`$last\`. An update branch made for the earlier digest must not be merged: delete it. "
   fi
   if ((major > pin_major)); then
     add_label "$number" needs-maintainer

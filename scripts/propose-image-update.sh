@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
 # Put the update of <repository> to <tag>@<digest> on the branch update/<chart or supergateway>-<version>,
 # as one commit made through GitHub's API so that GitHub signs it, then comment on the image's issue with
-# a link that opens the pull request. It opens none. Does nothing if the branch exists.
-# Run at the root of a clean checkout of main. Looks the digest up again first, then lets
-# update-chart-image.sh change the tree. The branch is made last, only for a commit that GitHub reports as
-# verified, and is deleted again if the comment cannot be written, so that the next run tries once more.
-# A refusal of the updater is commented once for each tag, digest and reason, and fails every run.
+# a link that opens the pull request. It opens none. The comment starts with a "Prepared:" line that names
+# the tag, digest and branch.
+# A branch that exists is never deleted, moved or added to. It is fetched, one commit deep, and what its
+# files under charts/ hold decides: with <tag>@<digest> and a "Prepared:" line for it on the issue there is
+# nothing to do; without that line a short comment offers the branch; without <tag>@<digest> a comment says
+# not to merge it.
+# Run at the root of a clean checkout of main. The digest is looked up again before anything is written.
+# For a new branch update-chart-image.sh then changes the tree. The branch is made last, only for a commit
+# that GitHub reports as verified, and is deleted again if the comment cannot be written, so that the next
+# run tries once more. A refusal of the updater fails every run.
+# Only comments that the workflow token wrote and nobody edited are read. A refusal, and a branch without
+# <tag>@<digest>, are each commented once for each distinct text.
 # Usage: scripts/propose-image-update.sh <repository> <tag> <digest>
 # Reads GITHUB_REPOSITORY. Needs git, jq and, for gh, GH_TOKEN with contents: write and issues: write.
 set -euo pipefail
@@ -67,14 +74,7 @@ fi
 [[ $pin =~ $tag_re ]] || fail 'the pinned tag is not [v]X.Y.Z[-suffix]'
 branch="update/$name-$version"
 
-# a lookup that fails says nothing about the branch
-found="$(git ls-remote --heads origin "refs/heads/$branch")" || fail "cannot tell whether $branch exists"
-if awk -v ref="refs/heads/$branch" '$2 == ref { found = 1 } END { exit !found }' <<<"$found"; then
-  echo "propose-image-update: the branch $branch exists: nothing to do"
-  exit 0
-fi
-
-# the issue comes first: without it the branch would have no one to tell
+# the issue comes first: without it a branch would have no one to tell
 title="Image updates: $repository"
 numbers="$(gh api --paginate "$api/issues?state=open&creator=${author//\[bot\]/%5Bbot%5D}&per_page=100" |
   jq -r --arg title "$title" --arg author "$author" \
@@ -87,8 +87,63 @@ comment() { # TEXT
   gh api --method POST "$api/issues/$issue/comments" -f "body=$1" --silent
 }
 
-releases="$(bash scripts/list-image-releases.sh "$repository:$pin")" || fail 'cannot look the digest up again'
-grep -qxF -- "$tag $digest" <<<"$releases" || fail "$tag is not listed with the digest $digest any more: not proposed"
+# Whether a comment on the issue that this workflow wrote and nobody edited is TEXT (whole), or has TEXT as
+# its first line (line). Comments that cannot be listed stop the script.
+said() { # whole|line TEXT
+  local matches
+  matches="$(gh api --paginate "$api/issues/$issue/comments?per_page=100" |
+    jq -r --arg author "$author" --arg how "$1" --arg text "$2" \
+      '.[] | select(.user.login == $author and .created_at == .updated_at) | .body // ""
+        | select(if $how == "whole" then . == $text else startswith($text + "\n") end) | "x"')" ||
+    fail "cannot list the comments of issue $issue"
+  [[ -n $matches ]]
+}
+
+look_up_again() {
+  local releases
+  releases="$(bash scripts/list-image-releases.sh "$repository:$pin")" || fail 'cannot look the digest up again'
+  grep -qxF -- "$tag $digest" <<<"$releases" || fail "$tag is not listed with the digest $digest any more: not proposed"
+}
+
+# the first line of every comment that offers the branch
+prepared="Prepared: \`$tag\` \`$digest\` on \`$branch\`"
+
+# a lookup that fails says nothing about the branch
+found="$(git ls-remote --heads origin "refs/heads/$branch")" || fail "cannot tell whether $branch exists"
+if awk -v ref="refs/heads/$branch" '$2 == ref { found = 1 } END { exit !found }' <<<"$found"; then
+  # the checkout is shallow and has no credentials: the repository is public
+  git fetch --quiet --no-tags --depth=1 origin "refs/heads/$branch" || fail "cannot fetch $branch"
+  # git grep exits 1 when nothing matches, and higher when it cannot search
+  missing=0
+  git grep -q -F -e "$tag@$digest" FETCH_HEAD -- charts || missing=$?
+  ((missing <= 1)) || fail "cannot search $branch"
+  if ((missing == 0)); then
+    if said line "$prepared"; then
+      echo "propose-image-update: the branch $branch holds $tag with this digest and was offered: nothing to do"
+      exit 0
+    fi
+    look_up_again
+    comment "$prepared
+
+The branch \`$branch\` holds \`$tag\` with this digest, but no comment here offered it. [Compare it with \`main\`](https://github.com/$GITHUB_REPOSITORY/compare/main...$branch).
+
+Delete the branch and the next run prepares it again, with the full comment." ||
+      fail "cannot comment on issue $issue"
+    echo "propose-image-update: commented on issue $issue that the branch $branch holds $tag"
+  else
+    other="The branch \`$branch\` does not hold \`$tag\` with the digest that has now waited 7 days, \`$digest\`: the tag moved after the branch was made, or the branch was changed. Do not merge it.
+
+Delete the branch and the next run makes it again from \`main\`. Keep it to skip version \`$version\`."
+    if ! said whole "$other"; then
+      look_up_again
+      comment "$other" || fail "cannot comment on issue $issue"
+    fi
+    echo "propose-image-update: the branch $branch does not hold $tag with this digest: issue $issue says so"
+  fi
+  exit 0
+fi
+
+look_up_again
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/propose-image-update.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
@@ -105,11 +160,7 @@ if ! bash scripts/update-chart-image.sh "$repository" "$tag" "$digest" >"$tmp/me
 
 $(quote "$tmp/reason")"
   # the run fails every day while the updater refuses; the issue says so once
-  said="$(gh api --paginate "$api/issues/$issue/comments?per_page=100" |
-    jq -r --arg author "$author" --arg text "$refusal" \
-      '.[] | select(.user.login == $author and .created_at == .updated_at and .body == $text) | .id')" ||
-    fail 'the updater refused, and the comments cannot be listed'
-  [[ -n $said ]] || comment "$refusal" || echo 'propose-image-update: cannot comment the reason' >&2
+  said whole "$refusal" || comment "$refusal" || echo 'propose-image-update: cannot comment the reason' >&2
   fail 'the updater refused'
 fi
 cat "$tmp/mentions"
@@ -170,6 +221,8 @@ Moves the pinned image \`$repository\` from \`$pin\` to \`$tag\`. The Chart imag
 
 Recorded in #$issue.
 
+If the branch conflicts with \`main\`, because another update was merged first, delete it and the next run of the workflow makes it again.
+
 ## Chart(s) affected
 
 $charts
@@ -216,11 +269,13 @@ url="${url//\)/%29}"
 
 mentions='No other line names the old version.'
 if [[ -s $tmp/mentions ]]; then
-  mentions="Check these lines, which name the old version, before the merge:
+  mentions="Check these lines before the merge. Each names an old version or cites the image as its source:
 
 $(quote "$tmp/mentions")"
 fi
-report="The update to \`$tag\` is on the branch \`$branch\`, in one commit that GitHub reports as verified. No pull request is open yet.
+report="$prepared
+
+The update to \`$tag\` is on the branch \`$branch\`, in one commit that GitHub reports as verified. No pull request is open yet.
 
 Image: \`$repository\` \`$pin\` to \`$tag\`, digest \`$digest\`
 
@@ -228,6 +283,8 @@ Charts:
 
 $charts
 [Open the pull request]($url)
+
+If the branch conflicts with \`main\`, because another update was merged first, delete it and the next run makes it again.
 
 To skip this version, keep the branch: while it exists nothing more is prepared for \`$version\`, but a deleted branch is made again on the next run while \`$tag\` is still the newest release that has waited 7 days.
 

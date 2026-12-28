@@ -19,12 +19,14 @@ REAL_GIT="$(command -v git)"
 export REAL_GIT
 
 mkdir "$tmp/bin" "$tmp/git-bin"
-# FAIL_GIT=branch or main makes that lookup on origin fail; everything else is git. It is on the path of
-# those rows only: a shell for every git call is slow.
+# FAIL_GIT=branch or main makes that lookup on origin fail, fetch and grep that command, grep with git's
+# status for an error; everything else is git. It is on the path of those rows only: a shell for every git
+# call is slow.
 cat >"$tmp/git-bin/git" <<'STUB'
 #!/usr/bin/env bash
 case "${FAIL_GIT:-} $*" in
-  'branch ls-remote --heads '* | 'main ls-remote origin refs/heads/main') exit 128 ;;
+  'branch ls-remote --heads '* | 'main ls-remote origin refs/heads/main' | 'fetch fetch '*) exit 128 ;;
+  'grep grep '*) exit 2 ;;
 esac
 exec "$REAL_GIT" "$@"
 STUB
@@ -68,10 +70,14 @@ case "$method $path" in
     jq '.[:1]' "$LOG/issues.json"
     [[ -z $paginate ]] || jq '.[1:]' "$LOG/issues.json"
     ;;
-  'GET issues/7/comments?per_page=100')
+  'GET issues/'*'/comments?per_page=100')
     [[ ${FAIL_GH:-} != comments ]] || refuse comments
-    jq '.[:1]' "$LOG/comments.json"
-    [[ -z $paginate ]] || jq '.[1:]' "$LOG/comments.json"
+    number="${path#issues/}"
+    file="$LOG/comments.json"
+    [[ ${number%%/*} == 7 ]] || file="$LOG/comments-${number%%/*}.json"
+    [[ -f $file ]] || echo '[]' >"$file"
+    jq '.[:1]' "$file"
+    [[ -z $paginate ]] || jq '.[1:]' "$file"
     ;;
   'POST git/trees')
     [[ ${FAIL_GH:-} != tree && $jqf == .sha ]] || refuse tree
@@ -113,6 +119,13 @@ case "$method $path" in
     echo "comment ${number%/comments}" >>"$LOG/calls"
     [[ ${FAIL_COMMENT:-} != 1 ]] || refuse comment
     field body >"$LOG/comment"
+    file="$LOG/comments.json"
+    [[ ${number%/comments} == 7 ]] || file="$LOG/comments-${number%/comments}.json"
+    [[ -f $file ]] || echo '[]' >"$file"
+    jq --arg body "$(field body)" \
+      '. + [{id: (length + 1), body: $body, user: {login: "github-actions[bot]"}, created_at: "1", updated_at: "1"}]' \
+      "$file" >"$file.new"
+    mv "$file.new" "$file"
     ;;
   *) refuse "call $method $path" ;;
 esac
@@ -169,6 +182,8 @@ case ${UPDATE:-ok} in
   no-version) echo more >>README.md ;;
   *)
     bump alpha-mcp 1.2.0 1.3.0
+    # what a later run looks for on the branch
+    echo "# $2@$3" >>charts/alpha-mcp/Chart.yaml
     printf 'notes for @nobody "quoted" \\ café\n\n' >docs/releases/alpha-mcp-1.3.0.md
     head -c 150000 /dev/zero | tr '\0' x >charts/mcp-server/presets/x.yaml
     [[ $1 != o/gw ]] || { bump mcp-server 0.8.0 0.9.0; bump mcp-common 0.1.0 0.2.0; }
@@ -208,11 +223,29 @@ said() {
 # issues JSON
 issues() { printf '%s' "$1" >"$LOG/issues.json"; }
 
+# run ARG...: the script in the current checkout; sets got, err and did
+run() {
+  local path="$tmp/bin:$PATH"
+  [[ -z $FAIL_GIT ]] || path="$tmp/git-bin:$path"
+  got=0
+  : >"$LOG/calls"
+  GITHUB_REPOSITORY="$github" PATH="$path" "$BASH" scripts/propose-image-update.sh "$@" \
+    >"$dir/out" 2>"$dir/err" || got=$?
+  err="$(<"$dir/err")"
+  did="$(<"$LOG/calls")"
+}
+# expect WHAT STATUS WANT_ERR WANT_CALLS: judge the last run
+expect() {
+  if [[ $got != "$2" || $err != *"$3"* || $did != "$4" ]]; then
+    echo "FAIL $1: want $2 '$3' calls '$4'; got ${got}: stderr '${err}' calls '${did}'"
+    failures=$((failures + 1))
+  fi
+}
 # row STATUS WANT_ERR WANT_CALLS SETUP [ARG...]: run SETUP in a fresh copy of the checkout, then the script
 # with ARG (default: the server's update); expect STATUS, WANT_ERR in stderr and exactly WANT_CALLS among
 # the calls that change something on GitHub.
 row() {
-  local status="$1" want="$2" calls="$3" setup="$4" got=0 made err
+  local status="$1" want="$2" calls="$3" setup="$4"
   shift 4
   (($#)) || set -- ghcr.io/o/srv v1.3.0 "$new"
   rm -rf "$dir/case"
@@ -221,18 +254,10 @@ row() {
   export LOG="$dir/case/log" MORE_IMAGES='' UPDATE='' FAIL_GIT='' FAIL_GH='' FAIL_COMMENT='' FAIL_LIST='' VERIFIED='' OTHER_TREE=''
   export DEFAULT_RELEASES="${2:-} $new"
   unset RELEASES
-  local github=o/r
+  github=o/r
   eval "$setup"
-  local path="$tmp/bin:$PATH"
-  [[ -z $FAIL_GIT ]] || path="$tmp/git-bin:$path"
-  GITHUB_REPOSITORY="$github" PATH="$path" "$BASH" scripts/propose-image-update.sh "$@" \
-    >"$dir/out" 2>"$dir/err" || got=$?
-  err="$(<"$dir/err")"
-  made="$(<"$LOG/calls")"
-  if [[ $got != "$status" || $err != *"$want"* || $made != "$calls" ]]; then
-    echo "FAIL ${setup} $*: want ${status} '${want}' calls '${calls}'; got ${got}: stderr '${err}' calls '${made}'"
-    failures=$((failures + 1))
-  fi
+  run "$@"
+  expect "${setup} $*" "$status" "$want" "$calls"
 }
 check() {
   if ! eval "$2"; then
@@ -241,6 +266,33 @@ check() {
   fi
 }
 branches() { git --git-dir="$dir/case/origin.git" for-each-ref --format='%(refname:short)' refs/heads; }
+origin() { git --git-dir="$dir/case/origin.git" "$@"; }
+# commit_on PARENT PATH TEXT: a commit in origin, and only there, that adds PATH with TEXT to PARENT
+commit_on() {
+  local blob
+  GIT_INDEX_FILE="$dir/case/index" origin read-tree "$1"
+  blob="$(printf '%s\n' "$3" | origin hash-object -w --stdin)"
+  GIT_INDEX_FILE="$dir/case/index" origin update-index --add --cacheinfo "100644,$blob,$2"
+  origin commit-tree "$(GIT_INDEX_FILE="$dir/case/index" origin write-tree)" -p "$(origin rev-parse "$1")" -m x
+}
+# as the workflow has it: a checkout of one commit, and a detached worktree of that
+shallow() {
+  git clone -q --depth=1 --branch main "file://$dir/case/origin.git" ../shallow
+  git -C ../shallow worktree add -q --detach ../update HEAD
+  cd ../update
+}
+# held TEXT [PATH]: the update's branch holds TEXT in PATH, main has moved on since, and the checkout is
+# the workflow's
+held() {
+  origin update-ref "refs/heads/$branch" "$(commit_on main "${2:-charts/alpha-mcp/values.yaml}" "$1")"
+  origin update-ref refs/heads/main "$(commit_on main later later)"
+  shallow
+}
+# pushed TEXT: someone adds a commit to that branch, which writes TEXT over its file
+pushed() {
+  origin update-ref "refs/heads/$branch" "$(commit_on "$branch" charts/alpha-mcp/values.yaml "$1")"
+}
+tip() { origin rev-parse "$branch"; }
 
 nl=$'\n'
 branch=update/alpha-mcp-1.3.0
@@ -261,7 +313,9 @@ check 'no author, committer or signature' '[[ $(jq -r "keys | join(\",\")" "$LOG
 check 'the commit message' '[[ $(jq -r .message "$LOG/commit.json") == "feat(alpha-mcp): update srv-server to v1.3.0" ]]'
 check 'the digest is looked up from the pin' '[[ $(<"$LOG/listed") == ghcr.io/o/srv:v1.2.0 ]]'
 check 'the updater is run' '[[ $(<"$LOG/updated") == "ghcr.io/o/srv v1.3.0 $new" ]]'
-check 'the comment' '[[ $(sed "s#(https://[^)]*)#(URL)#" "$LOG/comment") == "The update to \`v1.3.0\` is on the branch \`$branch\`, in one commit that GitHub reports as verified. No pull request is open yet.
+check 'the comment' '[[ $(sed "s#(https://[^)]*)#(URL)#" "$LOG/comment") == "Prepared: \`v1.3.0\` \`$new\` on \`$branch\`
+
+The update to \`v1.3.0\` is on the branch \`$branch\`, in one commit that GitHub reports as verified. No pull request is open yet.
 
 Image: \`ghcr.io/o/srv\` \`v1.2.0\` to \`v1.3.0\`, digest \`$new\`
 
@@ -271,9 +325,11 @@ Charts:
 
 [Open the pull request](URL)
 
+If the branch conflicts with \`main\`, because another update was merged first, delete it and the next run makes it again.
+
 To skip this version, keep the branch: while it exists nothing more is prepared for \`1.3.0\`, but a deleted branch is made again on the next run while \`v1.3.0\` is still the newest release that has waited 7 days.
 
-Check these lines, which name the old version, before the merge:
+Check these lines before the merge. Each names an old version or cites the image as its source:
 
     README.md:1: srv v1.2.0 (kept) @someone" ]]'
 
@@ -287,6 +343,7 @@ check 'no parenthesis or space in the link' '[[ $link != *[\(\)\ ]* ]]'
 check 'the title' '[[ $(decode "${pr_title%%&body=*}") == "feat(alpha-mcp): update srv-server to v1.3.0" ]]'
 check 'short enough for GitHub' '((${#link} < 6000))'
 check 'it names the issue' 'grep -qx "Recorded in #7." <<<"$pr_body"'
+check 'what to do on a conflict' 'grep -qxF "If the branch conflicts with \`main\`, because another update was merged first, delete it and the next run of the workflow makes it again." <<<"$pr_body"'
 # other releases may still wait on the issue: nothing that GitHub reads may close it
 closing='(close[sd]?|fix(es|ed)?|resolve[sd]?)[[:space:]]*:?[[:space:]]*(([A-Za-z0-9._-]+/[A-Za-z0-9._-]+)?#[0-9]|https://github\.com/[^ ]*/issues/)'
 texts="$(decode "${pr_title%%&body=*}")$nl$pr_body$nl$(jq -r .message "$LOG/commit.json")"
@@ -300,19 +357,105 @@ for line in '- [ ] `make ci` passes' '- [ ] Library (`mcp-common`) change' '- [ 
 done
 check 'what was not done' 'grep -qF "Not run on this branch: \`make ci\`, helm-unittest" <<<"$pr_body"'
 
+# the next day's run takes that comment for the offer of the branch
+shallow
+rm "$LOG/listed" "$LOG/updated"
+run ghcr.io/o/srv v1.3.0 "$new"
+expect 'the run after the offer' 0 '' ''
+check 'it says so' 'grep -q "holds v1.3.0 with this digest and was offered: nothing to do" "$dir/out"'
+
 # supergateway: one branch and issue for the image of every chart, and a library change
 row 0 '' "tree${nl}commit${nl}ref refs/heads/update/supergateway-4.6.0${nl}comment 9" ':' o/gw 4.6.0-uvx "$new"
 check 'the commit message' '[[ $(jq -r .message "$LOG/commit.json") == "feat(charts): update supergateway to 4.6.0-uvx" ]]'
 check 'the library box' 'grep -q "%5Bx%5D%20Library%20%28%60mcp-common%60%29%20change" "$LOG/comment"'
 check 'every moved chart' 'grep -qx -- "- \`mcp-common\` 0.1.0 to 0.2.0" "$LOG/comment" && grep -qx -- "- \`mcp-server\` 0.8.0 to 0.9.0" "$LOG/comment"'
+check 'the offer line' '[[ $(head -n 1 "$LOG/comment") == "Prepared: \`4.6.0-uvx\` \`$new\` on \`update/supergateway-4.6.0\`" ]]'
+shallow
+run o/gw 4.6.0-uvx "$new"
+expect 'the run after the offer of supergateway' 0 '' ''
+
+}
+
+existing() {
+local pin="  tag: \"v1.3.0@$new\"" offer="Prepared: \`v1.3.0\` \`$new\` on \`$branch\`" bot='github-actions[bot]'
+
+# it holds the digest and was offered: nothing is looked up, changed or written
+row 0 '' '' 'held "$pin"; said "$bot" 1 "$offer$nl${nl}text"; before="$(tip)"'
+check 'the checkout is shallow' '[[ $(git rev-parse --is-shallow-repository) == true ]]'
+check 'it says so' 'grep -q "the branch $branch holds v1.3.0 with this digest and was offered: nothing to do" "$dir/out"'
+check 'the updater is not run, nor the digest looked up' '[[ ! -e $LOG/updated && ! -e $LOG/listed ]]'
+check 'the branch is left as it was' '[[ $(tip) == "$before" ]]'
+
+# it holds the digest and no comment offered it: a short one does, once
+short="$offer
+
+The branch \`$branch\` holds \`v1.3.0\` with this digest, but no comment here offered it. [Compare it with \`main\`](https://github.com/o/r/compare/main...$branch).
+
+Delete the branch and the next run prepares it again, with the full comment."
+row 0 '' 'comment 7' 'held "$pin"; before="$(tip)"'
+check 'the short comment' '[[ $(<"$LOG/comment") == "$short" ]]'
+check 'the digest is looked up first' '[[ $(<"$LOG/listed") == ghcr.io/o/srv:v1.2.0 ]]'
+check 'the updater is not run' '[[ ! -e $LOG/updated ]]'
+check 'the branch is left as it was' '[[ $(tip) == "$before" ]]'
+run ghcr.io/o/srv v1.3.0 "$new"
+expect 'the run after the short comment' 0 '' ''
+# what is not the offer of this branch, tag and digest by the workflow
+for other in '"stranger" 1 "$offer$nl"' '"$bot" 2 "$offer$nl"' '"$bot" 1 "${offer/alpha-mcp-1.3.0/alpha-mcp-1.4.0}$nl"' \
+  '"$bot" 1 "${offer/v1.3.0/v1.3.1}$nl"' '"$bot" 1 "${offer/$new/$old}$nl"' '"$bot" 1 "see $offer$nl"' \
+  '"$bot" 1 "quoted$nl$offer$nl"' '"$bot" 1 "${offer}x$nl"'; do
+  row 0 '' 'comment 7' "held \"\$pin\"; said $other"
+  check "$other: the short comment" '[[ $(<"$LOG/comment") == "$short" ]]'
+done
+# a new issue, after the one that had the offer was closed
+row 0 '' 'comment 11' 'held "$pin"; said "$bot" 1 "$offer$nl"; issues "[{\"number\":11,\"title\":\"Image updates: ghcr.io/o/srv\",\"user\":{\"login\":\"$bot\"}}]"'
+# the pin may be in any file under charts/
+row 0 '' 'comment 7' 'held "image: ghcr.io/o/srv:v1.3.0@$new" charts/mcp-server/presets/x.yaml'
+check 'the short comment' '[[ $(<"$LOG/comment") == "$short" ]]'
+
+# it holds another digest of the tag: said once, and the run passes
+other="The branch \`$branch\` does not hold \`v1.3.0\` with the digest that has now waited 7 days, \`$new\`: the tag moved after the branch was made, or the branch was changed. Do not merge it.
+
+Delete the branch and the next run makes it again from \`main\`. Keep it to skip version \`1.3.0\`."
+row 0 '' 'comment 7' 'held "  tag: \"v1.3.0@$old\""; said "$bot" 1 "$offer$nl"; before="$(tip)"'
+check 'the comment' '[[ $(<"$LOG/comment") == "$other" ]]'
+check 'the digest is looked up first' '[[ $(<"$LOG/listed") == ghcr.io/o/srv:v1.2.0 ]]'
+check 'the updater is not run' '[[ ! -e $LOG/updated ]]'
+run ghcr.io/o/srv v1.3.0 "$new"
+expect 'the second run on another digest' 0 '' ''
+check 'the branch is left as it was' '[[ $(tip) == "$before" && $(branches) == "main${nl}$branch" ]]'
+# the same text by someone else, or edited, does not count
+for author in 'stranger 1' '"$bot" 2'; do
+  row 0 '' 'comment 7' "held \"v1.3.0@\$old\"; said $author \"\$other\""
+done
+# the digest under another tag, another tag's digest and a file outside charts/ do not count
+for text in '"v1.2.0@$new"' '"v1.3.0@$old v1.4.0@$new"' '"$pin" README.md' '"$pin" docs/releases/x.md'; do
+  row 0 '' 'comment 7' "held $text"
+  check "$text: another digest" '[[ $(<"$LOG/comment") == "$other" ]]'
+done
+
+# someone pushed to the branch: what it holds now decides
+row 0 '' '' 'held "$pin"; pushed "$pin # checked"; said "$bot" 1 "$offer$nl"; before="$(tip)"'
+check 'the branch is left as it was' '[[ $(tip) == "$before" ]]'
+row 0 '' 'comment 7' 'held "$pin"; pushed "$pin # checked"'
+check 'the short comment' '[[ $(<"$LOG/comment") == "$short" ]]'
+row 0 '' 'comment 7' 'held "$pin"; pushed "v1.3.0@$old"; said "$bot" 1 "$offer$nl"'
+check 'the other comment' '[[ $(<"$LOG/comment") == "$other" ]]'
+
+# nothing is said on a branch or an issue that cannot be read, nor on a digest that has gone
+for text in '"$pin"' '"v1.3.0@$old"'; do
+  row 1 "cannot fetch $branch" '' "held $text; FAIL_GIT=fetch"
+  row 1 "cannot search $branch" '' "held $text; FAIL_GIT=grep"
+  row 1 'cannot list the comments of issue 7' '' "held $text; FAIL_GH=comments"
+  row 1 'there is no open issue' '' "held $text; issues '[]'"
+  row 1 'not listed with the digest' '' "held $text; export RELEASES='v1.3.0 $old'"
+  row 1 'cannot look the digest up again' '' "held $text; FAIL_LIST=1"
+  row 1 'cannot comment on issue 7' 'comment 7' "held $text; FAIL_COMMENT=1"
+  check "$text: the branch stays" '[[ $(branches) == "main${nl}$branch" ]]'
+done
 
 }
 
 lookups() {
-# an existing branch: nothing is looked up, changed or written
-row 0 '' '' 'git push -q origin "main:refs/heads/$branch"'
-check 'it says so' 'grep -q "the branch $branch exists: nothing to do" "$dir/out"'
-check 'the updater is not run' '[[ ! -e $LOG/updated && ! -e $LOG/listed ]]'
 # another branch is not that one
 row 0 '' "$made" 'git push -q origin "main:refs/heads/$branch-old" "main:refs/heads/x/$branch"'
 # a lookup that fails is not "no such branch"
@@ -360,7 +503,7 @@ for other in '"$bot" 1 "${refusal/major/minor}"' '"$bot" 1 "${refusal/$new/$old}
   'stranger 1 "$refusal"' '"$bot" 2 "$refusal"'; do
   row 1 'the updater refused' 'comment 7' "UPDATE=refuse; said $other"
 done
-row 1 'the comments cannot be listed' '' 'UPDATE=refuse; FAIL_GH=comments'
+row 1 'cannot list the comments of issue 7' '' 'UPDATE=refuse; FAIL_GH=comments'
 row 1 'the updater refused' 'comment 7' 'UPDATE=refuse; FAIL_COMMENT=1'
 
 # a long list is cut, and no list is said to be none
@@ -415,7 +558,7 @@ row 1 'GITHUB_REPOSITORY is not set' '' 'github='
 }
 
 pids=()
-groups='happy lookups issue_and_updater files commits'
+groups='happy existing lookups issue_and_updater files commits'
 for group in $groups; do
   (
     dir="$tmp/$group"
