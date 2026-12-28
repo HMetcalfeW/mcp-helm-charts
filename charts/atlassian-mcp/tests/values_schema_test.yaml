@@ -169,3 +169,90 @@ tests:
     asserts:
       - hasDocuments:
           count: 0
+
+  # The README's values for Cloud with each user's own API token.
+  - it: should put the placeholders for Cloud API tokens in a Secret
+    template: templates/secret.yaml
+    set: &cloudApiToken
+      env.JIRA_URL: https://your-site.atlassian.net
+      env.CONFLUENCE_URL: https://your-site.atlassian.net/wiki
+      env.MCP_ALLOWED_URL_DOMAINS: your-site.atlassian.net,api.media.atlassian.com
+      secrets:
+        JIRA_USERNAME: unused
+        JIRA_API_TOKEN: unused
+        CONFLUENCE_USERNAME: unused
+        CONFLUENCE_API_TOKEN: unused
+    asserts:
+      - equal:
+          path: data
+          value:
+            JIRA_USERNAME: dW51c2Vk
+            JIRA_API_TOKEN: dW51c2Vk
+            CONFLUENCE_USERNAME: dW51c2Vk
+            CONFLUENCE_API_TOKEN: dW51c2Vk
+
+  - it: should keep the placeholders and the shared-account switch out of the ConfigMap
+    template: templates/configmap.yaml
+    set: *cloudApiToken
+    asserts:
+      - equal:
+          path: data
+          value:
+            READ_ONLY_MODE: "true"
+            HOME: /tmp
+            MCP_ATLASSIAN_FILES_DIR: /tmp/files
+            FASTMCP_HOME: /tmp/fastmcp
+            FASTMCP_CHECK_FOR_UPDATES: "off"
+            JIRA_URL: https://your-site.atlassian.net
+            CONFLUENCE_URL: https://your-site.atlassian.net/wiki
+            MCP_ALLOWED_URL_DOMAINS: your-site.atlassian.net,api.media.atlassian.com
+
+  - it: should still expect 401 from the helm test with placeholders
+    template: templates/helm-test.yaml
+    set: *cloudApiToken
+    asserts:
+      - equal:
+          path: spec.containers[0].env
+          value:
+            - name: MCP_URL
+              value: http://test-release-atlassian-mcp:8000/mcp
+            - name: MCP_EXPECT
+              value: unauthorized
+      - notExists:
+          path: spec.containers[0].envFrom
+
+  - it: should reject placeholders set beside an existingSecret
+    template: templates/deployment.yaml
+    set:
+      existingSecret: atlassian-credentials
+      secrets:
+        JIRA_USERNAME: unused
+        JIRA_API_TOKEN: unused
+    asserts:
+      - failedTemplate:
+          errorPattern: "set existingSecret or secrets, not both"
+
+  # The CI values that stand in for Cloud with an API token.
+  - it: should give CI's Cloud API token settings to the server
+    template: templates/secret.yaml
+    values:
+      - ../ci/cloud-api-token-values.yaml
+    asserts:
+      - equal:
+          path: data
+          value:
+            JIRA_USERNAME: ZHVtbXk=
+            JIRA_API_TOKEN: ZHVtbXk=
+
+  - it: should expect tools from the helm test with CI's Cloud API token settings
+    template: templates/helm-test.yaml
+    values:
+      - ../ci/cloud-api-token-values.yaml
+    asserts:
+      - contains:
+          path: spec.containers[0].env
+          content:
+            name: MCP_EXPECT
+            value: tools
+      - notExists:
+          path: spec.containers[0].envFrom

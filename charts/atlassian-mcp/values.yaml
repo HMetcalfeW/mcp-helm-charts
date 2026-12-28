@@ -2,17 +2,32 @@
 # Image (MIT): https://ghcr.io/sooperset/mcp-atlassian
 # Source at the tag: https://github.com/sooperset/mcp-atlassian/tree/v0.25.2
 #
-# Set the URL of each site you use, and the domains that a caller's URL header may name.
-# Without MCP_ALLOWED_URL_DOMAINS that header may name any public host. These are examples, not defaults:
+# First pick how your clients sign in: the chart's README has the complete values and client headers for
+# each choice. With an Authorization header, a product's tools are listed only if the server loaded that
+# product at startup, which needs its URL and a credential (a placeholder is enough), or
+# ATLASSIAN_OAUTH_ENABLE. Without that the pod is still Ready and helm test still passes.
+# https://github.com/sooperset/mcp-atlassian/blob/v0.25.2/src/mcp_atlassian/utils/environment.py
+#
+# For Cloud with each user's own API token, set these. They are examples, not defaults:
 # env:
-#   JIRA_URL: https://jira.example.com
-#   CONFLUENCE_URL: https://confluence.example.com
-#   MCP_ALLOWED_URL_DOMAINS: example.com,your-site.atlassian.net  # comma-separated; covers subdomains
+#   JIRA_URL: https://your-site.atlassian.net
+#   CONFLUENCE_URL: https://your-site.atlassian.net/wiki
+#   # Comma-separated; each entry covers subdomains. It limits redirects too, and upstream's tests
+#   # show Cloud attachment downloads redirected to api.media.atlassian.com.
+#   MCP_ALLOWED_URL_DOMAINS: your-site.atlassian.net,api.media.atlassian.com
+# secrets:  # placeholders, not credentials: each request's own replace them
+#   JIRA_USERNAME: unused
+#   JIRA_API_TOKEN: unused
+#   CONFLUENCE_USERNAME: unused
+#   CONFLUENCE_API_TOKEN: unused
+#
+# Without MCP_ALLOWED_URL_DOMAINS a caller's URL header may name any public host.
 # https://github.com/sooperset/mcp-atlassian/blob/v0.25.2/src/mcp_atlassian/utils/urls.py#L274-L303
 #
-# Credentials: each client sends its own in request headers, and a request without them is answered 401.
+# A request without credentials is answered 401.
 # https://github.com/sooperset/mcp-atlassian/blob/v0.25.2/src/mcp_atlassian/servers/main.py#L820-L840
-# To give the server one shared account instead, read the chart's README first.
+# Never combine placeholders with ALLOW_GLOBAL_CRED_FALLBACK. To give the server one shared account
+# instead, read the README first.
 mode: native
 
 image:

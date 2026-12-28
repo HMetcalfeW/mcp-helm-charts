@@ -2,64 +2,137 @@
 
 Runs [mcp-atlassian](https://github.com/sooperset/mcp-atlassian) 0.25.2, an MCP server for Jira and Confluence, on Kubernetes over Streamable HTTP. mcp-atlassian is a community project, not Atlassian's own. The chart uses the project's image, [`ghcr.io/sooperset/mcp-atlassian`](https://ghcr.io/sooperset/mcp-atlassian) (MIT, linux/amd64 and linux/arm64), pinned by version and digest.
 
-It is **read-only** by default, and each client sends **its own credentials**: the cluster holds none.
+It is **read-only** by default, and each client is meant to send **its own credentials**: unless you choose [one shared account](#e-one-shared-account), the cluster holds no real one.
 
 > [!IMPORTANT]
 > This is a new chart, not a new version of the withdrawn `atlassian` chart. Do not upgrade an `atlassian` release to it: remove that one as [Withdrawn charts](https://github.com/HMetcalfeW/mcp-helm-charts/blob/main/SECURITY.md#withdrawn-charts) says, then install this as a new release.
 
 ## Install
 
-Name your sites in a values file. Replace `example.com` with your own.
+**First pick how your clients sign in.** With an `Authorization` header, a product's tools are listed only if the server loaded that product at startup, which needs its URL and a credential (a placeholder is enough), or `ATLASSIAN_OAUTH_ENABLE`. Without that the pod is still Ready and `helm test` still passes.
+
+| Choice | Your site and clients | What you set |
+|--------|-----------------------|--------------|
+| [a](#a-cloud-each-users-own-api-token) | Cloud, each user's own API token | site URLs, allowed domains, placeholders |
+| [b](#b-cloud-each-users-own-oauth-access-token) | Cloud, each user's own OAuth access token | the OAuth switch, site URLs, allowed domains |
+| [c](#c-server-or-data-center-one-product) | Server or Data Center, one product | its URL, allowed domains, a placeholder |
+| [d](#d-server-or-data-center-both-products-or-several-sites) | Server or Data Center, both products or several sites | allowed domains |
+| [e](#e-one-shared-account) | Clients that cannot send headers | site URLs, allowed domains, a Secret with a real account |
+
+- **A placeholder is not a credential.** It only makes the server load the product, and each request's own credential replaces it.
+- **Never set `ALLOW_GLOBAL_CRED_FALLBACK` together with placeholders.**
+- An install with no sign-in settings works only for choice d.
+- This repository has not run any choice against Atlassian. CI installs dummy settings on kind, among them choice a's for Jira.
+
+Each choice below is a complete `atlassian-values.yaml`. With the one for your choice, install, or change an existing release:
+
+```bash
+helm repo add mcp-helm-charts https://hmetcalfew.github.io/mcp-helm-charts
+helm repo update
+helm upgrade --install atlassian-mcp mcp-helm-charts/atlassian-mcp -f atlassian-values.yaml --wait
+helm test atlassian-mcp
+kubectl port-forward svc/atlassian-mcp 8000:8000
+```
+
+Pass the file with `-f` on every `helm upgrade`: an upgrade that sets any value without it drops what the file holds.
+
+Point your MCP client at `http://localhost:8000/mcp`. Inside the cluster, in the release's namespace, the address is `http://atlassian-mcp:8000/mcp`. **Then look for the Jira or Confluence tools in your client:** `helm test` does not show that they are listed for your clients.
+
+The Service speaks plain HTTP. Add TLS in front of it before these headers cross a network you do not trust.
+
+### a. Cloud, each user's own API token
+
+```yaml
+# atlassian-values.yaml
+env:
+  JIRA_URL: https://your-site.atlassian.net
+  CONFLUENCE_URL: https://your-site.atlassian.net/wiki
+  MCP_ALLOWED_URL_DOMAINS: your-site.atlassian.net,api.media.atlassian.com
+# Placeholders, not credentials: each request's own replace them.
+secrets:
+  JIRA_USERNAME: unused
+  JIRA_API_TOKEN: unused
+  CONFLUENCE_USERNAME: unused
+  CONFLUENCE_API_TOKEN: unused
+```
+
+Each user creates an [API token](https://id.atlassian.com/manage-profile/security/api-tokens), and their client sends this header with each request:
+
+```http
+Authorization: Basic <base64 of email:api_token>
+```
+
+For one product only, leave out the other's URL and two placeholders.
+
+Upstream [documents](https://github.com/sooperset/mcp-atlassian/blob/v0.25.2/docs/http-transport.mdx) this header with the Basic settings loaded at startup. That placeholders are enough for those settings comes from reading [its code](https://github.com/sooperset/mcp-atlassian/blob/v0.25.2/src/mcp_atlassian/utils/environment.py): its docs show a placeholder only for personal access tokens.
+
+### b. Cloud, each user's own OAuth access token
+
+For clients that already hold an access token.
+
+```yaml
+# atlassian-values.yaml
+env:
+  ATLASSIAN_OAUTH_ENABLE: "true"
+  JIRA_URL: https://your-site.atlassian.net
+  CONFLUENCE_URL: https://your-site.atlassian.net/wiki
+  MCP_ALLOWED_URL_DOMAINS: your-site.atlassian.net,api.media.atlassian.com
+  # Optional: the Cloud ID for a request that names none.
+  # ATLASSIAN_OAUTH_CLOUD_ID: replace-with-site-cloud-id
+```
+
+```http
+Authorization: Bearer <access token>
+X-Atlassian-Cloud-Id: <site cloud ID>
+```
+
+`X-Atlassian-Cloud-Id` can be left out if `ATLASSIAN_OAUTH_CLOUD_ID` is set. **The allowed domains limit URL headers, not which Cloud IDs a client may name.** After a client refreshes its token, it may get `404 Session not found` and must open a new session.
+
+Upstream's [basic setup](https://github.com/sooperset/mcp-atlassian/blob/v0.25.2/docs/http-transport.mdx) sets no site URLs. They are here because, going by the code, without them or a default Cloud ID the server hides the Jira tools that work only on Cloud.
+
+### c. Server or Data Center, one product
 
 ```yaml
 # atlassian-values.yaml
 env:
   JIRA_URL: https://jira.example.com
-  CONFLUENCE_URL: https://confluence.example.com
-  MCP_ALLOWED_URL_DOMAINS: example.com
+  MCP_ALLOWED_URL_DOMAINS: jira.example.com
+# A placeholder, not a token: each request's own replaces it.
+secrets:
+  JIRA_PERSONAL_TOKEN: unused
 ```
 
-```bash
-helm repo add mcp-helm-charts https://hmetcalfew.github.io/mcp-helm-charts
-helm repo update
-helm install atlassian-mcp mcp-helm-charts/atlassian-mcp -f atlassian-values.yaml --wait
-helm test atlassian-mcp
-kubectl port-forward svc/atlassian-mcp 8000:8000
+```http
+Authorization: Token <personal access token>
 ```
 
-Point your MCP client at `http://localhost:8000/mcp`. Inside the cluster, in the release's namespace, the address is `http://atlassian-mcp:8000/mcp`.
+For Confluence, use `CONFLUENCE_URL` and `CONFLUENCE_PERSONAL_TOKEN`. This one header cannot carry a token for each product: for both, use choice d.
 
-## Set the URLs and the allowed domains
+### d. Server or Data Center, both products or several sites
 
-- Set `JIRA_URL`, `CONFLUENCE_URL` or both under `env`. The chart cannot refuse an install that sets neither.
-- **Set `MCP_ALLOWED_URL_DOMAINS`.** A caller can name a site in a request header, and without this setting that header can point the server at any public host. It takes a comma-separated list, and each entry covers that host and every subdomain of it: `example.com` covers `jira.example.com` ([the matching code](https://github.com/sooperset/mcp-atlassian/blob/v0.25.2/src/mcp_atlassian/utils/urls.py#L274-L303)).
-  - For Cloud, name your site, such as `your-site.atlassian.net`. `atlassian.net` would admit every site under it, not only yours.
-  - A listed host name may resolve to a private network address. A header that writes a private IP address is still refused, and so are loopback, link-local and cloud metadata addresses.
-- For a scoped Cloud API token, upstream also reads `ATLASSIAN_CLOUD_ID`, and the URLs are then optional. This chart is not tested with it.
+```yaml
+# atlassian-values.yaml
+env:
+  MCP_ALLOWED_URL_DOMAINS: jira.example.com,wiki.example.com
+```
 
-## Credentials
+Each client names its sites in headers, sends both headers of a pair for each product it uses, and sends no `Authorization` header:
 
-There are two ways. Use the first unless your clients cannot send headers of their own.
+```http
+X-Atlassian-Jira-Url: https://jira.example.com
+X-Atlassian-Jira-Personal-Token: <Jira personal access token>
+X-Atlassian-Confluence-Url: https://wiki.example.com
+X-Atlassian-Confluence-Personal-Token: <Confluence personal access token>
+```
 
-### Each client sends its own (default)
+### e. One shared account
 
-The server answers a request without credentials with 401. A client sends one of these with each request:
-
-- an `Authorization` header: `Basic`, `Token` or `Bearer`. It names no site, so set `JIRA_URL` and `CONFLUENCE_URL`; or
-- `X-Atlassian-Jira-Personal-Token` with `X-Atlassian-Jira-Url`, and `X-Atlassian-Confluence-Personal-Token` with `X-Atlassian-Confluence-Url`.
-
-See the [upstream project](https://github.com/sooperset/mcp-atlassian/tree/v0.25.2) for which scheme fits your kind of account.
-
-The Service speaks plain HTTP. Add TLS in front of it before these headers cross a network you do not trust.
-
-### One shared account
-
-The server holds the credentials and uses them for requests that bring none.
+The server holds the credentials and uses them for requests that bring none. Clients send no header.
 
 > [!WARNING]
-> **Anyone who can reach the Service, or port-forward to its pod, then acts as that Atlassian account,** with no token of their own. Restrict who can reach it, keep `READ_ONLY_MODE` on, and use an account with as few rights as the work needs.
+> **Anyone who can reach the Service, or port-forward to its pod, then acts as that Atlassian account,** with no token of their own. Upstream says to use this only when the server is [private to one user](https://github.com/sooperset/mcp-atlassian/blob/v0.25.2/docs/http-transport.mdx). Restrict who can reach it, keep `READ_ONLY_MODE` on, and use an account with as few rights as the work needs.
 
-Put `KEY=value` lines in a file you do not commit, with the keys for your kind of site. Leave out the product you do not use.
+Put `KEY=value` lines with real credentials in a file you do not commit, with the keys for your kind of site. Leave out the product you do not use.
 
 | Atlassian | Keys |
 |-----------|------|
@@ -70,9 +143,14 @@ Put `KEY=value` lines in a file you do not commit, with the keys for your kind o
 kubectl create secret generic atlassian-credentials --from-env-file=atlassian.env
 ```
 
+This file is complete for Cloud. For Server or Data Center, use your own URLs and list only your own domains. Keep no `secrets` block from another choice.
+
 ```yaml
-# shared-values.yaml
+# atlassian-values.yaml
 env:
+  JIRA_URL: https://your-site.atlassian.net
+  CONFLUENCE_URL: https://your-site.atlassian.net/wiki
+  MCP_ALLOWED_URL_DOMAINS: your-site.atlassian.net,api.media.atlassian.com
   ALLOW_GLOBAL_CRED_FALLBACK: "true"
 existingSecret: atlassian-credentials
 helmTest:
@@ -87,7 +165,7 @@ networkPolicy:
 ```
 
 ```bash
-helm install atlassian-mcp mcp-helm-charts/atlassian-mcp -f atlassian-values.yaml -f shared-values.yaml --wait
+helm upgrade --install atlassian-mcp mcp-helm-charts/atlassian-mcp -f atlassian-values.yaml --wait
 ```
 
 A NetworkPolicy works only if the cluster's network plugin enforces it, and it does not stop `kubectl port-forward`. After you change the Secret, run `kubectl rollout restart deployment/atlassian-mcp`.
@@ -95,6 +173,17 @@ A NetworkPolicy works only if the cluster's network plugin enforces it, and it d
 With a shared account, upstream also refuses a browser request whose `Origin` is neither local nor listed in `FASTMCP_HTTP_ALLOWED_ORIGINS`, a JSON list. That is not authentication.
 
 Any other secret value belongs in the Secret too, never in `env`: an OAuth client secret or access token, a client key password, and custom headers or proxy URLs that carry one.
+
+## The allowed domains
+
+**Set `MCP_ALLOWED_URL_DOMAINS`.** It limits the sites a caller can name in a request header, and the hosts the server follows a redirect to. Without it, a header can point the server at any public host. It takes a comma-separated list, and each entry covers that host and every subdomain of it: `example.com` covers `jira.example.com` ([the matching code](https://github.com/sooperset/mcp-atlassian/blob/v0.25.2/src/mcp_atlassian/utils/urls.py#L274-L303)).
+
+- For Cloud, name your site, such as `your-site.atlassian.net`. `atlassian.net` would admit every site under it, not only yours.
+- Cloud also needs `api.media.atlassian.com`: upstream's tests for [Jira](https://github.com/sooperset/mcp-atlassian/blob/v0.25.2/tests/unit/jira/test_attachments.py) and [Confluence](https://github.com/sooperset/mcp-atlassian/blob/v0.25.2/tests/unit/confluence/test_attachments.py) show attachment downloads redirected there. This has not been tried here against Cloud.
+- Upstream [warns](https://github.com/sooperset/mcp-atlassian/blob/v0.25.2/docs/http-transport.mdx) that listed hosts can also receive credentials on redirected requests, so list only hosts you trust.
+- A `not in allowed domains` error names the host to consider. For a failed attachment download, look in `kubectl logs deployment/atlassian-mcp`: the tool only reports that it failed.
+- A listed host name may resolve to a private network address. A header that writes a private IP address is still refused, and so are loopback, link-local and cloud metadata addresses.
+- For a scoped Cloud API token, upstream also reads `ATLASSIAN_CLOUD_ID`, and the URLs are then optional. This chart is not tested with it.
 
 ## Read-only mode
 
@@ -121,16 +210,17 @@ The server needs to reach:
 
 - cluster DNS;
 - your Jira and Confluence sites, on the port in their URLs;
+- for Cloud attachment downloads, `api.media.atlassian.com` on port 443;
 - the site a caller names in a URL header, which `MCP_ALLOWED_URL_DOMAINS` limits.
 
 The hosts used with `ATLASSIAN_CLOUD_ID` or OAuth were not checked, so allow and test them yourself. The startup update check, which calls PyPI, is off. Egress is open unless you set `networkPolicy.egress`; if you do, include DNS.
 
 ## What `helm test` proves
 
-- **Each client sends its own** (`helmTest.expect: unauthorized`): the server is up and answers a request without credentials with 401.
+- **Choices a to d** (`helmTest.expect: unauthorized`): the server is up and answers a request without credentials with 401.
 - **One shared account** (`helmTest.expect: tools`): the server lists at least one tool to a request without credentials. Anyone who reaches the Service can do the same.
 
-Neither shows that a URL, an account or a token works, or that the server can reach your sites. Call a read tool from your client to check that.
+Neither shows that tools are listed for your clients, that a URL, an account or a token works, or that the server can reach your sites. Connect a client, look for the Jira or Confluence tools and call a read tool.
 
 ## Verify the chart
 
