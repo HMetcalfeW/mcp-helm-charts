@@ -1,6 +1,192 @@
 apiVersion: v1
 entries:
+  atlassian-mcp:
+  - annotations:
+      artifacthub.io/category: ai-machine-learning
+      artifacthub.io/changes: |
+        - kind: added
+          description: First release. Runs mcp-atlassian 0.25.2 for Jira and Confluence, read-only by default, with each client sending its own credentials.
+      artifacthub.io/images: |
+        - name: mcp-atlassian
+          image: ghcr.io/sooperset/mcp-atlassian:0.25.2@sha256:323d53db44e865a498430425e7541d9e4dab629a90443c17816645f9cacc949b
+        - name: helm-test
+          image: supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Chart source
+          url: https://github.com/HMetcalfeW/mcp-helm-charts/tree/main/charts/atlassian-mcp
+        - name: mcp-atlassian
+          url: https://github.com/sooperset/mcp-atlassian
+      artifacthub.io/signKey: |
+        fingerprint: 040BB94B48AA993F451C0CEEEFA226ABDA6D9D0D
+        url: https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/163e5327a55051e5520771f7adedd4b8f4c873e6/keys/helm.asc
+    apiVersion: v2
+    appVersion: 0.25.2
+    created: "2026-12-28T03:23:23.561483961Z"
+    dependencies:
+    - import-values:
+      - defaults
+      name: mcp-common
+      repository: file://../mcp-common
+      version: 0.1.0
+    description: mcp-atlassian, a community MCP server for Jira and Confluence, on
+      Kubernetes over Streamable HTTP
+    digest: 3c03de3f34469e92aec112216a2936e9b9c96a6134ca8c31f08903abd069962a
+    home: https://github.com/sooperset/mcp-atlassian
+    keywords:
+    - mcp
+    - model-context-protocol
+    - atlassian
+    - jira
+    - confluence
+    - streamable-http
+    maintainers:
+    - name: Hunter Metcalfe
+      url: https://github.com/HMetcalfeW
+    name: atlassian-mcp
+    sources:
+    - https://github.com/HMetcalfeW/mcp-helm-charts
+    - https://github.com/sooperset/mcp-atlassian
+    type: application
+    urls:
+    - https://github.com/HMetcalfeW/mcp-helm-charts/releases/download/atlassian-mcp-0.1.0/atlassian-mcp-0.1.0.tgz
+    version: 0.1.0
+  github-mcp:
+  - annotations:
+      artifacthub.io/category: ai-machine-learning
+      artifacthub.io/changes: |
+        - kind: added
+          description: First release of a chart for the GitHub MCP server, with the defaults of the mcp-server github preset.
+      artifacthub.io/images: |
+        - name: github-mcp-server
+          image: ghcr.io/github/github-mcp-server:v2.4.2@sha256:ee8e77d5aef64020a222d95900fc91064259dfd683b71db315c79a618d8eec97
+        - name: helm-test
+          image: supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Chart source
+          url: https://github.com/HMetcalfeW/mcp-helm-charts/tree/main/charts/github-mcp
+        - name: Model Context Protocol
+          url: https://modelcontextprotocol.io
+      artifacthub.io/signKey: |
+        fingerprint: 040BB94B48AA993F451C0CEEEFA226ABDA6D9D0D
+        url: https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/163e5327a55051e5520771f7adedd4b8f4c873e6/keys/helm.asc
+    apiVersion: v2
+    appVersion: v2.4.2
+    created: "2026-12-28T03:23:23.784561311Z"
+    dependencies:
+    - import-values:
+      - defaults
+      name: mcp-common
+      repository: file://../mcp-common
+      version: 0.1.0
+    description: The GitHub MCP server over HTTP, where each client sends its own
+      GitHub token
+    digest: ac5b76df0ca79274ea40ce030f5b5b6a511b412e527e274752665559ff954002
+    home: https://github.com/github/github-mcp-server
+    keywords:
+    - mcp
+    - model-context-protocol
+    - github
+    maintainers:
+    - name: Hunter Metcalfe
+      url: https://github.com/HMetcalfeW
+    name: github-mcp
+    sources:
+    - https://github.com/HMetcalfeW/mcp-helm-charts
+    - https://github.com/github/github-mcp-server
+    type: application
+    urls:
+    - https://github.com/HMetcalfeW/mcp-helm-charts/releases/download/github-mcp-0.1.0/github-mcp-0.1.0.tgz
+    version: 0.1.0
+  mcp-common:
+  - annotations:
+      artifacthub.io/category: ai-machine-learning
+      artifacthub.io/changes: |
+        - kind: added
+          description: First release of the templates and defaults that the MCP server charts in this repository are built on.
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Chart source
+          url: https://github.com/HMetcalfeW/mcp-helm-charts/tree/main/charts/mcp-common
+        - name: Model Context Protocol
+          url: https://modelcontextprotocol.io
+      artifacthub.io/signKey: |
+        fingerprint: 040BB94B48AA993F451C0CEEEFA226ABDA6D9D0D
+        url: https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/163e5327a55051e5520771f7adedd4b8f4c873e6/keys/helm.asc
+    apiVersion: v2
+    created: "2026-12-28T03:23:24.088812946Z"
+    description: Library chart with the templates and defaults of the Model Context
+      Protocol (MCP) server charts in this repository; not installable
+    digest: 6964aca14dd3dc3b6a0fe0feea280c704728e61431d3d7be8ad71ff5b9d6de1f
+    home: https://github.com/HMetcalfeW/mcp-helm-charts
+    keywords:
+    - mcp
+    - model-context-protocol
+    - library
+    maintainers:
+    - name: Hunter Metcalfe
+      url: https://github.com/HMetcalfeW
+    name: mcp-common
+    sources:
+    - https://github.com/HMetcalfeW/mcp-helm-charts
+    type: library
+    urls:
+    - https://github.com/HMetcalfeW/mcp-helm-charts/releases/download/mcp-common-0.1.0/mcp-common-0.1.0.tgz
+    version: 0.1.0
   mcp-server:
+  - annotations:
+      artifacthub.io/category: ai-machine-learning
+      artifacthub.io/changes: |
+        - kind: changed
+          description: The templates now come from the mcp-common library chart, which the archive includes. Values are the same as in 0.7.1; manifests differ only in the chart version label and the checksum annotations.
+        - kind: changed
+          description: The named templates are renamed from mcp-server.* to mcp-common.*.
+      artifacthub.io/images: |
+        - name: supergateway
+          image: supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Chart source
+          url: https://github.com/HMetcalfeW/mcp-helm-charts/tree/main/charts/mcp-server
+        - name: Model Context Protocol
+          url: https://modelcontextprotocol.io
+      artifacthub.io/signKey: |
+        fingerprint: 040BB94B48AA993F451C0CEEEFA226ABDA6D9D0D
+        url: https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/163e5327a55051e5520771f7adedd4b8f4c873e6/keys/helm.asc
+    apiVersion: v2
+    appVersion: 4.5.0
+    created: "2026-12-28T03:23:24.325384246Z"
+    dependencies:
+    - name: mcp-common
+      repository: file://../mcp-common
+      version: 0.1.0
+    description: Generic Helm chart for deploying MCP servers on Kubernetes — supergateway
+      (stdio wrapper) or native (server speaks HTTP directly)
+    digest: 4d0ea1ff7f7c17cff6f763594ce6aaa9d19aae508207353391ef5d768989d4f0
+    home: https://github.com/HMetcalfeW/mcp-helm-charts
+    keywords:
+    - mcp
+    - model-context-protocol
+    - supergateway
+    - stdio
+    - streamable-http
+    - sse
+    - fastmcp
+    - gateway-api
+    - github
+    maintainers:
+    - name: Hunter Metcalfe
+      url: https://github.com/HMetcalfeW
+    name: mcp-server
+    sources:
+    - https://github.com/HMetcalfeW/mcp-helm-charts
+    - https://hub.docker.com/r/supercorp/supergateway
+    - https://github.com/supercorp-ai/supergateway
+    type: application
+    urls:
+    - https://github.com/HMetcalfeW/mcp-helm-charts/releases/download/mcp-server-0.8.0/mcp-server-0.8.0.tgz
+    version: 0.8.0
   - annotations:
       artifacthub.io/category: ai-machine-learning
       artifacthub.io/changes: |
@@ -389,4 +575,100 @@ entries:
     urls:
     - https://github.com/HMetcalfeW/mcp-helm-charts/releases/download/mcp-server-0.2.0/mcp-server-0.2.0.tgz
     version: 0.2.0
-generated: "2026-12-25T18:19:40.209707755Z"
+  perses-mcp:
+  - annotations:
+      artifacthub.io/category: ai-machine-learning
+      artifacthub.io/changes: |
+        - kind: added
+          description: First release of a chart for the Perses MCP server, with the defaults of the mcp-server perses preset.
+      artifacthub.io/images: |
+        - name: perses-mcp-server
+          image: persesdev/mcp-server:v0.4.0@sha256:a6cb0dfea583c055abce3a091b3af01e00e3cbf7094352b89bb2d59576d09476
+        - name: helm-test
+          image: supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Chart source
+          url: https://github.com/HMetcalfeW/mcp-helm-charts/tree/main/charts/perses-mcp
+        - name: Model Context Protocol
+          url: https://modelcontextprotocol.io
+      artifacthub.io/signKey: |
+        fingerprint: 040BB94B48AA993F451C0CEEEFA226ABDA6D9D0D
+        url: https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/163e5327a55051e5520771f7adedd4b8f4c873e6/keys/helm.asc
+    apiVersion: v2
+    appVersion: v0.4.0
+    created: "2026-12-28T03:23:24.564217799Z"
+    dependencies:
+    - import-values:
+      - defaults
+      name: mcp-common
+      repository: file://../mcp-common
+      version: 0.1.0
+    description: The Perses MCP server, read-only by default, with no authentication
+      of its own
+    digest: 40549b01684e3288830968f4bbb7fa2d30621b9d73c977ac7aaa56b95cd5bb83
+    home: https://github.com/perses/mcp-server
+    keywords:
+    - mcp
+    - model-context-protocol
+    - perses
+    maintainers:
+    - name: Hunter Metcalfe
+      url: https://github.com/HMetcalfeW
+    name: perses-mcp
+    sources:
+    - https://github.com/HMetcalfeW/mcp-helm-charts
+    - https://github.com/perses/mcp-server
+    type: application
+    urls:
+    - https://github.com/HMetcalfeW/mcp-helm-charts/releases/download/perses-mcp-0.1.0/perses-mcp-0.1.0.tgz
+    version: 0.1.0
+  toolbox-mcp:
+  - annotations:
+      artifacthub.io/category: ai-machine-learning
+      artifacthub.io/changes: |
+        - kind: added
+          description: First release of a chart for MCP Toolbox, with the defaults of the mcp-server toolbox preset.
+      artifacthub.io/images: |
+        - name: mcp-toolbox
+          image: us-central1-docker.pkg.dev/database-toolbox/toolbox/toolbox:1.21.0@sha256:66d7c88632396bc803930cfe2d3a056df7a50bace5ffee68019c99cf8283bab2
+        - name: helm-test
+          image: supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Chart source
+          url: https://github.com/HMetcalfeW/mcp-helm-charts/tree/main/charts/toolbox-mcp
+        - name: Model Context Protocol
+          url: https://modelcontextprotocol.io
+      artifacthub.io/signKey: |
+        fingerprint: 040BB94B48AA993F451C0CEEEFA226ABDA6D9D0D
+        url: https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/163e5327a55051e5520771f7adedd4b8f4c873e6/keys/helm.asc
+    apiVersion: v2
+    appVersion: 1.21.0
+    created: "2026-12-28T03:23:24.792618536Z"
+    dependencies:
+    - import-values:
+      - defaults
+      name: mcp-common
+      repository: file://../mcp-common
+      version: 0.1.0
+    description: MCP Toolbox on a scratch SQLite database that anyone who reaches
+      it can query
+    digest: 508dfa754a8a31c907e246db9c19f459d594f32c835fbbe3efb9d14615209264
+    home: https://github.com/googleapis/mcp-toolbox
+    keywords:
+    - mcp
+    - model-context-protocol
+    - toolbox
+    maintainers:
+    - name: Hunter Metcalfe
+      url: https://github.com/HMetcalfeW
+    name: toolbox-mcp
+    sources:
+    - https://github.com/HMetcalfeW/mcp-helm-charts
+    - https://github.com/googleapis/mcp-toolbox
+    type: application
+    urls:
+    - https://github.com/HMetcalfeW/mcp-helm-charts/releases/download/toolbox-mcp-0.1.0/toolbox-mcp-0.1.0.tgz
+    version: 0.1.0
+generated: "2026-12-28T03:23:24.792663831Z"
