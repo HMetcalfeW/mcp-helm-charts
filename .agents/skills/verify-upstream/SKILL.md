@@ -26,7 +26,8 @@ into the PR body (the "Upstream verification" section of the PR template).
 - **Rate limits and errors are not passes.** A 429, a timeout or a partial response makes
   the fact `UNVERIFIED`. Say so; do not retry in a loop.
 - **Official images only.** The server vendor's or upstream project's own image, on any
-  registry, or Docker's `mcp/` namespace. A personal rebuild is a stop.
+  registry, or Docker's `mcp/` namespace. A personal rebuild is a stop. The one exception is
+  this repository's own images under `images/` (section 7 of `AGENTS.md`).
 - Write nothing into the repo. This skill only reads and reports.
 
 Endpoints and field paths are in [references/sources.md](references/sources.md).

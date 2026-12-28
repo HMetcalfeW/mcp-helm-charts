@@ -251,12 +251,151 @@ jobs:
           repo="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}"
           bash scripts/install-charts-on-kind.sh --upgrade-from "$repo" default
 
+  # The images under images/. Each runner builds and tests its own platform, and the amd64 one rehearses
+  # the publish for both. Nothing leaves the runner.
+  hardened-images:
+    name: Hardened image ${{ matrix.image }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+        image: [mcp-atlassian, helm-test-node]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0  # the check reads every commit of the base branch
+          persist-credentials: false
+
+      # A broken image must not block a pull request that does not touch it, or a chart release. So only
+      # a pull request that changes the images, their scripts and tests or this workflow goes on; other
+      # events build nothing, as the publish workflow tests what it publishes. The Makefile is left out:
+      # most of its changes are for something else. git's * also matches /, so scripts/tests/ is covered.
+      # The later steps are skipped, not the job: ci-ok counts a skipped job as a failure.
+      - name: Decide whether to build
+        id: decide
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          changed=""
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            # A plain assignment, so a git error fails the step instead of reading as no change.
+            changed=$(git diff --name-only "origin/$BASE_REF...HEAD" -- \
+              images/ 'scripts/*hardened-image*' \
+              charts/mcp-server/files/mcp-check.js scripts/tests/mock-mcp-server.js \
+              scripts/tests/print-mcp-tools.js .github/workflows/lint-test.yaml)
+          fi
+          if [[ -n "$changed" ]]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            printf 'Build, because these changed:\n%s\n' "$changed"
+          else
+            echo "Nothing to build."
+          fi
+
+      # `make ci` runs the checks that need no base on every run.
+      - name: Check that no image reuses a tag
+        if: steps.decide.outputs.build == 'true'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: scripts/check-hardened-images.sh "origin/$BASE_REF"
+
+      - name: Build and test the image
+        if: steps.decide.outputs.build == 'true'
+        timeout-minutes: 20
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: make test-hardened-image IMAGE="$IMAGE"
+
+      - name: Install Trivy
+        if: steps.decide.outputs.build == 'true'
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567  # v0.3.1
+        with:
+          version: v0.77.0
+
+      # A finding only warns: the image keeps upstream's dependencies unchanged, so it can usually only
+      # wait for upstream, and the weekly scan, with its reviewed exceptions, decides for every image a
+      # chart pins. 3 sets a finding apart from a Trivy that fails, which exits 1.
+      - name: Scan the built image
+        if: steps.decide.outputs.build == 'true'
+        timeout-minutes: 10
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          image="hardened-images/$IMAGE:test"
+          query=(trivy image --image-src docker --scanners vuln --ignore-unfixed --ignorefile '')
+          echo 'HIGH and CRITICAL with a fix:'
+          "${query[@]}" --severity HIGH,CRITICAL "$image"
+          found=0
+          "${query[@]}" --severity CRITICAL --exit-code 3 "$image" || found=$?
+          if [[ "$found" == 3 ]]; then
+            echo "::warning::$image has a CRITICAL vulnerability with a fix"
+          elif [[ "$found" != 0 ]]; then
+            exit "$found"
+          fi
+
+      # It feeds the image test broken images. It tests the test script, not the image, so once is
+      # enough, on the runner without the rehearsal.
+      - name: Check that the image test rejects broken images
+        if: >-
+          steps.decide.outputs.build == 'true' && matrix.image == 'mcp-atlassian' &&
+          matrix.os == 'ubuntu-24.04-arm'
+        timeout-minutes: 20
+        run: make test-hardened-image-rejections
+
+      # The steps from here rehearse the publish, unsigned, against a registry that lives as long as the
+      # job, so both platforms of a pushed image are tested before a merge, arm64 under QEMU. They come
+      # last, because setting up Buildx changes the default builder.
+      - name: Start a throwaway registry
+        if: steps.decide.outputs.build == 'true' && matrix.os == 'ubuntu-latest'
+        timeout-minutes: 5
+        run: |
+          docker run --detach --publish 127.0.0.1:5000:5000 \
+            docker.io/library/registry:3.1.5@sha256:b16f50434f3fc0f545c4b340b166b0d80f229c027859729bff1407396d006586
+          curl --fail --silent --show-error --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:5000/v2/
+
+      # The publish workflow's QEMU and BuildKit: make check-hardened-images keeps the pins equal.
+      - name: Set up QEMU
+        if: steps.decide.outputs.build == 'true' && matrix.os == 'ubuntu-latest'
+        timeout-minutes: 5
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
+        with:
+          image: docker.io/tonistiigi/binfmt:qemu-v10.2.3-68@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+
+      # The host network lets the builder reach the registry on localhost.
+      - name: Set up Buildx
+        if: steps.decide.outputs.build == 'true' && matrix.os == 'ubuntu-latest'
+        timeout-minutes: 5
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+        with:
+          driver-opts: |
+            image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+            network=host
+
+      - name: Rehearse the publish
+        if: steps.decide.outputs.build == 'true' && matrix.os == 'ubuntu-latest'
+        timeout-minutes: 45
+        env:
+          IMAGE: ${{ matrix.image }}
+          HARDENED_IMAGE_SIGN: skip
+        run: |
+          scripts/publish-hardened-image.sh localhost:5000/images "$IMAGE"
+          again=$(scripts/publish-hardened-image.sh localhost:5000/images "$IMAGE")
+          echo "$again"
+          if [[ "$again" != *"was already published"* ]]; then
+            echo "::error::the second run did not find the tag that the first one added"
+            exit 1
+          fi
+
   # The one check to require on main. It must list every other job in `needs`.
   ci-ok:
     name: ci-ok
     runs-on: ubuntu-latest
     if: always()
-    needs: [lint, make-ci, trivy, install-test, install-matrix, upgrade]
+    needs: [lint, make-ci, trivy, install-test, install-matrix, upgrade, hardened-images]
     steps:
       - name: Require every job to succeed
         env:

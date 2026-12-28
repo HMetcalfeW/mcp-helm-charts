@@ -23,8 +23,9 @@ In scope:
 - Chart documentation that leads to insecure use
 - This repository's CI and release workflows
 - A chart default that pins a known-vulnerable image (the fix is a pin bump)
+- Packaging problems in this repository's own [images](images/README.md), such as an outdated base package, a wrong file or user, or a missing signature (the fix is a new tag)
 
-Out of scope: vulnerabilities in an MCP server or its image. Report those to the upstream project, and supergateway problems to [supercorp-ai/supergateway](https://github.com/supercorp-ai/supergateway). A problem that reproduces with the image alone is upstream; one in what `helm template` renders belongs here.
+Out of scope: vulnerabilities in an MCP server or in an upstream image. A flaw in the server's own code goes upstream even when you run it from one of this repository's images. Report those to the upstream project, and supergateway problems to [supercorp-ai/supergateway](https://github.com/supercorp-ai/supergateway). A problem that reproduces with the upstream image alone is upstream; one in what `helm template` renders, or only in one of this repository's images, belongs here.
 
 The [vulnerability reports](https://github.com/HMetcalfeW/mcp-helm-charts/blob/reports/README.md) list what a weekly scan finds in the images the charts pin.
 
