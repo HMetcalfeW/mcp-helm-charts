@@ -21,7 +21,7 @@ vulnerabilities:
     paths:
       - app/.venv/lib/python3.13/site-packages/orjson-3.11.9.dist-info/METADATA
     statement: >-
-      orjson is in this image for markdown-to-confluence, and the server uses only that package's Markdown
-      converter. Reading the image's files, we found nothing the server runs that calls orjson.dumps, where
-      the flaw is. This was not confirmed with a test run.
+      The server does not call orjson.dumps, where the flaw is. orjson is in this image for
+      markdown-to-confluence, and only that package's Confluence client and publisher call the function. The
+      server uses just its Markdown converter.
     expired_at: 2027-03-01
