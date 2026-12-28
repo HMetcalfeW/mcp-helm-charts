@@ -6,16 +6,18 @@ Helm charts that run [Model Context Protocol](https://modelcontextprotocol.io/) 
 
 ## Charts
 
-| Chart | Server | Image | Version |
-|-------|--------|-------|---------|
-| [`mcp-server`](charts/mcp-server/README.md) | Any: a stdio command run with `npx` or `uvx`, or your own HTTP image | `supercorp/supergateway` by default | 0.8.0 |
-| [`atlassian-mcp`](charts/atlassian-mcp/README.md) | Jira and Confluence, through [mcp-atlassian](https://github.com/sooperset/mcp-atlassian), a community project | `ghcr.io/sooperset/mcp-atlassian:0.25.2` | 0.1.0 |
-| [`github-mcp`](charts/github-mcp/README.md) | [GitHub MCP server](https://github.com/github/github-mcp-server) | `ghcr.io/github/github-mcp-server:v2.4.2` | 0.1.0 |
-| [`perses-mcp`](charts/perses-mcp/README.md) | [Perses MCP server](https://github.com/perses/mcp-server) | `persesdev/mcp-server:v0.4.0` | 0.1.0 |
-| [`toolbox-mcp`](charts/toolbox-mcp/README.md) | [MCP Toolbox](https://github.com/googleapis/mcp-toolbox) | `us-central1-docker.pkg.dev/database-toolbox/toolbox/toolbox:1.21.0` | 0.1.0 |
-| [`mcp-common`](charts/mcp-common/README.md) | None: the library the others are built on. You cannot install it | none | 0.1.0 |
+| Chart | Server | Image | Vulnerabilities | Version |
+|-------|--------|-------|-----------------|---------|
+| [`mcp-server`](charts/mcp-server/README.md) | Any: a stdio command run with `npx` or `uvx`, or your own HTTP image | `supercorp/supergateway` by default | [![Vulnerabilities in the mcp-server image](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/reports/badges/mcp-server.json)](https://github.com/HMetcalfeW/mcp-helm-charts/blob/reports/mcp-server.md) | 0.8.0 |
+| [`atlassian-mcp`](charts/atlassian-mcp/README.md) | Jira and Confluence, through [mcp-atlassian](https://github.com/sooperset/mcp-atlassian), a community project | `ghcr.io/sooperset/mcp-atlassian:0.25.2` | [![Vulnerabilities in the atlassian-mcp image](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/reports/badges/atlassian-mcp.json)](https://github.com/HMetcalfeW/mcp-helm-charts/blob/reports/atlassian-mcp.md) | 0.1.0 |
+| [`github-mcp`](charts/github-mcp/README.md) | [GitHub MCP server](https://github.com/github/github-mcp-server) | `ghcr.io/github/github-mcp-server:v2.4.2` | [![Vulnerabilities in the github-mcp image](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/reports/badges/github-mcp.json)](https://github.com/HMetcalfeW/mcp-helm-charts/blob/reports/github-mcp.md) | 0.1.0 |
+| [`perses-mcp`](charts/perses-mcp/README.md) | [Perses MCP server](https://github.com/perses/mcp-server) | `persesdev/mcp-server:v0.4.0` | [![Vulnerabilities in the perses-mcp image](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/reports/badges/perses-mcp.json)](https://github.com/HMetcalfeW/mcp-helm-charts/blob/reports/perses-mcp.md) | 0.1.0 |
+| [`toolbox-mcp`](charts/toolbox-mcp/README.md) | [MCP Toolbox](https://github.com/googleapis/mcp-toolbox) | `us-central1-docker.pkg.dev/database-toolbox/toolbox/toolbox:1.21.0` | [![Vulnerabilities in the toolbox-mcp image](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/reports/badges/toolbox-mcp.json)](https://github.com/HMetcalfeW/mcp-helm-charts/blob/reports/toolbox-mcp.md) | 0.1.0 |
+| [`mcp-common`](charts/mcp-common/README.md) | None: the library the others are built on. You cannot install it | none | none | 0.1.0 |
 
 Each default image is pinned by version and digest.
+
+A badge counts the critical and high findings in the chart's main image, with or without a fix, scanned weekly. The images are built upstream, not here. See [all vulnerability reports](https://github.com/HMetcalfeW/mcp-helm-charts/blob/reports/README.md).
 
 ## Quick start
 

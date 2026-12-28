@@ -43,6 +43,8 @@ make test-chart-provenance           # test Helm signing and provenance metadata
 make test-set-release-notes          # test the script that sets each GitHub release's notes (needs ruby)
 make test-check-chart-images         # test the script the weekly checks scan and compare the pinned images with (needs ruby and jq)
 make test-list-chart-images          # test the script the weekly checks list the pinned images with (needs ruby)
+make test-write-vulnerability-reports  # test the script that writes the vulnerability report pages (needs jq and ruby)
+make test-publish-vulnerability-reports  # test the script that puts those pages on the reports branch (needs git, jq and ruby)
 make test-report-scheduled-failure   # test the script that opens and closes a failed scheduled check's issue (needs jq)
 make test-list-image-releases        # test the script that lists newer releases of a pinned image (needs jq and ruby)
 make test-record-image-release       # test the script that records each release on an issue (needs jq and ruby)
@@ -66,9 +68,11 @@ make kind-teardown                   # deletes that kind cluster
   `helm template test charts/mcp-server -f charts/mcp-server/ci/native-values.yaml`.
 - Run `make kind-test` and `make kind-teardown` only when the maintainer asks.
 - Two workflows run on a schedule and report failures on an issue: `weekly-checks.yaml` scans the
-  pinned images, compares their tags with the pinned digests and checks Markdown links;
+  pinned images, compares their tags with the pinned digests, checks Markdown links and publishes
+  a vulnerability report per chart to the branch `reports`;
   `chart-image-updates.yaml` records newer image releases daily and, after 7 days, prepares an
   update branch with a link that opens the pull request.
+- The branch `reports` is generated: never edit it by hand and never delete it.
 - `.github/workflows/lint-test.yaml` is the authority on tool versions. It pins Helm,
   helm-unittest and Trivy; chart-testing follows the default of the pinned
   `helm/chart-testing-action`. Local versions can differ. A missing tool is a stop: name it

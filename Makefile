@@ -127,6 +127,14 @@ test-list-chart-images: ## Test the script that lists the images every chart pin
 test-report-scheduled-failure: ## Test the script that keeps an issue for a failed scheduled check (needs jq)
 	bash scripts/tests/test-report-scheduled-failure.sh
 
+.PHONY: test-write-vulnerability-reports
+test-write-vulnerability-reports: ## Test the script that writes the vulnerability report pages (needs jq and ruby)
+	bash scripts/tests/test-write-vulnerability-reports.sh
+
+.PHONY: test-publish-vulnerability-reports
+test-publish-vulnerability-reports: ## Test the script that puts the report pages on the reports branch (needs git, jq and ruby)
+	bash scripts/tests/test-publish-vulnerability-reports.sh
+
 # ── Image Updates ────────────────────────────────────────────────────────────
 .PHONY: test-list-image-releases
 test-list-image-releases: ## Test the script that lists newer releases of a pinned image (needs jq and ruby)
@@ -182,7 +190,7 @@ kind-teardown: ## Delete kind test cluster
 
 # ── CI ───────────────────────────────────────────────────────────────────────
 .PHONY: ci
-ci: lint test test-mcp-check test-alias check-shared-chart-files test-product-chart-values test-install-charts test-list-unpublished-charts test-summarize-unpublished-charts test-publish-chart-oci test-package-unpublished-charts test-chart-provenance test-set-release-notes test-check-chart-images test-list-chart-images test-report-scheduled-failure test-list-image-releases test-record-image-release test-propose-image-update test-update-chart-image check-skills check-presets check-release-notes ## Run lint + unit + script + skill + preset + shared file + release notes checks (CI shortcut)
+ci: lint test test-mcp-check test-alias check-shared-chart-files test-product-chart-values test-install-charts test-list-unpublished-charts test-summarize-unpublished-charts test-publish-chart-oci test-package-unpublished-charts test-chart-provenance test-set-release-notes test-check-chart-images test-list-chart-images test-report-scheduled-failure test-write-vulnerability-reports test-publish-vulnerability-reports test-list-image-releases test-record-image-release test-propose-image-update test-update-chart-image check-skills check-presets check-release-notes ## Run lint + unit + script + skill + preset + shared file + release notes checks (CI shortcut)
 
 # ── Help ─────────────────────────────────────────────────────────────────────
 .PHONY: help

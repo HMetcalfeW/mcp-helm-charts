@@ -26,6 +26,8 @@ In scope:
 
 Out of scope: vulnerabilities in an MCP server or its image. Report those to the upstream project, and supergateway problems to [supercorp-ai/supergateway](https://github.com/supercorp-ai/supergateway). A problem that reproduces with the image alone is upstream; one in what `helm template` renders belongs here.
 
+The [vulnerability reports](https://github.com/HMetcalfeW/mcp-helm-charts/blob/reports/README.md) list what a weekly scan finds in the images the charts pin.
+
 ## What happens next
 
 The report is handled and the fix coordinated privately in the advisory. A chart fix is released as a new chart version, normally a patch, with a `kind: security` entry in `artifacthub.io/changes` and `artifacthub.io/containsSecurityUpdates: "true"`. A fix to CI or release workflows is a commit to `main`.
