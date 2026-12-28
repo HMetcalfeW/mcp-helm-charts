@@ -26,16 +26,12 @@ tests:
       - notExists:
           path: spec.template.spec.containers[0].command
 
-  - it: should pass the server its arguments
+  - it: should tell the server to listen on the container's port
     template: templates/deployment.yaml
     asserts:
       - equal:
           path: spec.template.spec.containers[0].args
-          value: [--transport, http]
-
-  - it: should open the server's port
-    template: templates/deployment.yaml
-    asserts:
+          value: [--transport, http, --httpPort, "8000"]
       - equal:
           path: spec.template.spec.containers[0].ports
           value:
@@ -72,7 +68,6 @@ tests:
             MDB_MCP_DISABLED_TOOLS: connect
             MDB_MCP_EXPORTS_PATH: /tmp/exports
             MDB_MCP_HTTP_HOST: 0.0.0.0
-            MDB_MCP_HTTP_PORT: "8000"
             MDB_MCP_LOG_PATH: /tmp/logs
             MDB_MCP_LOGGERS: stderr,mcp
             MDB_MCP_READ_ONLY: "true"
@@ -259,7 +254,6 @@ tests:
             MDB_MCP_DANGEROUS_HOST_BINDING: "true"
             MDB_MCP_EXPORTS_PATH: /tmp/exports
             MDB_MCP_HTTP_HOST: 0.0.0.0
-            MDB_MCP_HTTP_PORT: "8000"
             MDB_MCP_LOG_PATH: /tmp/logs
             MDB_MCP_LOGGERS: stderr,mcp
             MDB_MCP_READ_ONLY: "true"

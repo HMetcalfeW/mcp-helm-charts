@@ -66,7 +66,6 @@ tests:
             MDB_MCP_DISABLED_TOOLS: connect
             MDB_MCP_EXPORTS_PATH: /tmp/exports
             MDB_MCP_HTTP_HOST: 0.0.0.0
-            MDB_MCP_HTTP_PORT: "8000"
             MDB_MCP_LOG_PATH: /tmp/logs
             MDB_MCP_LOGGERS: stderr,mcp
             MDB_MCP_READ_ONLY: "true"
@@ -135,7 +134,7 @@ tests:
         template: templates/deployment.yaml
       - equal:
           path: spec.template.spec.containers[0].args
-          value: [--transport, http]
+          value: [--transport, http, --httpPort, "8000"]
         template: templates/deployment.yaml
       - notExists:
           path: data.MDB_MCP_CONNECTION_STRING

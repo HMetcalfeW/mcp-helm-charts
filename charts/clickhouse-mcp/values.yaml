@@ -14,7 +14,8 @@ env:
   # The image's default transport is stdio, and its default bind host is 127.0.0.1.
   CLICKHOUSE_MCP_SERVER_TRANSPORT: http
   CLICKHOUSE_MCP_BIND_HOST: "0.0.0.0"
-  CLICKHOUSE_MCP_BIND_PORT: "8000"
+  # No CLICKHOUSE_MCP_BIND_PORT: the server's default port, 8000, is server.port. A different server.port
+  # needs that variable here, with the same number.
   # Host names to accept besides the Service's own and localhost, comma-separated, such as a Gateway's:
   # "mcp.example.com,mcp.example.com:*".
   EXTRA_ALLOWED_HOSTS: ""

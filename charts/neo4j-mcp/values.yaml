@@ -3,7 +3,7 @@
 # credential, and helm test expects 401.
 # NEO4J_MCP_HTTP_ALLOWED_URIS lists the hosts a caller can make the pod connect to, as host[:port] with no
 # scheme. The default is Neo4j Aura: narrow it to your database's host.
-# Sources at https://github.com/neo4j/mcp/tree/v2.2.0: Dockerfile, internal/config, internal/server
+# Sources at https://github.com/neo4j/mcp/tree/v2.2.0: Dockerfile, internal/cli, internal/config, internal/server
 mode: native
 image:
   repository: neo4j/mcp
@@ -12,10 +12,12 @@ server:
   # "neo4j" is the database name. Only the notes and helm test use this path.
   path: /db/neo4j/mcp
   healthEndpoint: /healthz
+# The port is a flag here, with server.port's number, so that no ConfigMap key holds it. A different
+# server.port needs the same number in the flag, and your own nativeArgs replaces this list.
+nativeArgs: ["--http-port", "8000"]
 env:
   NEO4J_MCP_TRANSPORT_MODE: http
   NEO4J_MCP_HTTP_HOST: "0.0.0.0"
-  NEO4J_MCP_HTTP_PORT: "8000"
   NEO4J_MCP_HTTP_ALLOWED_URIS: "*.databases.neo4j.io"
   NEO4J_MCP_READ_ONLY: "true"
   NEO4J_MCP_TELEMETRY: "false"

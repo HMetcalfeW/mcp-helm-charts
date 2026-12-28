@@ -63,7 +63,6 @@ tests:
           value:
             NEO4J_MCP_HTTP_ALLOWED_URIS: "*.databases.neo4j.io"
             NEO4J_MCP_HTTP_HOST: 0.0.0.0
-            NEO4J_MCP_HTTP_PORT: "8000"
             NEO4J_MCP_READ_ONLY: "true"
             NEO4J_MCP_TELEMETRY: "false"
             NEO4J_MCP_TRANSPORT_MODE: http
@@ -129,8 +128,9 @@ tests:
       - notExists:
           path: spec.template.spec.containers[0].env
         template: templates/deployment.yaml
-      - notExists:
+      - equal:
           path: spec.template.spec.containers[0].args
+          value: [--http-port, "8000"]
         template: templates/deployment.yaml
       - notExists:
           path: data.DUMMY_KEY
