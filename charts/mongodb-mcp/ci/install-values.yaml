@@ -1,0 +1,1 @@
+# CI install values: the defaults install as they are. helm test lists tools, which needs no MongoDB and no credential.

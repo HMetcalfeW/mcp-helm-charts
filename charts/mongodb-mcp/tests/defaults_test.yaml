@@ -1,0 +1,297 @@
+suite: mongodb-mcp defaults
+templates:
+  - templates/deployment.yaml
+  - templates/service.yaml
+  - templates/helm-test.yaml
+  # Loaded so the checksum annotations can include them.
+  - templates/secret.yaml
+  - templates/configmap.yaml
+  - templates/configmap-files.yaml
+  - templates/hpa.yaml
+  - templates/pdb.yaml
+  - templates/pvc.yaml
+  - templates/httproute.yaml
+  - templates/networkpolicy.yaml
+  - templates/NOTES.txt
+release:
+  name: test-release
+  namespace: test-ns
+tests:
+  - it: should run the pinned image with no command
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: mongodb/mongodb-mcp-server:3.6.0-2026-12-28@sha256:c943ac81b15f3709a4bd0b79093a85c78edb1d350a194380a8b0037a452ad9d2
+      - notExists:
+          path: spec.template.spec.containers[0].command
+
+  - it: should pass the server its arguments
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: [--transport, http]
+
+  - it: should open the server's port
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].ports
+          value:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+
+  - it: should run the default probes
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.tcpSocket.port
+          value: http
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.tcpSocket.port
+          value: http
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe.httpGet
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.tcpSocket.port
+          value: http
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+
+  - it: should set the server's environment
+    asserts:
+      - equal:
+          path: data
+          value:
+            HOME: /tmp
+            MDB_MCP_DANGEROUS_HOST_BINDING: "true"
+            MDB_MCP_DISABLED_TOOLS: connect
+            MDB_MCP_EXPORTS_PATH: /tmp/exports
+            MDB_MCP_HTTP_HOST: 0.0.0.0
+            MDB_MCP_HTTP_PORT: "8000"
+            MDB_MCP_LOG_PATH: /tmp/logs
+            MDB_MCP_LOGGERS: stderr,mcp
+            MDB_MCP_READ_ONLY: "true"
+            MDB_MCP_TELEMETRY: disabled
+        template: templates/configmap.yaml
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value:
+            - configMapRef:
+                name: test-release-mongodb-mcp-config
+        template: templates/deployment.yaml
+      - notExists:
+          path: spec.template.spec.containers[0].env
+        template: templates/deployment.yaml
+
+  - it: should keep the library's hardening
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 128Mi
+
+  - it: should serve the port from a ClusterIP Service
+    template: templates/service.yaml
+    asserts:
+      - equal:
+          path: spec.type
+          value: ClusterIP
+      - equal:
+          path: spec.ports
+          value:
+            - port: 8000
+              targetPort: http
+              protocol: TCP
+              name: http
+
+  - it: should set the helm test's expectation
+    template: templates/helm-test.yaml
+    asserts:
+      - equal:
+          path: spec.containers[0].image
+          value: supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
+      - equal:
+          path: spec.containers[0].env
+          value:
+            - name: MCP_URL
+              value: http://test-release-mongodb-mcp:8000/mcp
+            - name: MCP_EXPECT
+              value: tools
+
+  - it: should name the endpoint in the notes
+    template: templates/NOTES.txt
+    asserts:
+      - matchRegexRaw:
+          pattern: "http://test-release-mongodb-mcp\\.test-ns\\.svc\\.cluster\\.local:8000/mcp\\n"
+
+  - it: should create no Secret
+    template: templates/secret.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should admit only the release's namespace and the helm test pod
+    template: templates/networkpolicy.yaml
+    asserts:
+      - equal:
+          path: spec
+          value:
+            podSelector:
+              matchLabels:
+                app.kubernetes.io/name: mongodb-mcp
+                app.kubernetes.io/instance: test-release
+            policyTypes:
+              - Ingress
+            ingress:
+              - from:
+                  - podSelector: {}
+                ports:
+                  - port: 8000
+                    protocol: TCP
+              - from:
+                  - podSelector:
+                      matchLabels:
+                        app.kubernetes.io/name: mongodb-mcp-test
+                        app.kubernetes.io/instance: test-release
+                ports:
+                  - port: 8000
+                    protocol: TCP
+
+  - it: should drop the NetworkPolicy when it is turned off
+    template: templates/networkpolicy.yaml
+    set:
+      networkPolicy.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should admit another namespace beside the release's own
+    template: templates/networkpolicy.yaml
+    set:
+      networkPolicy.allowFrom:
+        - podSelector: {}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: agents
+    asserts:
+      - equal:
+          path: spec.ingress[0].from
+          value:
+            - podSelector: {}
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: agents
+
+  - it: should create no other optional object
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: templates/configmap-files.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/hpa.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/pdb.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/pvc.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/httproute.yaml
+
+  - it: should run one replica, as sessions live in memory
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 1
+
+  - it: should load the user's Secret
+    template: templates/deployment.yaml
+    set:
+      existingSecret: mongodb-mcp-credentials
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].envFrom
+          content:
+            secretRef:
+              name: mongodb-mcp-credentials
+
+  - it: should let the user offer the connect tools by removing the chart's entry
+    template: templates/configmap.yaml
+    set:
+      env.MDB_MCP_DISABLED_TOOLS: null
+    asserts:
+      - equal:
+          path: data
+          value:
+            HOME: /tmp
+            MDB_MCP_DANGEROUS_HOST_BINDING: "true"
+            MDB_MCP_EXPORTS_PATH: /tmp/exports
+            MDB_MCP_HTTP_HOST: 0.0.0.0
+            MDB_MCP_HTTP_PORT: "8000"
+            MDB_MCP_LOG_PATH: /tmp/logs
+            MDB_MCP_LOGGERS: stderr,mcp
+            MDB_MCP_READ_ONLY: "true"
+            MDB_MCP_TELEMETRY: disabled
+
+  - it: should let the user disable the knowledge tools too
+    template: templates/configmap.yaml
+    set:
+      env.MDB_MCP_DISABLED_TOOLS: "connect,assistant"
+    asserts:
+      - equal:
+          path: data.MDB_MCP_DISABLED_TOOLS
+          value: connect,assistant
+
+  - it: should render no test pod and no rule for it when the helm test is off
+    set:
+      helmTest.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: templates/helm-test.yaml
+      - lengthEqual:
+          path: spec.ingress
+          count: 1
+        template: templates/networkpolicy.yaml
+
+  - it: should reject existingSecret together with secrets
+    template: templates/deployment.yaml
+    set:
+      existingSecret: mongodb-mcp-credentials
+      secrets:
+        DUMMY_KEY: dummy
+    asserts:
+      - failedTemplate:
+          errorPattern: "set existingSecret or secrets, not both"

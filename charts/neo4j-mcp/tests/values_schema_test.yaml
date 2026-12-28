@@ -1,0 +1,137 @@
+suite: neo4j-mcp values schema
+templates:
+  - templates/deployment.yaml
+  # Loaded so the checksum annotations can include them.
+  - templates/configmap.yaml
+  - templates/configmap-files.yaml
+  - templates/secret.yaml
+release:
+  name: test-release
+  namespace: test-ns
+tests:
+  - it: should accept the default values
+    template: templates/deployment.yaml
+    asserts:
+      - isKind:
+          of: Deployment
+
+  - it: should reject a misspelled root key
+    set:
+      replicaCont: 2
+    asserts:
+      - failedTemplate:
+          errorPattern: "(\\(root\\): Additional property replicaCont is not allowed|at '': additional properties 'replicaCont' not allowed)"
+
+  - it: should reject a misspelled nested key
+    set:
+      image.repositry: registry.example.com/server
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- image: Additional property repositry is not allowed|at '/image': additional properties 'repositry' not allowed)"
+
+  - it: should reject a value of the wrong type
+    set:
+      replicaCount: two
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)replicaCount\\b"
+
+  - it: should reject supergateway mode without a command
+    template: templates/deployment.yaml
+    set:
+      mode: supergateway
+    asserts:
+      - failedTemplate:
+          errorPattern: "command is required in supergateway mode"
+
+  - it: should take a library value set flat
+    template: templates/deployment.yaml
+    set:
+      replicaCount: 3
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 3
+
+  - it: should put an env entry beside the chart's own
+    template: templates/configmap.yaml
+    set:
+      env.ANY_NAME: value
+    asserts:
+      - equal:
+          path: data
+          value:
+            NEO4J_MCP_HTTP_ALLOWED_URIS: "*.databases.neo4j.io"
+            NEO4J_MCP_HTTP_HOST: 0.0.0.0
+            NEO4J_MCP_HTTP_PORT: "8000"
+            NEO4J_MCP_READ_ONLY: "true"
+            NEO4J_MCP_TELEMETRY: "false"
+            NEO4J_MCP_TRANSPORT_MODE: http
+            ANY_NAME: value
+
+  - it: should remove the startup probe with null
+    template: templates/deployment.yaml
+    set:
+      startupProbe: null
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe
+      - exists:
+          path: spec.template.spec.containers[0].livenessProbe
+
+  - it: should remove the resource limits with null
+    template: templates/deployment.yaml
+    set:
+      resources.limits: null
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].resources.limits
+      - exists:
+          path: spec.template.spec.containers[0].resources.requests
+
+  - it: should pass existingSecret to the container by reference only
+    set:
+      existingSecret: my-credentials
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value:
+            - configMapRef:
+                name: test-release-neo4j-mcp-config
+            - secretRef:
+                name: my-credentials
+        template: templates/deployment.yaml
+      - notExists:
+          path: spec.template.spec.containers[0].env
+        template: templates/deployment.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/secret.yaml
+
+  - it: should pass secrets to the container through a Secret only
+    set:
+      secrets:
+        DUMMY_KEY: dummy
+    asserts:
+      - equal:
+          path: data
+          value:
+            DUMMY_KEY: ZHVtbXk=
+        template: templates/secret.yaml
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value:
+            - configMapRef:
+                name: test-release-neo4j-mcp-config
+            - secretRef:
+                name: test-release-neo4j-mcp-secrets
+        template: templates/deployment.yaml
+      - notExists:
+          path: spec.template.spec.containers[0].env
+        template: templates/deployment.yaml
+      - notExists:
+          path: spec.template.spec.containers[0].args
+        template: templates/deployment.yaml
+      - notExists:
+          path: data.DUMMY_KEY
+        template: templates/configmap.yaml

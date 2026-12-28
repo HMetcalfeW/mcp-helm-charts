@@ -1,0 +1,30 @@
+# MongoDB MCP server 3.6.0, from MongoDB's own image, serving HTTP, read-only. It asks clients for no login:
+# everyone who connects uses the one configured MongoDB account. Upstream designs it for one user on localhost
+# or a private deployment, so a NetworkPolicy admits only the release's namespace.
+# Set a Secret with the key MDB_MCP_CONNECTION_STRING and name it in existingSecret. Without it the server
+# starts and lists tools but reaches no database.
+# Sources at https://github.com/mongodb-js/mongodb-mcp-server/tree/v3.6.0: README.md,
+# packages/cli/src/config/userConfig.ts, packages/http-runners/src/mcpHttpServer.ts
+mode: native
+image:
+  repository: mongodb/mongodb-mcp-server
+  # 3.6.0 itself is rebuilt and pushed again every day, so the pin is a dated build of it.
+  tag: "3.6.0-2026-12-28@sha256:c943ac81b15f3709a4bd0b79093a85c78edb1d350a194380a8b0037a452ad9d2"
+nativeArgs: ["--transport", "http"]
+env:
+  MDB_MCP_HTTP_HOST: "0.0.0.0"
+  MDB_MCP_HTTP_PORT: "8000"
+  # The server refuses to start on 0.0.0.0 without this.
+  MDB_MCP_DANGEROUS_HOST_BINDING: "true"
+  MDB_MCP_READ_ONLY: "true"
+  MDB_MCP_TELEMETRY: disabled
+  MDB_MCP_LOGGERS: "stderr,mcp"
+  # The root filesystem is read-only: everything written goes under /tmp.
+  MDB_MCP_EXPORTS_PATH: /tmp/exports
+  MDB_MCP_LOG_PATH: /tmp/logs
+  HOME: /tmp
+  # The connect tools take any connection string from the caller.
+  MDB_MCP_DISABLED_TOOLS: connect
+networkPolicy:
+  enabled: true
+# All parameters: https://github.com/HMetcalfeW/mcp-helm-charts/blob/main/charts/mcp-server/README.md#parameters
