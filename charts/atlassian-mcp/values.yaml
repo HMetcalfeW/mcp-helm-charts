@@ -1,0 +1,45 @@
+# mcp-atlassian, a community MCP server for Jira and Confluence (not Atlassian's own), over Streamable HTTP.
+# Image (MIT): https://ghcr.io/sooperset/mcp-atlassian
+# Source at the tag: https://github.com/sooperset/mcp-atlassian/tree/v0.25.2
+#
+# Set the URL of each site you use, and the domains that a caller's URL header may name.
+# Without MCP_ALLOWED_URL_DOMAINS that header may name any public host. These are examples, not defaults:
+# env:
+#   JIRA_URL: https://jira.example.com
+#   CONFLUENCE_URL: https://confluence.example.com
+#   MCP_ALLOWED_URL_DOMAINS: example.com,your-site.atlassian.net  # comma-separated; covers subdomains
+# https://github.com/sooperset/mcp-atlassian/blob/v0.25.2/src/mcp_atlassian/utils/urls.py#L274-L303
+#
+# Credentials: each client sends its own in request headers, and a request without them is answered 401.
+# https://github.com/sooperset/mcp-atlassian/blob/v0.25.2/src/mcp_atlassian/servers/main.py#L820-L840
+# To give the server one shared account instead, read the chart's README first.
+mode: native
+
+image:
+  repository: ghcr.io/sooperset/mcp-atlassian
+  tag: "0.25.2@sha256:323d53db44e865a498430425e7541d9e4dab629a90443c17816645f9cacc949b"
+
+# The image's default is stdio. It serves Streamable HTTP on 0.0.0.0:8000 at /mcp.
+# https://github.com/sooperset/mcp-atlassian/blob/v0.25.2/src/mcp_atlassian/__init__.py#L483-L521
+nativeArgs: ["--transport", "streamable-http"]
+
+server:
+  # https://github.com/sooperset/mcp-atlassian/blob/v0.25.2/src/mcp_atlassian/servers/main.py#L1295
+  healthEndpoint: /healthz
+
+env:
+  # Blocks the tools that write, deletion included. Read the chart's README before turning it off.
+  READ_ONLY_MODE: "true"
+  # The root filesystem is read-only, so what the server writes goes under /tmp, an emptyDir.
+  HOME: /tmp
+  MCP_ATLASSIAN_FILES_DIR: /tmp/files
+  FASTMCP_HOME: /tmp/fastmcp
+  # The startup banner would otherwise call PyPI.
+  FASTMCP_CHECK_FOR_UPDATES: "off"
+
+helmTest:
+  # helm test sends no credentials, so the server must answer 401.
+  expect: unauthorized
+
+# Every value, with its default:
+# https://github.com/HMetcalfeW/mcp-helm-charts/blob/main/charts/mcp-server/README.md#parameters
