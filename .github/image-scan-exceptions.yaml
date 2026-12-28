@@ -1,0 +1,12 @@
+# What the weekly image scan (scripts/check-chart-images.sh) lets pass, in Trivy's .trivyignore.yaml format.
+# Each entry needs an id, paths without wildcards, a statement and an expired_at date (yyyy-mm-dd) at most
+# 90 days ahead. From that date on (00:00 UTC) the entry no longer applies.
+vulnerabilities:
+  - id: CVE-2026-137199
+    paths:
+      - usr/local/lib/node_modules/npm/node_modules/cross-spawn/package.json
+    statement: >-
+      Command injection when cross-spawn runs a batch file through cmd.exe, which only happens on Windows:
+      GHSA-ghv9-86vm-4v8m says other platforms are not affected. This copy is part of the npm in the Linux
+      image supercorp/supergateway:4.5.0-uvx, which has no newer release.
+    expired_at: 2027-03-01
