@@ -1,0 +1,60 @@
+# ClickHouse's own MCP server 0.10.0, over Streamable HTTP. It does not start without a key of your own, which
+# clients send as "Authorization: Bearer <key>": put it in a Secret under CLICKHOUSE_MCP_AUTH_TOKEN, with
+# CLICKHOUSE_USER and CLICKHOUSE_PASSWORD, set existingSecret and set env.CLICKHOUSE_HOST. Use a read-only
+# ClickHouse user: everyone with the key acts as that user.
+# Sources at https://github.com/ClickHouse/mcp-clickhouse/tree/c74bee9eb369dd90f446ef4e2222d5839e969850:
+# mcp_clickhouse/mcp_env.py, mcp_clickhouse/auth.py, mcp_clickhouse/http_security.py
+mode: native
+image:
+  repository: ghcr.io/clickhouse/mcp-clickhouse
+  tag: "0.10.0@sha256:85e084197855abe6d079d5d837f4b713e84ceb0d88d98142b805a3e6c14f37ec"
+# No server.healthEndpoint: /health runs a query and answers 503 without ClickHouse, so readiness checks the
+# port.
+env:
+  # The image's default transport is stdio, and its default bind host is 127.0.0.1.
+  CLICKHOUSE_MCP_SERVER_TRANSPORT: http
+  CLICKHOUSE_MCP_BIND_HOST: "0.0.0.0"
+  CLICKHOUSE_MCP_BIND_PORT: "8000"
+  # Host names to accept besides the Service's own and localhost, comma-separated, such as a Gateway's:
+  # "mcp.example.com,mcp.example.com:*".
+  EXTRA_ALLOWED_HOSTS: ""
+  # The root filesystem is read-only, so what the server writes goes under /tmp, an emptyDir.
+  HOME: /tmp
+  FASTMCP_HOME: /tmp/fastmcp
+  # Turns off FastMCP's update check.
+  FASTMCP_CHECK_FOR_UPDATES: "off"
+# CLICKHOUSE_MCP_ALLOWED_HOSTS lists the Host headers the server answers for. Listening beyond loopback, it
+# exits without the list, and it answers 421 to a request whose Host is not on it. Kubernetes fills in each
+# $(NAME) from the entries above it and from env. The names are the Service's: the release name, and the
+# release name followed by the chart's, each also with the namespace, ".svc" and ".svc.cluster.local", and
+# each with and without a port.
+extraEnv:
+  - name: HELM_RELEASE
+    valueFrom:
+      fieldRef:
+        fieldPath: metadata.labels['app.kubernetes.io/instance']
+  - name: CHART_NAME
+    valueFrom:
+      fieldRef:
+        fieldPath: metadata.labels['app.kubernetes.io/name']
+  - name: POD_NAMESPACE
+    valueFrom:
+      fieldRef:
+        fieldPath: metadata.namespace
+  - name: CLICKHOUSE_MCP_ALLOWED_HOSTS
+    # One line once read: a backslash at the end of a line joins it to the next without a space.
+    value: "localhost:*,127.0.0.1:*,\
+      $(HELM_RELEASE),$(HELM_RELEASE):*,\
+      $(HELM_RELEASE).$(POD_NAMESPACE),$(HELM_RELEASE).$(POD_NAMESPACE):*,\
+      $(HELM_RELEASE).$(POD_NAMESPACE).svc,$(HELM_RELEASE).$(POD_NAMESPACE).svc:*,\
+      $(HELM_RELEASE).$(POD_NAMESPACE).svc.cluster.local,$(HELM_RELEASE).$(POD_NAMESPACE).svc.cluster.local:*,\
+      $(HELM_RELEASE)-$(CHART_NAME),$(HELM_RELEASE)-$(CHART_NAME):*,\
+      $(HELM_RELEASE)-$(CHART_NAME).$(POD_NAMESPACE),$(HELM_RELEASE)-$(CHART_NAME).$(POD_NAMESPACE):*,\
+      $(HELM_RELEASE)-$(CHART_NAME).$(POD_NAMESPACE).svc,$(HELM_RELEASE)-$(CHART_NAME).$(POD_NAMESPACE).svc:*,\
+      $(HELM_RELEASE)-$(CHART_NAME).$(POD_NAMESPACE).svc.cluster.local,\
+      $(HELM_RELEASE)-$(CHART_NAME).$(POD_NAMESPACE).svc.cluster.local:*,\
+      $(EXTRA_ALLOWED_HOSTS)"
+helmTest:
+  # helm test sends no key, so the server must answer 401.
+  expect: unauthorized
+# All parameters: https://github.com/HMetcalfeW/mcp-helm-charts/blob/main/charts/mcp-server/README.md#parameters

@@ -1,0 +1,43 @@
+apiVersion: v2
+name: argocd-mcp
+description: The Argo CD MCP server over HTTP, read-only by default, behind a bearer token of your own
+type: application
+version: 0.1.0
+appVersion: "v0.9.1"
+home: https://github.com/argoproj-labs/mcp-for-argocd
+sources:
+  - https://github.com/HMetcalfeW/mcp-helm-charts
+  - https://github.com/argoproj-labs/mcp-for-argocd
+keywords:
+  - mcp
+  - model-context-protocol
+  - argocd
+  - gitops
+dependencies:
+  - name: mcp-common
+    version: 0.1.1
+    repository: file://../mcp-common
+    import-values:
+      - defaults
+maintainers:
+  - name: Hunter Metcalfe
+    url: https://github.com/HMetcalfeW
+annotations:
+  artifacthub.io/category: ai-machine-learning
+  artifacthub.io/license: Apache-2.0
+  artifacthub.io/links: |
+    - name: Chart source
+      url: https://github.com/HMetcalfeW/mcp-helm-charts/tree/main/charts/argocd-mcp
+    - name: Model Context Protocol
+      url: https://modelcontextprotocol.io
+  artifacthub.io/images: |
+    - name: mcp-for-argocd
+      image: ghcr.io/argoproj-labs/mcp-for-argocd:v0.9.1@sha256:93dd25194e0d34c4364deda3c907e39049d2023f84f262005359d529e46e0ff9
+    - name: helm-test
+      image: supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
+  artifacthub.io/signKey: |
+    fingerprint: 040BB94B48AA993F451C0CEEEFA226ABDA6D9D0D
+    url: https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/163e5327a55051e5520771f7adedd4b8f4c873e6/keys/helm.asc
+  artifacthub.io/changes: |
+    - kind: added
+      description: First release. Runs the Argo CD MCP server v0.9.1, read-only by default, behind a bearer token that you set.

@@ -1,0 +1,7 @@
+# A Service name that the chart's Host list does not hold, added through EXTRA_ALLOWED_HOSTS: helm test calls
+# the Service by that name, and without the entry the answer is 421, not 401. The key is a dummy.
+fullnameOverride: renamed
+env:
+  EXTRA_ALLOWED_HOSTS: "renamed:*"
+secrets:
+  CLICKHOUSE_MCP_AUTH_TOKEN: dummy

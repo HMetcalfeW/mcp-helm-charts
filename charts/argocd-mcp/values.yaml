@@ -1,0 +1,29 @@
+# The Argo CD MCP server v0.9.1, from the argoproj-labs project's own image, over Streamable HTTP and
+# read-only by default. It does not start without a key of your own, which clients send as
+# "Authorization: Bearer <key>": put it in a Secret under MCP_AUTH_TOKEN and set existingSecret. Set
+# env.ARGOCD_BASE_URL to your Argo CD's address, without a path. Each client also sends its own Argo CD token
+# as "x-argocd-api-token"; for one shared account instead, see the chart's README.
+# Sources at https://github.com/argoproj-labs/mcp-for-argocd/tree/v0.9.1: src/cmd/cmd.ts,
+# src/server/security.ts, src/server/transport.ts, src/server/server.ts
+mode: native
+image:
+  repository: ghcr.io/argoproj-labs/mcp-for-argocd
+  tag: "v0.9.1@sha256:93dd25194e0d34c4364deda3c907e39049d2023f84f262005359d529e46e0ff9"
+# --stateless keeps no session in a pod's memory, so any replica can answer.
+nativeArgs: ["http", "--port", "3000", "--stateless"]
+server:
+  port: 3000
+  path: /mcp
+  # https://github.com/argoproj-labs/mcp-for-argocd/blob/v0.9.1/src/server/transport.ts#L35-L41
+  healthEndpoint: /healthz
+service:
+  port: 3000
+env:
+  # The server's default is 127.0.0.1. An IPv6-only cluster needs "::".
+  MCP_BIND_ADDRESS: "0.0.0.0"
+  # Removes the tools that write.
+  MCP_READ_ONLY: "true"
+helmTest:
+  # helm test sends no key, so the server must answer 401.
+  expect: unauthorized
+# All parameters: https://github.com/HMetcalfeW/mcp-helm-charts/blob/main/charts/mcp-server/README.md#parameters

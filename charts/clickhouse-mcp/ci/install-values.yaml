@@ -1,0 +1,4 @@
+# CI install values: a dummy key, because the server does not start without one. helm test sends no key and
+# expects 401, so nothing calls ClickHouse.
+secrets:
+  CLICKHOUSE_MCP_AUTH_TOKEN: dummy
