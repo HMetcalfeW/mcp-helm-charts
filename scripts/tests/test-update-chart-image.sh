@@ -97,9 +97,10 @@ mkdir "$base/scripts"
 printf '# %s %s %s\n' "$number" "$atlas_tag" "${gateway_tag%%-*}" >"$base/scripts/test-inputs.sh"
 
 # Full references with another digest: the chart's repository, also behind a registry, moves to the
-# new tag; another repository and a comment stay.
+# new tag; another repository and a comment stay. In a block of comment lines that gives the pinned
+# digest alone the tag named for the repository moves too; in a block that does not, it stays.
 other="$(printf 'b%.0s' {1..64})"
-# references CHART REPOSITORY TAG
+# references CHART REPOSITORY TAG DIGEST
 references() {
   local ref="$2:$3@sha256:$other"
   cat >>"$base/charts/$1/ci/install-values.yaml" <<REFS
@@ -112,11 +113,21 @@ fixtureReferences:
   - x$ref # stays
   - registry.example.com/path/$ref # stays
 # stays: $ref
+# moves: the image is $2:$3,
+#   moves: also mirror.example.com:5000/$2:$3 and $2:$3.
+# stays: $2:$3-alpine, $2:$3.1, $2:${3}0, other/$2:$3 and x$2:$3
+# moves: source:
+#   $4
+fixtureNoDigest: 1
+# stays: $2:$3 in a block with no digest
+fixtureFullReference: 2
+# stays: $2:$3 in a block whose only digest is part of a reference
+# moves: $2:$3@$4
 REFS
 }
-references "$preset_chart" "$perses" "$perses_tag"
-references "$plain_chart" "$atlas" "$atlas_tag"
-references mcp-server "$gateway" "$gateway_tag"
+references "$preset_chart" "$perses" "$perses_tag" "$perses_digest"
+references "$plain_chart" "$atlas" "$atlas_tag" "$atlas_digest"
+references mcp-server "$gateway" "$gateway_tag" "$gateway_digest"
 
 # Mentions of a chart's own version in its README and the root one. "moves" lines follow the release,
 # "stays listed" lines are for the reader, and the others are neither.
@@ -468,14 +479,26 @@ notes = versions.map { |name, (_, new)| "docs/releases/#{name}-#{new}.md" }
 home = load(before, 'charts/mcp-common/Chart.yaml')['home']
 raw = home.sub('github.com', 'raw.githubusercontent.com')
 
-# what a hand-written or generated file holds after the move; lines that say "stays" do not change
+# what a hand-written or generated file holds after the move; lines that say "stays" do not change.
+# In a block of comment lines with the old digest alone, the reference without a digest moves too.
+retagged = []
 edited = lambda do |path|
   text = File.read(File.join(before, path), encoding: 'UTF-8')
   if pinned.include?(path)
-    text = text.lines.map do |line|
-      next line if line.include?('stays')
+    at = 0
+    text = text.lines.chunk { |line| line.lstrip.start_with?('#') }.flat_map do |comment, block|
+      sourced = comment && path.end_with?('.yaml') && block.any? { |line| line =~ /(?<!@)#{old_digest}/ }
+      block.map do |line|
+        at += 1
+        next line if line.include?('stays')
 
-      line.gsub(pin[0], pin[1]).gsub("#{from}@sha256:", "#{to}@sha256:").gsub(old_digest, new_digest)
+        line = line.gsub(pin[0], pin[1]).gsub("#{from}@sha256:", "#{to}@sha256:").gsub(old_digest, new_digest)
+        next line unless sourced && line.include?(from)
+
+        line = line.gsub(from, to)
+        retagged |= ["#{path}:#{at}: #{line.strip}"] unless path.include?('/presets/')
+        line
+      end
     end.join
   end
   versions.each do |name, (old, new)|
@@ -600,6 +623,16 @@ versions.each do |name, (old, new)|
   else
     wanted << "helm upgrade my-release mcp-helm-charts/#{name} --version #{new} --reset-then-reuse-values\n"
   end
+  keys = (server ? %w[image.tag image.digest] : []) + (test ? %w[helmTest.image.tag helmTest.image.digest] : [])
+  if keys.empty?
+    check !text.include?('--reset-values'), "#{name} notes: --reset-values for a note that names no key"
+  else
+    listed = keys.map { |key| "`#{key}`" }
+    wanted << "\nIf you set #{listed[0..-2].join(', ')} or #{listed.last} yourself, that command applies your " \
+              "value again, so you do not get the new image.\n"
+    wanted << 'use `--reset-values -f my-values.yaml` in place of `--reset-then-reuse-values`.'
+    wanted << 'the file must hold all the others you want to keep'
+  end
   wanted.each { |part| check text.include?(part), "#{name} notes: no #{part.inspect}" }
   check text.include?('`image.tag`') == server, "#{name} notes: image.tag"
   check text.include?('`helmTest.image.tag`') == test, "#{name} notes: helmTest.image.tag"
@@ -626,6 +659,8 @@ Dir.chdir(after) do
   end
 end
 got = File.read(list, encoding: 'UTF-8').split("\n")
+# and each comment line whose tag moved with the digest of its block
+image |= retagged
 check((image - got).empty?, "reader's list: missing #{image - got}")
 entry = ->(line) { line.match(/\A([^:]+):(\d+): (.*)\z/).captures }
 check got == got.uniq.sort_by { |line| [entry.call(line)[0], entry.call(line)[1].to_i] }, "reader's list: order"
@@ -734,7 +769,10 @@ helm upgrade my-release mcp-helm-charts/$preset_chart --version $new_version --r
 \`\`\`
 
 The command needs Helm 3.14 or newer.
-If you set \`image.tag\` or \`image.digest\` yourself, your value still applies: remove it to get the new image.
+If you set \`image.tag\` or \`image.digest\` yourself, that command applies your value again, so you do not get the new image.
+To get it, remove those keys from your values file and use \`--reset-values -f my-values.yaml\` in place of \`--reset-then-reuse-values\`.
+\`--reset-values\` drops every setting you do not pass again, so the file must hold all the others you want to keep;
+\`helm get values my-release -o yaml\` shows the ones your release has now.
 
 To verify the chart signature, follow the
 [verification guide]($url/blob/$preset_chart-$new_version/README.md#verify-a-chart-release)
@@ -750,6 +788,23 @@ echo x >>"$tmp/outside/mentions.md"
 if ! out="$(TMPDIR="$tmp/scratch" "$BASH" "$script" "${preset_args[@]}" "$tmp/outside" 2>&1)"; then
   fail "a change outside the updated areas: $out"
 fi
+# a comment in a Chart.yaml below a changelog that the new one shortens is listed at its new line
+case_name=shifted
+cp -R "$base" "$tmp/shifted"
+(cd "$tmp/shifted" &&
+  edit "$atlas_chart/Chart.yaml" $'artifacthub.io/changes: |\n' \
+    $'artifacthub.io/changes: |\n    - kind: fixed\n      description: One.\n    - kind: fixed\n      description: Two.\n' &&
+  printf '# The image is %s:%s,\n# digest %s.\n' "$atlas" "$atlas_tag" "$atlas_digest" >>"$atlas_chart/Chart.yaml" &&
+  commit)
+if ! TMPDIR="$tmp/scratch" "$BASH" "$script" "${plain_args[@]}" "$tmp/shifted" >"$tmp/shifted.list" 2>"$tmp/shifted.err"; then
+  fail "shifted comment: $(cat "$tmp/shifted.err")"
+fi
+for line in "# The image is $atlas:${plain_args[1]}," "# digest $new."; do
+  at="$(grep -nxF -- "$line" "$tmp/shifted/$atlas_chart/Chart.yaml" | cut -d: -f1)" || at=''
+  if [[ -z $at ]] || ! grep -qxF -- "$atlas_chart/Chart.yaml:$at: $line" "$tmp/shifted.list"; then
+    fail "shifted comment: '$line' is not on line '$at' of the list: $(cat "$tmp/shifted.list")"
+  fi
+done
 if [[ -n $(ls -A "$tmp/scratch") ]]; then fail "temporary copies left: $(ls -A "$tmp/scratch")"; fi
 
 if [[ -n $(ls -A "$tmp/failed") ]]; then

@@ -3,7 +3,8 @@
 # the pinned images, appVersion, chart versions, library pins and locks, changelogs, README rows,
 # release notes and generated files. Works on a copy of ROOT and moves the result in only when it is
 # complete; on a refusal or a failure ROOT is left as it was. Makes no network request and does not
-# verify the tag or digest. Prints each remaining mention of an old version, for a person to check.
+# verify the tag or digest. Prints each remaining mention of an old version, and each comment line it
+# moved to the new image as a source, for a person to check.
 # The same refusal prints the same text every time: its caller posts each distinct one once.
 # Usage: scripts/update-chart-image.sh <repository> <tag> <digest> [ROOT]   (ROOT defaults to .)
 set -euo pipefail
@@ -278,33 +279,37 @@ begin
     # A full reference states the tag wherever it is, outside comments, and whatever digest it gives;
     # a registry before the repository is the chart's image.registry. The library's files are not edited:
     # the sync writes its values. A comment may give the digest alone, as the source of a claim: it moves,
-    # and is listed to be checked.
+    # and so does the tag wherever the same block of comment lines names <repository>:<old tag>, or the
+    # block would pair the old tag with the new digest. Both are listed to be checked.
     noted = []
     registry = %r{(?:(?:localhost|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)(?::\d+)?/|[A-Za-z0-9-]+:\d+/)?}
     start = %r{(?<![\w./:-])}
     reference = /#{start}(#{registry}#{Regexp.escape(repository)}:)#{Regexp.escape(old_tag)}@(sha256:[0-9A-Za-z]*)/
     pin = /#{start}#{Regexp.escape(old_pin)}/
     bare = /(?<!@)#{Regexp.escape(old_digest)}/
+    # the tag named with no digest of its own, and not the start of a longer tag
+    tagged = /#{start}(#{registry}#{Regexp.escape(repository)}:)#{Regexp.escape(old_tag)}(?![\w@-]|\.\w)/
     files.grep(%r{\Acharts/(?!#{LIBRARY}/)}).each do |path|
       text = read.call(path)
       next unless text.include?(old_tag) || text.include?(old_digest)
 
-      lines = text.lines.map.with_index(1) do |line, number|
-        comment = line =~ /\A[ \t]*#/
-        line = line.gsub(reference) do
-          found, name, digest = Regexp.last_match.to_a
-          next "#{name}#{new_pin}" if digest == old_digest
+      blocks = text.lines.chunk { |line| !(line =~ /\A[ \t]*#/).nil? }
+      lines = blocks.flat_map do |comment, block|
+        sourced = comment && path =~ SOURCES && block.any? { |line| line =~ bare }
+        block.map do |line|
+          line = line.gsub(reference) do
+            found, name, digest = Regexp.last_match.to_a
+            next "#{name}#{new_pin}" if digest == old_digest
 
-          comment ? found : "#{name}#{new_tag}@#{digest}"
-        end
-        if path =~ SOURCES
-          line = line.gsub(pin) { new_pin }
-          if comment && line =~ bare
-            noted << [path, number]
-            line = line.gsub(bare) { new_digest }
+            comment ? found : "#{name}#{new_tag}@#{digest}"
           end
+          line = line.gsub(pin) { new_pin } if path =~ SOURCES
+          if sourced && line =~ Regexp.union(bare, tagged)
+            line = line.gsub(bare) { new_digest }.gsub(tagged) { "#{Regexp.last_match(1)}#{new_tag}" }
+            noted << [path, line]
+          end
+          line
         end
-        line
       end
       write.call(path, lines.join)
     end
@@ -490,7 +495,11 @@ begin
         unless keys.empty?
           listed = keys.map { |key| "`#{key}`" }
           listed = "#{listed[0..-2].join(', ')} or #{listed.last}"
-          body << "If you set #{listed} yourself, your value still applies: remove it to get the new image."
+          body += ["If you set #{listed} yourself, that command applies your value again, so you do not get the new image.",
+                   'To get it, remove those keys from your values file and use `--reset-values -f my-values.yaml` in place ' \
+                   'of `--reset-then-reuse-values`.',
+                   '`--reset-values` drops every setting you do not pass again, so the file must hold all the others you ' \
+                   'want to keep;', '`helm get values my-release -o yaml` shows the ones your release has now.']
         end
         presets.each do |preset|
           url = "#{home.sub('github.com', 'raw.githubusercontent.com')}/#{name}-#{version}" \
@@ -513,7 +522,8 @@ begin
 
     result = changed.call + releases.values.map { |release| release[:notes] }
 
-    # The reader's list: where an old version number is still written, as it will be after the move.
+    # The reader's list: where an old version number is still written, as it will be after the move, and
+    # the comment lines noted above, which are found by their text: the changelog shifts a Chart.yaml.
     # The image's is looked for everywhere; a chart's own in its README and the root one, outside upgrade
     # notes and other charts' rows and examples. scripts/ holds test inputs, not claims.
     number = version_of.call(old_tag).sub(/\Av/, '')
@@ -538,7 +548,7 @@ begin
           line =~ mention(release[:old]) && !notes.include?(at) && [nil, false, name].include?(row) &&
             [nil, false, name].include?(picked)
         end
-        list << "#{path}:#{at}: #{line.strip}" if chart || line =~ mention(number) || noted.include?([path, at])
+        list << "#{path}:#{at}: #{line.strip}" if chart || line =~ mention(number) || noted.include?([path, line])
       end
     end
 

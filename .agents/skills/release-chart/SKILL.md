@@ -28,8 +28,9 @@ commands and git rules. Do the work in a git worktree of its own.
    `bash scripts/update-chart-image.sh <repository> <tag> <digest>` with the tag and digest
    from its block. It moves the pin in every chart that uses it, bumps the versions and locks,
    and writes the changelogs, release notes, generated files and the `README.md` rows and
-   version examples, or says why not and changes nothing. Read each line it prints, which still
-   names an old version, and edit it only after checking what it claims against the new one.
+   version examples, or says why not and changes nothing. Read each line it prints, which names
+   an old version or cites the image as its source, and edit it only after checking what it claims
+   against the new one.
    For a security fix, add what step 3 asks for. A change it does not make, such as a new major
    version, is by hand: keep the pin by tag and digest, take `appVersion` from the tag, bump
    the chart `version`, update `artifacthub.io/images`, edit a product chart's pin in its own
