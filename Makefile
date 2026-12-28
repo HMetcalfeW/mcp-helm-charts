@@ -115,6 +115,10 @@ test-chart-provenance: ## Test native Helm signing and verification with disposa
 	bash scripts/tests/test-chart-provenance.sh
 
 # ── Scheduled Checks ─────────────────────────────────────────────────────────
+.PHONY: test-pull-published-charts
+test-pull-published-charts: ## Test the script that compares the published charts with their tags (needs helm, git, jq and ruby)
+	bash scripts/tests/test-pull-published-charts.sh
+
 .PHONY: test-check-chart-images
 test-check-chart-images: ## Test the script that scans the pinned images and compares their digests (needs ruby and jq)
 	bash scripts/tests/test-check-chart-images.sh
@@ -190,7 +194,7 @@ kind-teardown: ## Delete kind test cluster
 
 # ── CI ───────────────────────────────────────────────────────────────────────
 .PHONY: ci
-ci: lint test test-mcp-check test-alias check-shared-chart-files test-product-chart-values test-install-charts test-list-unpublished-charts test-summarize-unpublished-charts test-publish-chart-oci test-package-unpublished-charts test-chart-provenance test-set-release-notes test-check-chart-images test-list-chart-images test-report-scheduled-failure test-write-vulnerability-reports test-publish-vulnerability-reports test-list-image-releases test-record-image-release test-propose-image-update test-update-chart-image check-skills check-presets check-release-notes ## Run lint + unit + script + skill + preset + shared file + release notes checks (CI shortcut)
+ci: lint test test-mcp-check test-alias check-shared-chart-files test-product-chart-values test-install-charts test-pull-published-charts test-list-unpublished-charts test-summarize-unpublished-charts test-publish-chart-oci test-package-unpublished-charts test-chart-provenance test-set-release-notes test-check-chart-images test-list-chart-images test-report-scheduled-failure test-write-vulnerability-reports test-publish-vulnerability-reports test-list-image-releases test-record-image-release test-propose-image-update test-update-chart-image check-skills check-presets check-release-notes ## Run lint + unit + script + skill + preset + shared file + release notes checks (CI shortcut)
 
 # ── Help ─────────────────────────────────────────────────────────────────────
 .PHONY: help

@@ -1,0 +1,151 @@
+name: Published charts check
+
+# What users get from the public Helm repository. One version of each published chart is compared with
+# its release tag: the one a release passes, or else the newest stable one. Other versions are not
+# compared. When all compare equal, the archives are installed on kind and tested, the library's aside.
+# It runs daily, and Release Charts calls it.
+on:
+  workflow_call:
+    inputs:
+      expect:
+        description: Versions that must be listed, as <name>=<version> separated by spaces
+        type: string
+        default: ''
+  workflow_dispatch:
+    inputs:
+      expect:
+        description: Versions that must be listed, as <name>=<version> separated by spaces
+        type: string
+        default: ''
+  schedule:
+    - cron: "17 7 * * *"
+
+permissions:
+  contents: read
+
+env:
+  # as in lint-test.yaml
+  GATEWAY_API_CRDS: https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.1/standard-install.yaml
+
+# A step that can hang has its own timeout, as in the weekly checks: a job that runs out of time is
+# cancelled, which is not reported.
+jobs:
+  compare:
+    name: Compare each chart with its release tag
+    runs-on: ubuntu-latest
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - name: Checkout
+        timeout-minutes: 5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0  # full history for the ancestor check; the script fetches main and the tags
+          persist-credentials: false
+
+      - name: Set up Helm
+        timeout-minutes: 5
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
+        with:
+          version: v3.17.1  # the version release.yaml packages with
+
+      - name: Pull and compare the published charts
+        timeout-minutes: 20
+        env:
+          EXPECT: ${{ inputs.expect }}
+        run: |
+          repo="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}"
+          bash scripts/pull-published-charts.sh "$repo" "$RUNNER_TEMP/published" "$EXPECT"
+
+      - name: Upload the compared archives
+        timeout-minutes: 5
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: published-charts-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/published/
+          if-no-files-found: error
+          retention-days: 30  # as long as failed jobs can be re-run
+
+  # The archives that were compared, not a second read of the index, which could be stale on another runner.
+  install:
+    name: Install the published charts
+    needs: [compare]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        helm: [v3.22.2, v4.3.3]
+    steps:
+      - name: Checkout
+        timeout-minutes: 5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0  # the script reads values files at release tags
+          persist-credentials: false
+
+      - name: Set up Helm
+        timeout-minutes: 5
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
+        with:
+          version: ${{ matrix.helm }}
+
+      - name: Download the compared archives by ID
+        timeout-minutes: 5
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          artifact-ids: ${{ needs.compare.outputs.artifact-id }}
+          path: ${{ runner.temp }}/published
+          digest-mismatch: error
+
+      - name: Create kind cluster
+        timeout-minutes: 10
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376  # v1.15.2
+
+      - name: Install the Gateway API CRDs
+        timeout-minutes: 5
+        run: |
+          kubectl apply --server-side -f "$GATEWAY_API_CRDS"
+          kubectl wait --for=condition=Established --timeout=60s crd/httproutes.gateway.networking.k8s.io
+
+      - name: Install the archives in a restricted namespace
+        timeout-minutes: 45
+        run: |
+          kubectl create namespace restricted
+          kubectl label namespace restricted pod-security.kubernetes.io/enforce=restricted
+          bash scripts/install-charts-on-kind.sh --archives "$RUNNER_TEMP/published" restricted
+
+  # The only job that can write issues. A release's call passes `expect` and never reports: the failed
+  # release run is the report. On a schedule `expect` is null, which equals ''.
+  report:
+    name: Open or close the issue of the daily check
+    needs: [compare, install]
+    if: always() && github.ref == 'refs/heads/main' && inputs.expect == ''
+    runs-on: ubuntu-latest
+    # so that two runs cannot both open the issue
+    concurrency:
+      group: published-charts-report
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COMPARE: ${{ needs.compare.result }}
+          INSTALL: ${{ needs.install.result }}
+        run: |
+          set -euo pipefail
+          case "$COMPARE $INSTALL" in
+            *failure*) result=failure ;;
+            'success success') result=success ;;
+            *) result=cancelled ;;
+          esac
+          bash scripts/report-scheduled-failure.sh "Daily check failed: published charts" "$RUN_URL" "$result"
