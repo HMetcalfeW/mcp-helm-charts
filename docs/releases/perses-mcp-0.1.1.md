@@ -1,5 +1,6 @@
 `perses-mcp` 0.1.1 is built on `mcp-common` 0.1.1 and adds a vulnerability badge to the chart README.
 The Perses MCP server image, the templates and the default values are the same as in 0.1.0.
+`helm test` now tries again when its first connection times out right after an install.
 
 ## Upgrading from 0.1.0
 

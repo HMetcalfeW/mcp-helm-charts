@@ -52,6 +52,7 @@ nl=$'\n'
 #   D  server/discover
 #   X=VERSION  DELETE of the path's session, with that protocol version header
 #   A  the mock answered a DELETE that the script should have given up on
+#   T  a fetch that times_out failed, before it reached the server
 expect() {
   local status="$1" want="$2" mcp_expect="$3" path="$4" got=0 output log want_log="" request line
   shift 4
@@ -62,6 +63,7 @@ expect() {
       N) line="notifications/initialized" ;;
       L) line="tools/list" ;;
       A) line="DELETE answered" ;;
+      T) line="connect timed out" ;;
       X=*) line="DELETE /$path s-$path ${request#X=}" ;;
       *) line="unknown request $request" ;;
     esac
@@ -221,13 +223,40 @@ error() {
 several() {
   echo "Object.assign(new AggregateError([$(error ENETUNREACH), $(error "$1")]), { code: 'ENETUNREACH' })"
 }
-# Only a refused initialize is tried again, so each of these failures, a single one, is final.
+# times_out N: the script's first N fetches fail as a connection that times out does in Node,
+# 10 s after they start: the seconds are added to Date.now, not waited.
+times_out() {
+  clock="$guard const real = fetch, now = Date.now; let skipped = 0, call = 0;
+    Date.now = () => now() + skipped;
+    globalThis.fetch = (...args) => {
+      if (++call > $1) return real(...args);
+      skipped += 10000;
+      require('node:fs').appendFileSync('$tmp/requests', 'connect timed out\n');
+      const cause = $(error UND_ERR_CONNECT_TIMEOUT);
+      return Promise.reject(new TypeError('fetch failed', { cause }));
+    };"
+}
+# A first connection that times out is tried again, until about 25 s after the first try:
+# three tries, then final.
+times_out 1
+expect 0       "$legacy_ok"                               tools         json           T I N L
+times_out 99
+expect 1       "initialize: UND_ERR_CONNECT_TIMEOUT by the test" \
+                                                          tools         json           T T T
+# Only initialize is tried again, when it is refused or its connection times out, so each of
+# these failures, a single one, is final.
 fails 1 "$(error ENOTFOUND)"
 expect 1       "initialize: ENOTFOUND by the test"        tools         json
 fails 1 "$(error ECONNRESET)"
 expect 1       "initialize: ECONNRESET by the test"       tools         json
 fails 1 "$(several ETIMEDOUT)"
 expect 1       "initialize: ENETUNREACH"                  tools         json
+fails 1 "$(error UND_ERR_HEADERS_TIMEOUT)" # connected: another timeout
+expect 1       "initialize: UND_ERR_HEADERS_TIMEOUT by the test" \
+                                                          tools         json
+fails 2 "$(error UND_ERR_CONNECT_TIMEOUT)"
+expect 1       "notifications/initialized: UND_ERR_CONNECT_TIMEOUT by the test" \
+                                                          tools         json           I
 fails 1 "$(several ECONNREFUSED)" # one address of two refused
 expect 0       "$legacy_ok"                               tools         json           I N L
 fails 2 "$(error ECONNREFUSED)"

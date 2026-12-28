@@ -41,4 +41,6 @@ annotations:
     - kind: added
       description: A badge in the chart README shows the critical and high findings in the image, scanned weekly.
     - kind: changed
-      description: Built on mcp-common 0.1.1. Templates and default values are unchanged; manifests differ only in the chart version label and any checksum annotations.
+      description: Built on mcp-common 0.1.1. Templates and default values are unchanged; manifests differ only in the chart version label, any checksum annotations and the helm test pod's script.
+    - kind: fixed
+      description: helm test now tries again when its first connection times out right after an install.

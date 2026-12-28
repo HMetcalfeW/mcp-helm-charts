@@ -6,11 +6,14 @@
 // 2026-07-28, which has no initialize. A 401, 429, 5xx or -32603 is no refusal.
 // Exits 0 on the expected answer and 1 on anything else.
 // A session the server opened is closed before it exits.
-// initialize is retried for 10 s while refused: a new endpoint may lag its pod.
+// A new endpoint may lag its pod: initialize is retried while its connection is
+// refused, for 10 s, or times out, for about three attempts in all.
 const url = process.env.MCP_URL;
 const expect = process.env.MCP_EXPECT;
 const TIMEOUT_MS = 60000;
-const RETRY_MS = 10000;
+const REFUSED_RETRY_MS = 10000;
+// fetch gives up on a connection after 10 s, so this allows about three attempts.
+const CONNECT_TIMEOUT_RETRY_MS = 25000;
 const RETRY_EVERY_MS = 500;
 const MODERN = '2026-07-28';
 const CLIENT = { name: 'helm-test', version: '1' };
@@ -55,20 +58,25 @@ function post(body, headers = sessionHeaders()) {
   });
 }
 
+// How long after the first attempt another may start; 0 where the error is final.
 // A name with several addresses fails with one error for each, in `errors`.
-function refused({ cause }) {
-  return [cause, ...(cause?.errors ?? [])].some((error) => error?.code === 'ECONNREFUSED');
+function retryFor({ cause }) {
+  const codes = [cause, ...(cause?.errors ?? [])].map((error) => error?.code);
+  if (codes.includes('UND_ERR_CONNECT_TIMEOUT')) return CONNECT_TIMEOUT_RETRY_MS;
+  return codes.includes('ECONNREFUSED') ? REFUSED_RETRY_MS : 0;
 }
 
 // The first request. Right after `helm install --wait`, kube-proxy may not yet
-// send the Service's address to the ready pod, and the connection is refused.
+// send the Service's address to the ready pod. The connection is then refused, or
+// it times out, likely because its first packets were dropped and it never
+// recovers: a new connection may get through.
 async function connect(body) {
-  const deadline = Date.now() + RETRY_MS;
+  const start = Date.now();
   for (;;) {
     try {
       return await post(body);
     } catch (err) {
-      if (!refused(err) || Date.now() + RETRY_EVERY_MS > deadline) throw err;
+      if (Date.now() + RETRY_EVERY_MS > start + retryFor(err)) throw err;
     }
     await new Promise((resolve) => setTimeout(resolve, RETRY_EVERY_MS));
   }
