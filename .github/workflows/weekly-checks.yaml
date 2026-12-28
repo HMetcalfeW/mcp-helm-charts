@@ -1,0 +1,105 @@
+name: Weekly checks
+
+# What no pull request shows: a pinned image gets a known vulnerability, its tag moves or a link dies.
+on:
+  schedule:
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run at a time, so two cannot both open the issue of a check.
+concurrency:
+  group: weekly-checks
+  cancel-in-progress: false
+
+# A step that can hang has its own timeout. A step that runs out fails its job, which is reported; a job
+# that runs out is cancelled, which is not. So no job here has a timeout of its own.
+jobs:
+  image-scan:
+    name: Scan the pinned images
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        timeout-minutes: 5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Install Trivy
+        timeout-minutes: 10
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567  # v0.3.1
+        with:
+          version: v0.77.0
+
+      - name: Scan each image by digest
+        timeout-minutes: 30
+        run: bash scripts/check-chart-images.sh scan
+
+  pin-drift:
+    name: Compare each tag with its pinned digest
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        timeout-minutes: 5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Look up each tag
+        timeout-minutes: 10
+        run: bash scripts/check-chart-images.sh pins
+
+  links:
+    name: Check the links in Markdown
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        timeout-minutes: 5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: List the Markdown files git tracks
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          git ls-files '*.md' | tee "$RUNNER_TEMP/markdown-files.txt"
+          if [[ ! -s "$RUNNER_TEMP/markdown-files.txt" ]]; then
+            echo "::error::git tracks no Markdown file"
+            exit 1
+          fi
+
+      - name: Check the links
+        timeout-minutes: 15
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8  # v2.9.0
+        with:
+          args: --no-progress --files-from ${{ runner.temp }}/markdown-files.txt
+          fail: true
+          failIfEmpty: true
+
+  # The only job that can write. A check that was cancelled or skipped leaves its issue as it is.
+  report:
+    name: Open or close an issue for each check
+    needs: [image-scan, pin-drift, links]
+    # the issues describe main, so a dispatch from a branch does not touch them
+    if: always() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Report each check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          IMAGE_SCAN: ${{ needs.image-scan.result }}
+          PIN_DRIFT: ${{ needs.pin-drift.result }}
+          LINKS: ${{ needs.links.result }}
+        run: |
+          set -uo pipefail
+          status=0
+          # one that cannot be reported must not stop the others
+          report() { bash scripts/report-scheduled-failure.sh "$1" "$RUN_URL" "$2" || status=1; }
+          report "Weekly check failed: image scan" "$IMAGE_SCAN"
+          report "Weekly check failed: image pin drift" "$PIN_DRIFT"
+          report "Weekly check failed: Markdown links" "$LINKS"
+          exit "$status"
