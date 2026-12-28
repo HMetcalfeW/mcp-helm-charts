@@ -1,6 +1,7 @@
 name: Weekly checks
 
 # What no pull request shows: a pinned image gets a known vulnerability, its tag moves or a link dies.
+# It also publishes what a scan finds in each chart's images, as pages on the branch reports.
 on:
   schedule:
     - cron: "23 6 * * 1"
@@ -9,7 +10,7 @@ on:
 permissions:
   contents: read
 
-# One run at a time, so two cannot both open the issue of a check.
+# One run at a time, so two cannot both open the issue of a check or publish the reports.
 concurrency:
   group: weekly-checks
   cancel-in-progress: false
@@ -47,8 +48,77 @@ jobs:
         timeout-minutes: 10
         run: bash scripts/check-chart-images.sh pins
 
+  # Trivy reads images that others build, so the job that runs it cannot write. It runs on a branch too,
+  # where the pages can be tried: they are in the run's artifact.
+  write-reports:
+    name: Write the vulnerability reports
+    runs-on: ubuntu-latest
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - name: Checkout
+        timeout-minutes: 5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Trivy
+        timeout-minutes: 10
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567  # v0.3.1
+        with:
+          version: v0.77.0
+
+      - name: Write the pages
+        timeout-minutes: 30
+        run: bash scripts/write-vulnerability-reports.sh "$RUNNER_TEMP/vulnerability-reports" "$(date -u +%Y-%m-%d)"
+
+      - name: Upload the pages
+        timeout-minutes: 5
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: vulnerability-reports-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/vulnerability-reports/
+          if-no-files-found: error
+          # gone before the next weekly run, so that rerunning an old publish job cannot put older pages over
+          # newer ones
+          retention-days: 6
+
+  publish-reports:
+    name: Publish the vulnerability reports
+    needs: write-reports
+    # the pages describe the charts on main
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        timeout-minutes: 5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the pages by ID
+        timeout-minutes: 5
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          artifact-ids: ${{ needs.write-reports.outputs.artifact-id }}
+          path: ${{ runner.temp }}/vulnerability-reports
+          digest-mismatch: error
+
+      - name: Put the pages on the reports branch
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish-vulnerability-reports.sh "$RUNNER_TEMP/vulnerability-reports"
+
   links:
     name: Check the links in Markdown
+    # After the pages are out, because a new chart's page must exist before its link is checked. It runs
+    # also when they were not published.
+    needs: publish-reports
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -73,10 +143,10 @@ jobs:
           fail: true
           failIfEmpty: true
 
-  # The only job that can write. A check that was cancelled or skipped leaves its issue as it is.
+  # The only job that can write issues. A check that was cancelled or skipped leaves its issue as it is.
   report:
     name: Open or close an issue for each check
-    needs: [image-scan, pin-drift, links]
+    needs: [image-scan, pin-drift, links, write-reports, publish-reports]
     # the issues describe main, so a dispatch from a branch does not touch them
     if: always() && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -94,6 +164,8 @@ jobs:
           IMAGE_SCAN: ${{ needs.image-scan.result }}
           PIN_DRIFT: ${{ needs.pin-drift.result }}
           LINKS: ${{ needs.links.result }}
+          WRITE_REPORTS: ${{ needs.write-reports.result }}
+          PUBLISH_REPORTS: ${{ needs.publish-reports.result }}
         run: |
           set -uo pipefail
           status=0
@@ -102,4 +174,11 @@ jobs:
           report "Weekly check failed: image scan" "$IMAGE_SCAN"
           report "Weekly check failed: image pin drift" "$PIN_DRIFT"
           report "Weekly check failed: Markdown links" "$LINKS"
+          # one issue for both jobs: they pass only together
+          case "$WRITE_REPORTS $PUBLISH_REPORTS" in
+            *failure*) reports=failure ;;
+            'success success') reports=success ;;
+            *) reports=cancelled ;;
+          esac
+          report "Weekly check failed: vulnerability reports" "$reports"
           exit "$status"

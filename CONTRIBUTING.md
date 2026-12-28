@@ -55,7 +55,7 @@ helm dependency update charts/<name>-mcp
 make sync-shared-chart-files
 ```
 
-Register the chart: add it to the table in [`README.md`](README.md); to the lists of charts in [`ROADMAP.md`](ROADMAP.md), section 1 of [`AGENTS.md`](AGENTS.md) and [`charts/mcp-common/README.md`](charts/mcp-common/README.md); to the `chart` dropdown in `.github/ISSUE_TEMPLATE/bug_report.yml`; and to `.github/CODEOWNERS`. Follow sections 3 (layout), 4 (chart rules), 5 (testing) and 7 (images) of [`AGENTS.md`](AGENTS.md), and complete the [PR template](.github/PULL_REQUEST_TEMPLATE.md) checklist. The [`add-chart` skill](.agents/skills/add-chart/SKILL.md) has the same steps in detail.
+Register the chart: add it to the table in [`README.md`](README.md), with a vulnerability badge like the other rows'; to the lists of charts in [`ROADMAP.md`](ROADMAP.md), section 1 of [`AGENTS.md`](AGENTS.md) and [`charts/mcp-common/README.md`](charts/mcp-common/README.md); to the `chart` dropdown in `.github/ISSUE_TEMPLATE/bug_report.yml`; and to `.github/CODEOWNERS`. Follow sections 3 (layout), 4 (chart rules), 5 (testing) and 7 (images) of [`AGENTS.md`](AGENTS.md), and complete the [PR template](.github/PULL_REQUEST_TEMPLATE.md) checklist. The [`add-chart` skill](.agents/skills/add-chart/SKILL.md) has the same steps in detail.
 
 ## Changelog
 

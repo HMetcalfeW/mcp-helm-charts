@@ -93,7 +93,8 @@ Check these before any file is written. Each is a stop: report it and ask.
    assert on them with `matchRegexRaw`.
 10. **`ci/install-values.yaml`**: what CI installs on kind, with no real credential. A comment
     is enough when the defaults install as they are.
-11. **Repo wiring**: add the chart's row to the table in the root `README.md`, its option to
+11. **Repo wiring**: add the chart's row to the table in the root `README.md`, with its badge
+    in the Vulnerabilities column as the other rows have it, its option to
     the `chart` dropdown in `.github/ISSUE_TEMPLATE/bug_report.yml` and its line to
     `.github/CODEOWNERS`; add it to the lists of charts in `ROADMAP.md`, `AGENTS.md`
     section 1 and `charts/mcp-common/README.md`.
