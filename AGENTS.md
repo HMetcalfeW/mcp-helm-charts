@@ -198,6 +198,10 @@ the mode and the pins.
 - `appVersion` tracks the default image and changes only when the image does. For `mcp-server`
   it is the supergateway version in the default image tag; for a product chart, the server
   image's tag before `@`. The library has none.
+- To move a pinned image to a newer tag, run
+  `bash scripts/update-chart-image.sh <repository> <tag> <digest>`: it writes the versions,
+  locks, changelogs, release notes and generated files for every chart that uses the image,
+  and refuses a new major version. Check each line it prints, which still names an old version.
 - Set `artifacthub.io/containsSecurityUpdates: "true"` only on a version that fixes a
   security issue, and remove it in the next version unless that one is also a security fix.
 
