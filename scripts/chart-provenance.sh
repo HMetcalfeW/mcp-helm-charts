@@ -163,7 +163,7 @@ sign() { # PREFLIGHT DIR, OUTPUT DIR, CHARTS DIR, LIST, FRESH LIST
   unset keyring_data passphrase
   for entry in $fresh; do
     in_list "$entry" "$list" || fail "fresh chart was not in the preflight: $entry"
-    helm package "$charts/${entry%%=*}" --destination "$work/pairs" --sign --key "$signing_uid" \
+    helm package "$charts/${entry%%=*}" --dependency-update --destination "$work/pairs" --sign --key "$signing_uid" \
       --keyring "$work/private.gpg" --passphrase-file "$work/passphrase" >&2 ||
       fail "Helm signing failed for $entry"
   done

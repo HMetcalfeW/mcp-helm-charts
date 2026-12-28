@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Install every chart with each of its ci/*-values.yaml, run helm test, then uninstall.
+# Install every chart with each of its ci/*-values.yaml, run helm test, then uninstall. Library
+# charts cannot be installed and are skipped; every other chart gets its dependencies built first.
 # With --upgrade-from, install each chart's newest version in that repository instead, upgrade it
 # to the tree and run helm test. Both use ci/install-values.yaml as it was at that version's tag:
 # an upgrading user brings their old values, and the old schema rejects keys added since.
@@ -113,8 +114,15 @@ charts=(charts/*/)
 
 for chart in "${charts[@]}"; do
   chart="${chart%/}"
+  # anchored: only the chart's own type, not a key of the same name further in
+  if grep -Eq "^type:[[:space:]]+[\"']?library[\"']?[[:space:]]*(#.*)?\$" "$chart/Chart.yaml"; then
+    echo "==> ${chart} is a library chart: skipped"
+    continue
+  fi
   values_files=("$chart"/ci/*-values.yaml)
   [[ ${#values_files[@]} -gt 0 ]] || die "${chart} has no ci/*-values.yaml, so it cannot be installed"
+  # built dependencies are not committed, and a stale copy must not be installed
+  helm dependency build --skip-refresh "$chart" || die "helm dependency build failed for ${chart}"
   if [[ -n $repo ]]; then
     upgrade_chart "$chart"
   else
