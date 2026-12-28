@@ -48,12 +48,13 @@ PERMCP_PERSES_SERVER_NATIVE_AUTH_LOGIN=<login>
 PERMCP_PERSES_SERVER_NATIVE_AUTH_PASSWORD=<password>
 ```
 
-Create a Secret from the file, add `existingSecret` to your values file and upgrade:
+Create a Secret from the file:
 
 ```bash
 kubectl create secret generic perses-mcp-credentials --from-env-file=credentials.env
-helm upgrade --install perses-mcp mcp-helm-charts/perses-mcp -f perses-values.yaml --wait
 ```
+
+Name the Secret in your values file:
 
 ```yaml
 # perses-values.yaml
@@ -62,9 +63,17 @@ env:
 existingSecret: perses-mcp-credentials
 ```
 
+Then upgrade:
+
+```bash
+helm upgrade --install perses-mcp mcp-helm-charts/perses-mcp -f perses-values.yaml --wait
+```
+
 ### OAuth client credentials
 
-For a Perses server that signs in through an OIDC or OAuth provider. The server asks for a new token when one expires. Put `PERMCP_PERSES_SERVER_OAUTH_CLIENTID` and `PERMCP_PERSES_SERVER_OAUTH_CLIENTSECRET` in the Secret. The token URL is Perses's own, not your provider's:
+For a Perses server that signs in through an OIDC or OAuth provider. The server asks for a new token when one expires. Put `PERMCP_PERSES_SERVER_OAUTH_CLIENTID` and `PERMCP_PERSES_SERVER_OAUTH_CLIENTSECRET` lines in the file and create the Secret with the command above. In Perses, the user for this account is named after the client ID: bind it to a [role](https://perses.dev/docs/perses/latest/concepts/authorization/) to give it permissions.
+
+Then use this values file. The token URL is Perses's own, not your provider's:
 
 ```yaml
 # perses-values.yaml
@@ -75,13 +84,21 @@ env:
 existingSecret: perses-mcp-credentials
 ```
 
-For an OAuth provider, the path has `oauth` in place of `oidc`.
+For an OAuth provider, the path has `oauth` in place of `oidc`. Then upgrade:
+
+```bash
+helm upgrade --install perses-mcp mcp-helm-charts/perses-mcp -f perses-values.yaml --wait
+```
 
 ### A static token
 
-Put `PERMCP_PERSES_SERVER_AUTHORIZATION_CREDENTIALS=<token>` in the Secret. Use this only to try the server: a Perses token expires (after 15 minutes by default, the `access_token_ttl`), the server cannot renew it, and its requests then fail.
+Use this only to try the server: a Perses token expires (after 15 minutes by default, the `access_token_ttl`), the server cannot renew it, and its requests then fail. Put a `PERMCP_PERSES_SERVER_AUTHORIZATION_CREDENTIALS=<token>` line in the file, then create the Secret, set the values file and upgrade as for [a Perses user](#a-perses-user).
 
-Alternatively, `secrets` in a values file you do not commit makes the chart create the Secret; Helm also stores it in the release record. Never put a password, client secret or token in `env`. After you change your own Secret, run `kubectl rollout restart deployment/perses-mcp`.
+### Change the Secret or the method
+
+`kubectl create secret` fails if the Secret exists: delete it first (`kubectl delete secret perses-mcp-credentials`), or use another name and set it in `existingSecret`. Use the new method's values file and upgrade, then run `kubectl rollout restart deployment/perses-mcp`, which makes the pod read a changed Secret.
+
+Alternatively, `secrets` in a values file you do not commit makes the chart create the Secret; Helm also stores it in the release record. Never put a password, client secret or token in `env`.
 
 ## Who can call the tools
 

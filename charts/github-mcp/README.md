@@ -4,6 +4,8 @@ Runs the [GitHub MCP server](https://github.com/github/github-mcp-server) v2.4.2
 
 ## Install, test, connect
 
+**GitHub Enterprise:** run the two `helm repo` commands, then set [`GITHUB_HOST`](#what-to-set) in place of the `helm install` line, before anyone sends a token.
+
 ```bash
 helm repo add mcp-helm-charts https://hmetcalfew.github.io/mcp-helm-charts
 helm repo update

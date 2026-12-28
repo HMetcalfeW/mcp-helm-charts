@@ -12,7 +12,9 @@
 # env:
 #   JIRA_URL: https://your-site.atlassian.net
 #   CONFLUENCE_URL: https://your-site.atlassian.net/wiki
-#   MCP_ALLOWED_URL_DOMAINS: your-site.atlassian.net  # comma-separated; covers subdomains
+#   # Comma-separated; each entry covers subdomains. It limits redirects too, and upstream's tests
+#   # show Cloud attachment downloads redirected to api.media.atlassian.com.
+#   MCP_ALLOWED_URL_DOMAINS: your-site.atlassian.net,api.media.atlassian.com
 # secrets:  # placeholders, not credentials: each request's own replace them
 #   JIRA_USERNAME: unused
 #   JIRA_API_TOKEN: unused

@@ -4,7 +4,7 @@
 # placeholders on a server of your own.
 env:
   JIRA_URL: https://your-site.atlassian.net
-  MCP_ALLOWED_URL_DOMAINS: your-site.atlassian.net
+  MCP_ALLOWED_URL_DOMAINS: your-site.atlassian.net,api.media.atlassian.com
   ALLOW_GLOBAL_CRED_FALLBACK: "true"
 secrets:
   JIRA_USERNAME: dummy

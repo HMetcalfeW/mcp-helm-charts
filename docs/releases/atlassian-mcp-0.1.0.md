@@ -12,8 +12,9 @@ says, then install this one.
 
 ## Pick how clients sign in
 
-The server loads Jira or Confluence only if it has, at startup, what it needs for that product.
-Otherwise it does not list that product's tools, while the pod stays Ready and `helm test` passes.
+With an `Authorization` header, a product's tools are listed only if the server loaded that product
+at startup, which needs its URL and a credential (a placeholder is enough), or
+`ATLASSIAN_OAUTH_ENABLE`. Without that the pod is still Ready and `helm test` still passes.
 The [chart README](https://github.com/HMetcalfeW/mcp-helm-charts/blob/atlassian-mcp-0.1.0/charts/atlassian-mcp/README.md)
 has the complete values and client headers for:
 
@@ -36,7 +37,7 @@ These values are for Cloud, with each user's own API token. Put your site in
 env:
   JIRA_URL: https://your-site.atlassian.net
   CONFLUENCE_URL: https://your-site.atlassian.net/wiki
-  MCP_ALLOWED_URL_DOMAINS: your-site.atlassian.net
+  MCP_ALLOWED_URL_DOMAINS: your-site.atlassian.net,api.media.atlassian.com
 # Placeholders, not credentials: each request's own replace them.
 secrets:
   JIRA_USERNAME: unused
@@ -46,7 +47,10 @@ secrets:
 ```
 
 Set `MCP_ALLOWED_URL_DOMAINS`: without it, a caller's URL header can point the server at any
-public host. For Cloud, list your own `your-site.atlassian.net`, not all of `atlassian.net`.
+public host. For Cloud, list your own `your-site.atlassian.net`, not all of `atlassian.net`. The
+list also limits redirects, so it names `api.media.atlassian.com`, where upstream's tests show Cloud
+attachment downloads redirected. Upstream warns that listed hosts can also receive credentials on
+redirected requests.
 
 ```bash
 helm repo add mcp-helm-charts https://hmetcalfew.github.io/mcp-helm-charts

@@ -9,7 +9,7 @@ It is **read-only** by default, and each client is meant to send **its own crede
 
 ## Install
 
-**First pick how your clients sign in.** The server loads Jira or Confluence only if it has, at startup, what it needs for that product. Otherwise it does not list that product's tools, while the pod stays Ready and `helm test` passes.
+**First pick how your clients sign in.** With an `Authorization` header, a product's tools are listed only if the server loaded that product at startup, which needs its URL and a credential (a placeholder is enough), or `ATLASSIAN_OAUTH_ENABLE`. Without that the pod is still Ready and `helm test` still passes.
 
 | Choice | Your site and clients | What you set |
 |--------|-----------------------|--------------|
@@ -47,7 +47,7 @@ The Service speaks plain HTTP. Add TLS in front of it before these headers cross
 env:
   JIRA_URL: https://your-site.atlassian.net
   CONFLUENCE_URL: https://your-site.atlassian.net/wiki
-  MCP_ALLOWED_URL_DOMAINS: your-site.atlassian.net
+  MCP_ALLOWED_URL_DOMAINS: your-site.atlassian.net,api.media.atlassian.com
 # Placeholders, not credentials: each request's own replace them.
 secrets:
   JIRA_USERNAME: unused
@@ -76,7 +76,7 @@ env:
   ATLASSIAN_OAUTH_ENABLE: "true"
   JIRA_URL: https://your-site.atlassian.net
   CONFLUENCE_URL: https://your-site.atlassian.net/wiki
-  MCP_ALLOWED_URL_DOMAINS: your-site.atlassian.net
+  MCP_ALLOWED_URL_DOMAINS: your-site.atlassian.net,api.media.atlassian.com
   # Optional: the Cloud ID for a request that names none.
   # ATLASSIAN_OAUTH_CLOUD_ID: replace-with-site-cloud-id
 ```
@@ -143,14 +143,14 @@ Put `KEY=value` lines with real credentials in a file you do not commit, with th
 kubectl create secret generic atlassian-credentials --from-env-file=atlassian.env
 ```
 
-This file is complete for Cloud. For Server or Data Center, use your own URLs and domain. Keep no `secrets` block from another choice.
+This file is complete for Cloud. For Server or Data Center, use your own URLs and list only your own domains. Keep no `secrets` block from another choice.
 
 ```yaml
 # atlassian-values.yaml
 env:
   JIRA_URL: https://your-site.atlassian.net
   CONFLUENCE_URL: https://your-site.atlassian.net/wiki
-  MCP_ALLOWED_URL_DOMAINS: your-site.atlassian.net
+  MCP_ALLOWED_URL_DOMAINS: your-site.atlassian.net,api.media.atlassian.com
   ALLOW_GLOBAL_CRED_FALLBACK: "true"
 existingSecret: atlassian-credentials
 helmTest:
@@ -176,9 +176,12 @@ Any other secret value belongs in the Secret too, never in `env`: an OAuth clien
 
 ## The allowed domains
 
-**Set `MCP_ALLOWED_URL_DOMAINS`.** A caller can name a site in a request header, and without this setting that header can point the server at any public host. It takes a comma-separated list, and each entry covers that host and every subdomain of it: `example.com` covers `jira.example.com` ([the matching code](https://github.com/sooperset/mcp-atlassian/blob/v0.25.2/src/mcp_atlassian/utils/urls.py#L274-L303)).
+**Set `MCP_ALLOWED_URL_DOMAINS`.** It limits the sites a caller can name in a request header, and the hosts the server follows a redirect to. Without it, a header can point the server at any public host. It takes a comma-separated list, and each entry covers that host and every subdomain of it: `example.com` covers `jira.example.com` ([the matching code](https://github.com/sooperset/mcp-atlassian/blob/v0.25.2/src/mcp_atlassian/utils/urls.py#L274-L303)).
 
 - For Cloud, name your site, such as `your-site.atlassian.net`. `atlassian.net` would admit every site under it, not only yours.
+- Cloud also needs `api.media.atlassian.com`: upstream's tests for [Jira](https://github.com/sooperset/mcp-atlassian/blob/v0.25.2/tests/unit/jira/test_attachments.py) and [Confluence](https://github.com/sooperset/mcp-atlassian/blob/v0.25.2/tests/unit/confluence/test_attachments.py) show attachment downloads redirected there. This has not been tried here against Cloud.
+- Upstream [warns](https://github.com/sooperset/mcp-atlassian/blob/v0.25.2/docs/http-transport.mdx) that listed hosts can also receive credentials on redirected requests, so list only hosts you trust.
+- A `not in allowed domains` error names the host to consider. For a failed attachment download, look in `kubectl logs deployment/atlassian-mcp`: the tool only reports that it failed.
 - A listed host name may resolve to a private network address. A header that writes a private IP address is still refused, and so are loopback, link-local and cloud metadata addresses.
 - For a scoped Cloud API token, upstream also reads `ATLASSIAN_CLOUD_ID`, and the URLs are then optional. This chart is not tested with it.
 
@@ -207,6 +210,7 @@ The server needs to reach:
 
 - cluster DNS;
 - your Jira and Confluence sites, on the port in their URLs;
+- for Cloud attachment downloads, `api.media.atlassian.com` on port 443;
 - the site a caller names in a URL header, which `MCP_ALLOWED_URL_DOMAINS` limits.
 
 The hosts used with `ATLASSIAN_CLOUD_ID` or OAuth were not checked, so allow and test them yourself. The startup update check, which calls PyPI, is off. Egress is open unless you set `networkPolicy.egress`; if you do, include DNS.

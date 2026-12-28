@@ -176,7 +176,7 @@ tests:
     set: &cloudApiToken
       env.JIRA_URL: https://your-site.atlassian.net
       env.CONFLUENCE_URL: https://your-site.atlassian.net/wiki
-      env.MCP_ALLOWED_URL_DOMAINS: your-site.atlassian.net
+      env.MCP_ALLOWED_URL_DOMAINS: your-site.atlassian.net,api.media.atlassian.com
       secrets:
         JIRA_USERNAME: unused
         JIRA_API_TOKEN: unused
@@ -205,7 +205,7 @@ tests:
             FASTMCP_CHECK_FOR_UPDATES: "off"
             JIRA_URL: https://your-site.atlassian.net
             CONFLUENCE_URL: https://your-site.atlassian.net/wiki
-            MCP_ALLOWED_URL_DOMAINS: your-site.atlassian.net
+            MCP_ALLOWED_URL_DOMAINS: your-site.atlassian.net,api.media.atlassian.com
 
   - it: should still expect 401 from the helm test with placeholders
     template: templates/helm-test.yaml
