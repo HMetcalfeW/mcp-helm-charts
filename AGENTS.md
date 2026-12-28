@@ -199,6 +199,7 @@ the mode and the pins.
 - Never guess or fabricate a tag, digest, URL, version, environment variable or flag. Verify
   it from the registry and the upstream repository, and record the source.
 - If a fact cannot be verified, stop and say so.
+- An exception to the weekly image scan goes in `.github/image-scan-exceptions.yaml`.
 
 ## 8. Secrets
 
