@@ -58,7 +58,7 @@ Set these under `env` if your server differs from the defaults. [The server's RE
 | `CLICKHOUSE_VERIFY` | `true` | `"false"` turns off certificate verification; not for production |
 | `CLICKHOUSE_CA_CERT` | none | Path to a PEM bundle for a private CA, mounted with `extraVolumes` and `extraVolumeMounts` |
 
-Keep `replicaCount` at 1 and autoscaling off. A client that speaks an MCP version [before 2026-07-28](https://github.com/ClickHouse/mcp-clickhouse/blob/c74bee9eb369dd90f446ef4e2222d5839e969850/README.md#L12-L14) opens a session in one pod's memory, and a second pod answers it `404 Session not found`.
+Keep `replicaCount` at 1 and autoscaling off. A client that speaks an MCP version [before 2026-07-28](https://github.com/ClickHouse/mcp-clickhouse/blob/c74bee9eb369dd90f446ef4e2222d5839e969850/README.md#L11-L13) opens a session in one pod's memory, and a second pod answers it `404 Session not found`.
 
 **Pass your values file with `-f` on every `helm upgrade`.** An upgrade that sets any value without it drops what the file holds.
 
