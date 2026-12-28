@@ -22,12 +22,19 @@ commands and git rules. Do the work in a git worktree of its own.
    - **Breaking** (a value renamed or removed, a default changed in a way that changes
      behaviour, a rendered resource renamed): while the chart is `0.y.z` bump the **minor**
      and call out the break in the changelog and the PR; from `1.0.0` bump the **major**.
-2. **`appVersion` changes only with the default image.** When the default `image.tag`
-   changes, run `verify-upstream` for the new tag, take `appVersion` and the tag from its
-   block, keep the pin by tag and digest, bump the chart `version` too, and update
-   `artifacthub.io/images`. Never change `appVersion` without the image, and never pick a tag
-   from memory. Edit a product chart's pin in its own `values.yaml`, never in a preset, then
-   run `make sync-shared-chart-files`.
+2. **`appVersion` changes only with the default image.** To move a pinned server image or
+   the `supergateway` image to a newer tag, run `verify-upstream` for that tag, then, on a
+   tree with no uncommitted chart, release note or root `README.md` changes, run
+   `bash scripts/update-chart-image.sh <repository> <tag> <digest>` with the tag and digest
+   from its block. It moves the pin in every chart that uses it, bumps the versions and locks,
+   and writes the changelogs, release notes, generated files and the `README.md` rows and
+   version examples, or says why not and changes nothing. Read each line it prints, which still
+   names an old version, and edit it only after checking what it claims against the new one.
+   For a security fix, add what step 3 asks for. A change it does not make, such as a new major
+   version, is by hand: keep the pin by tag and digest, take `appVersion` from the tag, bump
+   the chart `version`, update `artifacthub.io/images`, edit a product chart's pin in its own
+   `values.yaml`, never in a preset, and run `make sync-shared-chart-files`. Never change
+   `appVersion` without the image, and never pick a tag from memory.
 3. **Rewrite `artifacthub.io/changes` for this version only.** Replace the old entries;
    do not append to them. Use the structured form, one entry per change:
 
@@ -96,7 +103,8 @@ One PR carries all of it, so no chart version is ever packaged with two differen
 
 Run `helm dependency update` only for a chart whose pin changes: it rewrites `Chart.lock`,
 which is a change to the chart. A new `supergateway` pin is a library change, and the
-`helm test` image in each product chart's `artifacthub.io/images` changes with it.
+`helm test` image in each product chart's `artifacthub.io/images` changes with it;
+`scripts/update-chart-image.sh` (step 2) does all of this.
 
 ## What happens after
 
