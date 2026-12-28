@@ -137,6 +137,40 @@ row 0 '' "4.6.0-uvx $(sha a)" 'page "$list" "$(tags 4.5.0-uvx 4.6.0-uvx 4.7.0 4.
   4.7.0-rc.1-uvx v4.7.0-uvx uvx)"; digest 4.6.0-uvx a' ghcr.io/o/i:4.5.0-uvx
 row 0 '' "1.3.0 $(sha a)" 'page "$list" "$(tags 1.2.0 1.3.0 v1.4.0 1.4.0-uvx)"; digest 1.3.0 a' ghcr.io/o/i:1.2.0
 
+# A dated pin: each higher version once, at its earliest date, whatever the list's order; no later date of
+# the pinned version, no lower version and no tag without a date. Only the digests of those are asked for.
+dated=ghcr.io/o/i:3.6.0-2026-12-28
+row 0 '' "3.6.1-2026-12-30 $(sha a)${nl}3.10.0-2027-01-31 $(sha b)" 'page "$list" "$(tags 3.10.0-2027-02-02 \
+  3.6.1-2027-01-01 3.6.0-2026-12-28 3.6.0-2026-12-29 3.6.0-2027-01-05 3.5.0-2027-01-05 3.10.0-2027-01-31 \
+  3.6.1-2026-12-30 3.10.0-2027-02-01 3.6.1-2026-12-31 3.7.0 3.8.0-uvx v3.9.0-2027-01-01 latest 3.6.0)"
+  digest 3.6.1-2026-12-30 a; digest 3.10.0-2027-01-31 b' "$dated"
+check 'one digest for each version' '[[ $(grep -c ^HEAD calls) -eq 2 ]]'
+# the earliest date across pages
+row 0 '' "3.7.0-2027-01-01 $(sha a)" 'page "$list" "$(tags 3.6.0-2026-12-28 3.7.0-2027-01-02)" \
+  "link: </v2/o/i/tags/list?last=x>; rel=\"next\""
+  page "https://ghcr.io/v2/o/i/tags/list?last=x" "$(tags 3.7.0-2027-01-01)"; digest 3.7.0-2027-01-01 a' "$dated"
+# a later date of the pinned version is no release, and neither is an earlier one
+row 0 '' '' 'page "$list" "$(tags 3.6.0-2026-12-27 3.6.0-2026-12-28 3.6.0-2026-12-29 3.6.0-2027-01-01)"' "$dated"
+check 'no HEAD' '! grep -q ^HEAD calls'
+# the ends of the months and days
+row 0 '' "3.7.0-2027-01-01 $(sha a)${nl}3.8.0-2027-12-31 $(sha b)" 'page "$list" \
+  "$(tags 3.6.0-2026-12-28 3.7.0-2027-01-01 3.8.0-2027-12-31)"; digest 3.7.0-2027-01-01 a
+  digest 3.8.0-2027-12-31 b' "$dated"
+# a date of another shape is no date: the newest version has only such, and none is the earliest of another
+row 0 '' "3.7.0-2027-01-09 $(sha a)" 'page "$list" "$(tags 3.6.0-2026-12-28 3.7.0-2027-00-01 3.7.0-2027-01-00 \
+  3.7.0-2027-01-09 3.8.0-20270101 3.8.0-2027-13-01 3.8.0-2027-00-10 3.8.0-2027-01-32 3.8.0-2027-01-00 \
+  3.8.0-2027-1-05 3.8.0-27-01-05 3.8.0-2027-01-05-r1 3.8.0-2027-01-05-uvx 3.8.0-2027-01-05.1 3.8.0-r1 3.8.0)"
+  digest 3.7.0-2027-01-09 a' "$dated"
+# with a leading v, only dated tags that have it
+row 0 '' "v3.7.0-2027-01-02 $(sha a)" 'page "$list" "$(tags v3.6.0-2026-12-28 v3.7.0-2027-01-02 3.8.0-2027-01-01)"
+  digest v3.7.0-2027-01-02 a' ghcr.io/o/i:v3.6.0-2026-12-28
+# a pin without a date never lists a dated tag
+row 0 '' '' 'page "$list" "$(tags v1.2.0 v1.3.0-2026-12-28)"'
+row 0 '' '' 'page "$list" "$(tags 4.5.0-uvx 4.6.0-2026-12-28 4.6.0-uvx-2026-12-28 4.6.0-2026-12-28-uvx)"' \
+  ghcr.io/o/i:4.5.0-uvx
+# the pinned date itself must be listed
+row 1 'does not have the pinned tag' '' 'page "$list" "$(tags 3.6.0-2026-12-29 3.6.0)"' "$dated"
+
 # the second page is followed, by a relative link or one to the same host
 for link in '</v2/o/i/tags/list?last=v1.2.0&n=1000>; rel="next"' \
   '<https://ghcr.io/v2/o/i/tags/list?last=v1.2.0&n=1000>; rel=next'; do
@@ -230,6 +264,11 @@ for ref in ghcr.io/O/i:v1.2.0 ghcr.io/o/../i:v1.2.0 'ghcr.io/o/i?x=1:v1.2.0' 'gh
   check "$ref: no request" '[[ ! -s calls ]]'
 done
 row 1 'usage:' '' ':' ghcr.io/o/i:v1.2.0 extra
+for tag in 3.6.0-2026-13-01 3.6.0-2026-00-01 3.6.0-2026-01-00 3.6.0-2026-01-32 3.6.0-20261228 3.6.0-2026-12 \
+  3.6.0-26-12-28 3.6.0-2026-12-28-r1 3.6.0-2026-12-28-uvx 3.6.0-uvx-2026-12-28 3.6-2026-12-28 3.6.0-r1; do
+  row 1 'the tag is not' '' ':' "ghcr.io/o/i:$tag"
+  check "$tag: no request" '[[ ! -s calls ]]'
+done
 
 # The workflow's step: each image once, one that fails stops no other and fails the step.
 workflow="$root/.github/workflows/chart-image-updates.yaml"

@@ -5,7 +5,10 @@
 # digest: delete it, or keep it to skip the version. With nothing newer, every such issue is closed.
 # A tag newer than the pin that a "Prepared:" line on the issue offers and that is not listed any more was
 # withdrawn: a comment says not to merge its branch, once for each distinct text, before any close.
-# Reads "<tag> <digest>" lines, as list-image-releases.sh prints them, on stdin. Prints
+# The pin is [v]X.Y.Z, with or without a suffix: lower-case letters, or the date of a build, -<yyyy-mm-dd>.
+# A release has the pin's shape, any date for a dated pin, and higher X.Y.Z. The list holds one date for
+# each version, so an offered date that gave way to another date of its version was withdrawn too.
+# Reads "<tag> <digest>" lines, as list-image-releases.sh prints them, one for each X.Y.Z, on stdin. Prints
 # "ready <tag> <digest>" for the newest tag of the pin's major that has waited long enough at NOW (seconds
 # since 1970), and nothing when there is none. A newer major is recorded for the maintainer, never ready.
 # Anyone can open an issue or comment: only an open issue with exactly this title that the workflow token
@@ -30,11 +33,16 @@ now="$3"
 part='[a-z0-9]+([._-]+[a-z0-9]+)*'
 [[ $repository =~ ^$part(/$part)*$ ]] || fail 'not a repository name'
 number_re='(0|[1-9][0-9]{0,8})'
-[[ $pin =~ ^(v?)$number_re\.$number_re\.$number_re(-[a-z]+)?$ ]] || fail 'the pinned tag is not [v]X.Y.Z[-suffix]'
+date_re='[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])'
+[[ $pin =~ ^(v?)$number_re\.$number_re\.$number_re(-[a-z]+|-$date_re)?$ ]] ||
+  fail 'the pinned tag is not [v]X.Y.Z, [v]X.Y.Z-<letters> or [v]X.Y.Z-<yyyy-mm-dd>'
+prefix="${BASH_REMATCH[1]}"
 pin_major="${BASH_REMATCH[2]}"
 pin_minor="${BASH_REMATCH[3]}"
 pin_patch="${BASH_REMATCH[4]}"
-tag_re="${BASH_REMATCH[1]}$number_re\.$number_re\.$number_re${BASH_REMATCH[5]:-}"
+suffix="${BASH_REMATCH[5]:-}"
+[[ $suffix != -[0-9]* ]] || suffix="-$date_re"
+tag_re="$prefix$number_re\.$number_re\.$number_re$suffix"
 line_re="^($tag_re) (sha256:[0-9a-f]{64})\$"
 tag_re="^$tag_re\$"
 [[ $now =~ ^[1-9][0-9]{0,11}$ ]] || fail 'the time is not in seconds since 1970'
@@ -52,9 +60,10 @@ while IFS= read -r line || [[ -n $line ]]; do
   major="${BASH_REMATCH[2]}"
   minor="${BASH_REMATCH[3]}"
   patch="${BASH_REMATCH[4]}"
-  digest="${BASH_REMATCH[5]}"
+  # the last word: a date in the tag has groups of its own, so the digest has no fixed number
+  digest="${line##* }"
   newer "$major" "$minor" "$patch" || fail "$tag is not newer than $pin"
-  [[ $releases != *" $tag sha256:"* ]] || fail "$tag is listed twice"
+  [[ $'\n'$releases != *$'\n'"$major $minor $patch "* ]] || fail "$tag: $major.$minor.$patch is listed twice"
   releases+="$major $minor $patch $tag $digest"$'\n'
 done
 releases="$(printf '%s' "$releases" | sort -k1,1n -k2,2n -k3,3n)"
@@ -103,7 +112,8 @@ say_withdrawn() { # NUMBER
     | capture("\\APrepared: `(?<tag>[A-Za-z0-9._-]+)` `(?<digest>sha256:[0-9a-f]{64})` on `(?<branch>update/[a-z0-9]+(-[a-z0-9]+)*-[0-9]+\\.[0-9]+\\.[0-9]+)`(\\r?\\n|\\z)")
     | "\(.tag) \(.digest) \(.branch)"' <<<"$comments" | sort -u)" || fail "cannot read the offers on issue $1"
   while read -r tag digest branch <&4; do
-    # the listing holds every newer tag of the pin's shape, so one that it lacks is gone
+    # the listing holds every newer version of the pin's shape, so a tag that it lacks is gone, or, when
+    # dated, gave way to another date
     [[ $tag =~ $tag_re ]] || continue
     newer "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" || continue
     [[ $releases != *" $tag sha256:"* ]] || continue

@@ -5,6 +5,9 @@
 # complete; on a refusal or a failure ROOT is left as it was. Makes no network request and does not
 # verify the tag or digest. Prints each remaining mention of an old version, and each comment line it
 # moved to the new image as a source, for a person to check.
+# <tag> has the pinned tag's shape and a higher X.Y.Z: the same leading "v" or none, and the same suffix or
+# none. A suffix that is the date of a build, -<yyyy-mm-dd>, may be any date, but the pin and <tag> both
+# have one; the date alone never makes a tag newer.
 # The same refusal prints the same text every time: its caller posts each distinct one once.
 # Usage: scripts/update-chart-image.sh <repository> <tag> <digest> [ROOT]   (ROOT defaults to .)
 set -euo pipefail
@@ -30,6 +33,8 @@ AREAS = ['charts', NOTES, 'README.md'].freeze
 SOURCES = %r{\Acharts/(?!#{LIBRARY}/)[^/]+/(?:Chart\.yaml|values\.yaml|(?:ci|tests)/[^/]+\.yaml)\z}
 # an optional v, three numbers and an optional suffix
 TAG = /\A(v?)(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z][0-9A-Za-z._-]*)?\z/
+# a suffix that is the date of a build, -<yyyy-mm-dd>
+DATE = /\A-\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])\z/
 CHART_VERSION = /\A(\d+)\.(\d+)\.(\d+)\z/
 
 BASH, SCRIPTS, *ARGS = ARGV
@@ -145,7 +150,9 @@ end
 def upstream_level(old_tag, new_tag)
   old = TAG.match(old_tag.to_s) or refuse("the pinned tag #{old_tag.inspect} is not a version this script reads")
   new = TAG.match(new_tag)
-  unless new && new[1] == old[1] && new[5] == old[5]
+  # dates may differ; every other suffix, and the lack of one, has to be the same
+  suffix = ->(match) { DATE.match?(match[5].to_s) ? :date : match[5] }
+  unless new && new[1] == old[1] && suffix.call(new) == suffix.call(old)
     refuse("tag #{new_tag.inspect} does not have the shape of the pinned #{old_tag.inspect}")
   end
   from, to = [old, new].map { |match| match.values_at(2, 3, 4).map(&:to_i) }

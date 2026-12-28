@@ -204,6 +204,25 @@ snapshot() {
   } | sort) 2>&1
 }
 
+# pin_as TAG: the plain chart pins TAG in place of its tag, as a chart pins a server that rebuilds its
+# version tags; the README keeps what it says about the version alone
+pin_as() {
+  ruby -e 'repository, from, to, *paths = ARGV
+    paths.each do |path|
+      text = File.read(path)
+      text = text.gsub("#{repository}:#{from}") { "#{repository}:#{to}" }.gsub("#{from}@") { "#{to}@" }
+                 .gsub(/^(appVersion: "?)#{Regexp.escape(from)}(?="?$)/) { $1 + to }
+      File.write(path, text)
+    end' "$atlas" "$atlas_tag" "$1" README.md charts/"$plain_chart"/{Chart.yaml,values.yaml,README.md} \
+    charts/"$plain_chart"/{ci,tests}/*.yaml
+}
+# and names the version without its date in a comment and in its README
+rebuilt() {
+  pin_as "$1"
+  echo "# $atlas_tag itself is rebuilt daily" >>"charts/$plain_chart/values.yaml"
+  echo "The server is $atlas_tag." >>"charts/$plain_chart/README.md"
+}
+
 # ── Refusals ─────────────────────────────────────────────────────────────────
 rows=0
 
@@ -311,6 +330,30 @@ refuse 'is not newer' \
    && commit_edit $atlas_chart/Chart.yaml '\"$atlas_tag\"' '\"2.0.0\"'" "$atlas" 1.9.9 "$new"
 refuse 'is a new major version' ':' "$perses" "$(bump "$perses_tag" major)" "$new"
 refuse 'is the digest already pinned' ':' "$perses" "$next" "$perses_digest"
+
+# a pin with the date of a build
+on_date="$atlas_tag-2026-12-28"
+next_atlas="$(bump "$atlas_tag" patch)"
+# the date alone makes no newer tag
+for date in 2026-12-29 2027-01-31 2026-01-01; do
+  refuse 'is not newer' "pin_as $on_date; commit" "$atlas" "$atlas_tag-$date" "$new"
+done
+refuse 'is not newer' "pin_as $on_date; commit" "$atlas" "$(bump "$atlas_tag" older)-2027-01-02" "$new"
+refuse 'is a new major version' "pin_as $on_date; commit" "$atlas" "$(bump "$atlas_tag" major)-2027-01-02" "$new"
+refuse 'is the digest already pinned' "pin_as $on_date; commit" "$atlas" "$next_atlas-2027-01-02" "$atlas_digest"
+# from dated to undated and back
+for tag in "$next_atlas" "$next_atlas-r1" "$next_atlas-uvx" "v$next_atlas-2027-01-02" "$next_atlas-20270102" \
+  "$next_atlas-2027-13-01" "$next_atlas-2027-00-01" "$next_atlas-2027-01-00" "$next_atlas-2027-01-32" \
+  "$next_atlas-2027-01-02-r1"; do
+  refuse "$shape" "pin_as $on_date; commit" "$atlas" "$tag" "$new"
+done
+refuse "$shape" ':' "$atlas" "$next_atlas-2027-01-02" "$new"
+refuse "$shape" ':' "$gateway" "$(bump "${gateway_tag%%-*}" patch)-2027-01-02" "$new"
+# what only looks like a date is a suffix like any other, which has to be the same
+for suffix in 20261228 2026-13-01 2026-12-28-r1; do
+  refuse "$shape" "pin_as $atlas_tag-$suffix; commit" "$atlas" "$next_atlas-2027-01-02" "$new"
+done
+refuse "$shape" "pin_as $atlas_tag-20261228; commit" "$atlas" "$next_atlas-20270102" "$new"
 
 # what has to be written
 refuse 'already exists' "echo x >docs/releases/$preset_chart-$(bump "$(version "$preset_chart")" patch).md; commit" \
@@ -694,15 +737,15 @@ puts @failed
 exit @failed.empty? ? 0 : 1
 RUBY
 
-# update NAME REPOSITORY OLDTAG OLDDIGEST LEVEL MOVED [PREPARE]: run the script on a copy of the tree
-# and check every file it changed. PREPARE is applied and committed first.
+# update NAME REPOSITORY OLDTAG OLDDIGEST LEVEL MOVED [PREPARE [NEWTAG]]: run the script on a copy of the
+# tree and check every file it changed. PREPARE is applied and committed first.
 update() {
   local case_name="$1" repository="$2" old="$3" digest="$4" level="$5" moved="$6" prepare="${7:-}" dir tag out got=0
   dir="$tmp/$case_name"
   cp -R "$base" "$dir"
   if [[ -n $prepare ]]; then (cd "$dir" && eval "$prepare" && commit); fi
   cp -R "$dir" "$dir.before"
-  tag="$(bump "$old" "$level")"
+  tag="${8:-$(bump "$old" "$level")}"
   (cd "$dir" && TMPDIR="$tmp/scratch" "$BASH" "$script" "$repository" "$tag" "$new" >"$dir.list" 2>"$dir.err") || got=$?
   if [[ $got != 0 ]]; then
     fail "$case_name: exit $got: $(cat "$dir.err")"
@@ -749,7 +792,28 @@ for level in patch minor; do
 done
 throttle
 update security "$perses" "$perses_tag" "$perses_digest" patch "$(moved patch "${preset_moves[@]}")" "$flag" &
+# a dated pin: to a later date, and to a higher version built on an earlier one
+for level in patch minor; do
+  date=2027-01-31
+  [[ $level == patch ]] || date=2026-01-01
+  throttle
+  update "dated-$level" "$atlas" "$on_date" "$atlas_digest" "$level" "$(moved "$level" "${plain_moves[@]}")" \
+    "rebuilt $on_date" "$(bump "$atlas_tag" "$level")-$date" &
+done
 wait
+
+# appVersion is the whole new tag, and the lines that name the version without its date are listed
+for level in patch minor; do
+  case_name="dated-$level"
+  date=2027-01-31
+  [[ $level == patch ]] || date=2026-01-01
+  want="$(bump "$atlas_tag" "$level")-$date"
+  got="$(value "$tmp/dated-$level/$atlas_chart/Chart.yaml" appVersion)" || got=''
+  [[ $got == "$want" ]] || fail "$case_name: appVersion '$got', not '$want'"
+  for line in "values.yaml:[0-9]*: # $atlas_tag itself is rebuilt daily" "README.md:[0-9]*: The server is $atlas_tag."; do
+    grep -qx "$atlas_chart/$line" "$tmp/dated-$level.list" || fail "$case_name: not listed: $line"
+  done
+done
 
 # the whole text of one note, and a change outside charts/, docs/releases/ and README.md is no obstacle
 case_name=note
@@ -821,4 +885,4 @@ if [[ -n $(ls -A "$tmp/failed") ]]; then
   echo "test-update-chart-image: $(cat "$tmp"/failed/* | grep -c '^FAIL') failed"
   exit 1
 fi
-echo "test-update-chart-image: all passed ($rows refusals, 7 updates)"
+echo "test-update-chart-image: all passed ($rows refusals, 9 updates)"
