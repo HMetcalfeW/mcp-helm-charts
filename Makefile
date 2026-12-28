@@ -64,6 +64,20 @@ check-skills: ## Test the skill checker, then check .agents/skills and .claude/s
 	bash scripts/tests/test-check-skills.sh
 	bash scripts/check-skills.sh
 
+# ── Shared Chart Files ───────────────────────────────────────────────────────
+.PHONY: sync-shared-chart-files
+sync-shared-chart-files: ## Copy the files every chart shares from their sources
+	bash scripts/sync-shared-chart-files.sh
+
+.PHONY: check-shared-chart-files
+check-shared-chart-files: ## Test the sync script, then check that the shared chart files are in step
+	bash scripts/tests/test-sync-shared-chart-files.sh
+	bash scripts/sync-shared-chart-files.sh --check
+
+.PHONY: test-product-chart-values
+test-product-chart-values: ## Test product chart values with the helm binary
+	bash scripts/tests/test-product-chart-values.sh
+
 # ── Preset Check ─────────────────────────────────────────────────────────────
 .PHONY: check-presets
 check-presets: chart-dependencies ## Test the preset checker, then lint, render and check every chart preset
@@ -138,7 +152,7 @@ kind-teardown: ## Delete kind test cluster
 
 # ── CI ───────────────────────────────────────────────────────────────────────
 .PHONY: ci
-ci: lint test test-mcp-check test-alias test-install-charts test-list-unpublished-charts test-summarize-unpublished-charts test-publish-chart-oci test-package-unpublished-charts test-chart-provenance test-set-release-notes check-skills check-presets check-release-notes ## Run lint + unit + script + skill + preset + release notes checks (CI shortcut)
+ci: lint test test-mcp-check test-alias check-shared-chart-files test-product-chart-values test-install-charts test-list-unpublished-charts test-summarize-unpublished-charts test-publish-chart-oci test-package-unpublished-charts test-chart-provenance test-set-release-notes check-skills check-presets check-release-notes ## Run lint + unit + script + skill + preset + shared file + release notes checks (CI shortcut)
 
 # ── Help ─────────────────────────────────────────────────────────────────────
 .PHONY: help
