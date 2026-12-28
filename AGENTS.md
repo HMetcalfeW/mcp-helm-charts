@@ -47,7 +47,7 @@ make test-report-scheduled-failure   # test the script that opens and closes a f
 make test-list-image-releases        # test the script that lists newer releases of a pinned image (needs jq and ruby)
 make test-record-image-release       # test the script that records each release on an issue (needs jq and ruby)
 make test-propose-image-update       # test the script that puts an image update on a branch (needs git, jq and ruby)
-make test-update-chart-image         # test the script that moves every chart to a new image
+make test-update-chart-image         # test the script that moves every chart to a new image (needs helm, git and ruby)
 make check-skills                    # test the skill checker, then check the skills and agent instructions (needs ruby)
 make check-presets                   # test the preset checker, then lint, render and check every chart preset (needs ruby)
 make check-release-notes             # test the notes checker, then check each chart version has release notes (needs ruby)
@@ -211,7 +211,8 @@ the mode and the pins.
 - Never guess or fabricate a tag, digest, URL, version, environment variable or flag. Verify
   it from the registry and the upstream repository, and record the source.
 - If a fact cannot be verified, stop and say so.
-- An exception to the weekly image scan goes in `.github/image-scan-exceptions.yaml`.
+- An exception to the weekly image scan goes in `.github/image-scan-exceptions.yaml`, for the one
+  `<repository>:<tag>` it was reviewed for.
 
 ## 8. Secrets
 
