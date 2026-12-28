@@ -41,6 +41,13 @@ make test-publish-chart-oci          # test the script that publishes and signs 
 make test-package-unpublished-charts  # test the script that packages what the release workflow uploads (needs ruby)
 make test-chart-provenance           # test Helm signing and provenance metadata (needs gpg and ruby)
 make test-set-release-notes          # test the script that sets each GitHub release's notes (needs ruby)
+make test-check-chart-images         # test the script the weekly checks scan and compare the pinned images with (needs ruby and jq)
+make test-list-chart-images          # test the script the weekly checks list the pinned images with (needs ruby)
+make test-report-scheduled-failure   # test the script that opens and closes a failed scheduled check's issue (needs jq)
+make test-list-image-releases        # test the script that lists newer releases of a pinned image (needs jq and ruby)
+make test-record-image-release       # test the script that records each release on an issue (needs jq and ruby)
+make test-propose-image-update       # test the script that puts an image update on a branch (needs git, jq and ruby)
+make test-update-chart-image         # test the script that moves every chart to a new image (needs helm, git and ruby)
 make check-skills                    # test the skill checker, then check the skills and agent instructions (needs ruby)
 make check-presets                   # test the preset checker, then lint, render and check every chart preset (needs ruby)
 make check-release-notes             # test the notes checker, then check each chart version has release notes (needs ruby)
@@ -58,6 +65,10 @@ make kind-teardown                   # deletes that kind cluster
   `make kind-test` pass the chart's `ci/install-values.yaml`. Render native mode with
   `helm template test charts/mcp-server -f charts/mcp-server/ci/native-values.yaml`.
 - Run `make kind-test` and `make kind-teardown` only when the maintainer asks.
+- Two workflows run on a schedule and report failures on an issue: `weekly-checks.yaml` scans the
+  pinned images, compares their tags with the pinned digests and checks Markdown links;
+  `chart-image-updates.yaml` records newer image releases daily and, after 7 days, prepares an
+  update branch with a link that opens the pull request.
 - `.github/workflows/lint-test.yaml` is the authority on tool versions. It pins Helm,
   helm-unittest and Trivy; chart-testing follows the default of the pinned
   `helm/chart-testing-action`. Local versions can differ. A missing tool is a stop: name it
@@ -187,6 +198,11 @@ the mode and the pins.
 - `appVersion` tracks the default image and changes only when the image does. For `mcp-server`
   it is the supergateway version in the default image tag; for a product chart, the server
   image's tag before `@`. The library has none.
+- To move a pinned image to a newer tag, run
+  `bash scripts/update-chart-image.sh <repository> <tag> <digest>`: it writes the versions,
+  locks, changelogs, release notes and generated files for every chart that uses the image,
+  and refuses a new major version. Check each line it prints, which names an old version or cites
+  the image as its source.
 - Set `artifacthub.io/containsSecurityUpdates: "true"` only on a version that fixes a
   security issue, and remove it in the next version unless that one is also a security fix.
 
@@ -196,6 +212,8 @@ the mode and the pins.
 - Never guess or fabricate a tag, digest, URL, version, environment variable or flag. Verify
   it from the registry and the upstream repository, and record the source.
 - If a fact cannot be verified, stop and say so.
+- An exception to the weekly image scan goes in `.github/image-scan-exceptions.yaml`, for the one
+  `<repository>:<tag>` it was reviewed for.
 
 ## 8. Secrets
 

@@ -114,6 +114,36 @@ test-package-unpublished-charts: ## Test the script that packages what a release
 test-chart-provenance: ## Test native Helm signing and verification with disposable GnuPG keys
 	bash scripts/tests/test-chart-provenance.sh
 
+# ── Scheduled Checks ─────────────────────────────────────────────────────────
+.PHONY: test-check-chart-images
+test-check-chart-images: ## Test the script that scans the pinned images and compares their digests (needs ruby and jq)
+	bash scripts/tests/test-check-chart-images.sh
+
+.PHONY: test-list-chart-images
+test-list-chart-images: ## Test the script that lists the images every chart pins (needs ruby)
+	bash scripts/tests/test-list-chart-images.sh
+
+.PHONY: test-report-scheduled-failure
+test-report-scheduled-failure: ## Test the script that keeps an issue for a failed scheduled check (needs jq)
+	bash scripts/tests/test-report-scheduled-failure.sh
+
+# ── Image Updates ────────────────────────────────────────────────────────────
+.PHONY: test-list-image-releases
+test-list-image-releases: ## Test the script that lists newer releases of a pinned image (needs jq and ruby)
+	bash scripts/tests/test-list-image-releases.sh
+
+.PHONY: test-record-image-release
+test-record-image-release: ## Test the script that records each release on an issue (needs jq and ruby)
+	bash scripts/tests/test-record-image-release.sh
+
+.PHONY: test-propose-image-update
+test-propose-image-update: ## Test the script that puts an image update on a branch (needs git, jq and ruby)
+	bash scripts/tests/test-propose-image-update.sh
+
+.PHONY: test-update-chart-image
+test-update-chart-image: ## Test the script that moves every chart to a new image (needs helm, git and ruby)
+	bash scripts/tests/test-update-chart-image.sh
+
 # ── Helm Test Script ─────────────────────────────────────────────────────────
 .PHONY: test-mcp-check
 test-mcp-check: ## Test the mcp-server helm test script against a mock server (needs node)
@@ -152,7 +182,7 @@ kind-teardown: ## Delete kind test cluster
 
 # ── CI ───────────────────────────────────────────────────────────────────────
 .PHONY: ci
-ci: lint test test-mcp-check test-alias check-shared-chart-files test-product-chart-values test-install-charts test-list-unpublished-charts test-summarize-unpublished-charts test-publish-chart-oci test-package-unpublished-charts test-chart-provenance test-set-release-notes check-skills check-presets check-release-notes ## Run lint + unit + script + skill + preset + shared file + release notes checks (CI shortcut)
+ci: lint test test-mcp-check test-alias check-shared-chart-files test-product-chart-values test-install-charts test-list-unpublished-charts test-summarize-unpublished-charts test-publish-chart-oci test-package-unpublished-charts test-chart-provenance test-set-release-notes test-check-chart-images test-list-chart-images test-report-scheduled-failure test-list-image-releases test-record-image-release test-propose-image-update test-update-chart-image check-skills check-presets check-release-notes ## Run lint + unit + script + skill + preset + shared file + release notes checks (CI shortcut)
 
 # ── Help ─────────────────────────────────────────────────────────────────────
 .PHONY: help
