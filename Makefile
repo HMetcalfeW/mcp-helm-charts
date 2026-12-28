@@ -116,11 +116,11 @@ test-chart-provenance: ## Test native Helm signing and verification with disposa
 
 # ── Scheduled Checks ─────────────────────────────────────────────────────────
 .PHONY: test-check-chart-images
-test-check-chart-images: ## Test the script that scans the pinned images and compares their digests (needs jq)
+test-check-chart-images: ## Test the script that scans the pinned images and compares their digests (needs ruby and jq)
 	bash scripts/tests/test-check-chart-images.sh
 
 .PHONY: test-list-chart-images
-test-list-chart-images: ## Test the script that lists the images every chart pins
+test-list-chart-images: ## Test the script that lists the images every chart pins (needs ruby)
 	bash scripts/tests/test-list-chart-images.sh
 
 .PHONY: test-report-scheduled-failure
@@ -141,7 +141,7 @@ test-propose-image-update: ## Test the script that puts an image update on a bra
 	bash scripts/tests/test-propose-image-update.sh
 
 .PHONY: test-update-chart-image
-test-update-chart-image: ## Test the script that moves every chart to a new image
+test-update-chart-image: ## Test the script that moves every chart to a new image (needs helm, git and ruby)
 	bash scripts/tests/test-update-chart-image.sh
 
 # ── Helm Test Script ─────────────────────────────────────────────────────────

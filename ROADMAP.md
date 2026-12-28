@@ -10,7 +10,7 @@ A catalogue of Helm charts for MCP servers: a chart per server, built on the `mc
 
 ## Next
 
-- Automatic pull requests for image updates, a weekly image scan and a check of the published charts.
+- A check of the published charts.
 - More server charts, each from the vendor's or upstream project's own image, after its facts are verified.
 - Removing the `mcp-server` presets, which repeat the values of `github-mcp`, `perses-mcp` and `toolbox-mcp`, in a release of its own.
 - Server images that speak only stdio. A way to run them has been researched but not proven on Linux, so this is not promised.
