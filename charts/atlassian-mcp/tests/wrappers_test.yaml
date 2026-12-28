@@ -1,0 +1,97 @@
+suite: Atlassian templates
+templates:
+  - templates/configmap-files.yaml
+  - templates/configmap.yaml
+  - templates/deployment.yaml
+  - templates/helm-test.yaml
+  - templates/hpa.yaml
+  - templates/httproute.yaml
+  - templates/networkpolicy.yaml
+  - templates/NOTES.txt
+  - templates/pdb.yaml
+  - templates/pvc.yaml
+  - templates/secret.yaml
+  - templates/service.yaml
+  - templates/serviceaccount.yaml
+release:
+  name: test-release
+  namespace: test-ns
+tests:
+  - it: should render every template when every optional object is on
+    set:
+      secrets:
+        JIRA_PERSONAL_TOKEN: dummy
+      config.files:
+        notes.txt: dummy
+      autoscaling.enabled: true
+      podDisruptionBudget.enabled: true
+      networkPolicy.enabled: true
+      httpRoute.enabled: true
+      httpRoute.parentRefs:
+        - name: my-gateway
+      persistence.enabled: true
+      persistence.accessModes: [ReadWriteMany]
+    asserts:
+      - isKind:
+          of: ConfigMap
+        template: templates/configmap-files.yaml
+      - isKind:
+          of: ConfigMap
+        template: templates/configmap.yaml
+      - isKind:
+          of: Deployment
+        template: templates/deployment.yaml
+      - isKind:
+          of: Pod
+        template: templates/helm-test.yaml
+      - isKind:
+          of: HorizontalPodAutoscaler
+        template: templates/hpa.yaml
+      - isKind:
+          of: HTTPRoute
+        template: templates/httproute.yaml
+      - isKind:
+          of: NetworkPolicy
+        template: templates/networkpolicy.yaml
+      - matchRegexRaw:
+          pattern: "MCP endpoint, from inside the cluster"
+        template: templates/NOTES.txt
+      - isKind:
+          of: PodDisruptionBudget
+        template: templates/pdb.yaml
+      - isKind:
+          of: PersistentVolumeClaim
+        template: templates/pvc.yaml
+      - isKind:
+          of: Secret
+        template: templates/secret.yaml
+      - isKind:
+          of: Service
+        template: templates/service.yaml
+      - isKind:
+          of: ServiceAccount
+        template: templates/serviceaccount.yaml
+
+  - it: should render no optional object by default
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: templates/configmap-files.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/hpa.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/httproute.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/networkpolicy.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/pdb.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/pvc.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/secret.yaml

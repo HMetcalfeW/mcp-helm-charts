@@ -1,0 +1,171 @@
+suite: Atlassian values
+templates:
+  - templates/deployment.yaml
+  - templates/configmap.yaml
+  - templates/secret.yaml
+  - templates/helm-test.yaml
+release:
+  name: test-release
+  namespace: test-ns
+tests:
+  - it: should reject a misspelled root key
+    template: templates/deployment.yaml
+    set:
+      replicaCont: 2
+    asserts:
+      - failedTemplate:
+          errorPattern: "(\\(root\\): Additional property replicaCont is not allowed|at '': additional properties 'replicaCont' not allowed)"
+
+  - it: should reject a misspelled nested key
+    template: templates/deployment.yaml
+    set:
+      image.repositry: x
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- image: Additional property repositry is not allowed|at '/image': additional properties 'repositry' not allowed)"
+
+  - it: should reject a value of the wrong type
+    template: templates/deployment.yaml
+    set:
+      replicaCount: two
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)replicaCount\\b"
+
+  - it: should reject supergateway mode without a command
+    template: templates/deployment.yaml
+    set:
+      mode: supergateway
+    asserts:
+      - failedTemplate:
+          errorPattern: "command is required in supergateway mode"
+
+  - it: should reject existingSecret together with secrets
+    template: templates/deployment.yaml
+    set:
+      existingSecret: atlassian-credentials
+      secrets:
+        JIRA_PERSONAL_TOKEN: dummy
+    asserts:
+      - failedTemplate:
+          errorPattern: "set existingSecret or secrets, not both"
+
+  - it: should accept a library value set flat
+    template: templates/deployment.yaml
+    set:
+      replicaCount: 2
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 2
+
+  - it: should merge an env entry with the chart's own
+    template: templates/configmap.yaml
+    set:
+      env.JIRA_URL: https://jira.example.com
+    asserts:
+      - equal:
+          path: data.JIRA_URL
+          value: https://jira.example.com
+      - equal:
+          path: data.READ_ONLY_MODE
+          value: "true"
+      - equal:
+          path: data.MCP_ATLASSIAN_FILES_DIR
+          value: /tmp/files
+
+  - it: should remove the startup probe when it is null
+    template: templates/deployment.yaml
+    set:
+      startupProbe: null
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe
+      - exists:
+          path: spec.template.spec.containers[0].livenessProbe
+
+  # The CI values that give the server one shared account.
+  - it: should put the shared credentials in a Secret
+    template: templates/secret.yaml
+    values:
+      - ../ci/shared-credentials-values.yaml
+    asserts:
+      - isKind:
+          of: Secret
+      - equal:
+          path: data
+          value:
+            JIRA_PERSONAL_TOKEN: ZHVtbXk=
+            CONFLUENCE_PERSONAL_TOKEN: ZHVtbXk=
+
+  - it: should keep the shared credentials out of the ConfigMap
+    template: templates/configmap.yaml
+    values:
+      - ../ci/shared-credentials-values.yaml
+    asserts:
+      - equal:
+          path: data
+          value:
+            READ_ONLY_MODE: "true"
+            HOME: /tmp
+            MCP_ATLASSIAN_FILES_DIR: /tmp/files
+            FASTMCP_HOME: /tmp/fastmcp
+            FASTMCP_CHECK_FOR_UPDATES: "off"
+            JIRA_URL: https://jira.example.com
+            CONFLUENCE_URL: https://confluence.example.com
+            MCP_ALLOWED_URL_DOMAINS: example.com
+            ALLOW_GLOBAL_CRED_FALLBACK: "true"
+
+  - it: should give the container the shared credentials through the Secret alone
+    template: templates/deployment.yaml
+    values:
+      - ../ci/shared-credentials-values.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value:
+            - configMapRef:
+                name: test-release-atlassian-mcp-config
+            - secretRef:
+                name: test-release-atlassian-mcp-secrets
+      - notExists:
+          path: spec.template.spec.containers[0].env
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: [--transport, streamable-http]
+
+  - it: should expect tools from the helm test with a shared account, and hand it no credential
+    template: templates/helm-test.yaml
+    values:
+      - ../ci/shared-credentials-values.yaml
+    asserts:
+      - equal:
+          path: spec.containers[0].env
+          value:
+            - name: MCP_URL
+              value: http://test-release-atlassian-mcp:8000/mcp
+            - name: MCP_EXPECT
+              value: tools
+      - notExists:
+          path: spec.containers[0].envFrom
+
+  - it: should load the user's existingSecret
+    template: templates/deployment.yaml
+    set:
+      existingSecret: atlassian-credentials
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value:
+            - configMapRef:
+                name: test-release-atlassian-mcp-config
+            - secretRef:
+                name: atlassian-credentials
+
+  - it: should create no Secret beside the user's existingSecret
+    template: templates/secret.yaml
+    set:
+      existingSecret: atlassian-credentials
+    asserts:
+      - hasDocuments:
+          count: 0

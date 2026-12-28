@@ -1,0 +1,223 @@
+suite: Atlassian defaults
+templates:
+  - templates/deployment.yaml
+  - templates/service.yaml
+  - templates/helm-test.yaml
+  - templates/secret.yaml
+  - templates/configmap.yaml
+  - templates/NOTES.txt
+release:
+  name: test-release
+  namespace: test-ns
+tests:
+  - it: should run the pinned image with the Streamable HTTP arguments and no credential in them
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/sooperset/mcp-atlassian:0.25.2@sha256:323d53db44e865a498430425e7541d9e4dab629a90443c17816645f9cacc949b
+      - notExists:
+          path: spec.template.spec.containers[0].command
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: [--transport, streamable-http]
+      - equal:
+          path: spec.template.spec.containers[0].ports
+          value:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+
+  - it: should check the port at startup and for liveness, and /healthz for readiness
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.tcpSocket.port
+          value: http
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.tcpSocket.port
+          value: http
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+          value:
+            path: /healthz
+            port: http
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe.httpGet
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe.tcpSocket
+
+  - it: should run one replica with the chart's hardening
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 1
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+
+  - it: should give the server /tmp, an emptyDir, as its only writable path
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 128Mi
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - name: tmp
+              mountPath: /tmp
+
+  - it: should point every writable-path variable under /tmp
+    template: templates/configmap.yaml
+    asserts:
+      - matchRegex:
+          path: data.HOME
+          pattern: ^/tmp(/|$)
+      - matchRegex:
+          path: data.MCP_ATLASSIAN_FILES_DIR
+          pattern: ^/tmp/
+      - matchRegex:
+          path: data.FASTMCP_HOME
+          pattern: ^/tmp/
+      # upstream: the files directory must not be HOME
+      - notEqual:
+          path: data.MCP_ATLASSIAN_FILES_DIR
+          value: /tmp
+
+  # The whole map: read-only, no URL and no credential by default.
+  - it: should set only the read-only, path and update-check variables
+    template: templates/configmap.yaml
+    asserts:
+      - equal:
+          path: data
+          value:
+            READ_ONLY_MODE: "true"
+            HOME: /tmp
+            MCP_ATLASSIAN_FILES_DIR: /tmp/files
+            FASTMCP_HOME: /tmp/fastmcp
+            FASTMCP_CHECK_FOR_UPDATES: "off"
+
+  - it: should load the environment from the ConfigMap alone
+    template: templates/deployment.yaml
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].env
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value:
+            - configMapRef:
+                name: test-release-atlassian-mcp-config
+
+  - it: should create no Secret
+    template: templates/secret.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should stay read-only and keep its paths when the user adds env entries
+    template: templates/configmap.yaml
+    set:
+      env:
+        JIRA_URL: https://jira.example.com
+        CONFLUENCE_URL: https://confluence.example.com
+        MCP_ALLOWED_URL_DOMAINS: example.com
+    asserts:
+      - equal:
+          path: data
+          value:
+            READ_ONLY_MODE: "true"
+            HOME: /tmp
+            MCP_ATLASSIAN_FILES_DIR: /tmp/files
+            FASTMCP_HOME: /tmp/fastmcp
+            FASTMCP_CHECK_FOR_UPDATES: "off"
+            JIRA_URL: https://jira.example.com
+            CONFLUENCE_URL: https://confluence.example.com
+            MCP_ALLOWED_URL_DOMAINS: example.com
+
+  - it: should turn read-only off only when the user sets it
+    template: templates/configmap.yaml
+    set:
+      env.READ_ONLY_MODE: "false"
+    asserts:
+      - equal:
+          path: data.READ_ONLY_MODE
+          value: "false"
+
+  - it: should serve port 8000 from a ClusterIP Service
+    template: templates/service.yaml
+    asserts:
+      - equal:
+          path: spec.type
+          value: ClusterIP
+      - equal:
+          path: spec.ports
+          value:
+            - port: 8000
+              targetPort: http
+              protocol: TCP
+              name: http
+
+  - it: should expect 401 from the helm test, which holds no credential
+    template: templates/helm-test.yaml
+    asserts:
+      - equal:
+          path: spec.containers[0].image
+          value: supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
+      - equal:
+          path: spec.containers[0].env
+          value:
+            - name: MCP_URL
+              value: http://test-release-atlassian-mcp:8000/mcp
+            - name: MCP_EXPECT
+              value: unauthorized
+      - notExists:
+          path: spec.containers[0].envFrom
+
+  - it: should name the endpoint and helm test in the notes
+    template: templates/NOTES.txt
+    asserts:
+      - matchRegexRaw:
+          pattern: "http://test-release-atlassian-mcp\\.test-ns\\.svc\\.cluster\\.local:8000/mcp\\n"
+      - matchRegexRaw:
+          pattern: "helm test test-release -n test-ns"
+
+  - it: should render the CI install values with no credential, expecting 401
+    template: templates/helm-test.yaml
+    values:
+      - ../ci/install-values.yaml
+    asserts:
+      - equal:
+          path: spec.containers[0].env[1].value
+          value: unauthorized
+
+  - it: should create no Secret from the CI install values
+    template: templates/secret.yaml
+    values:
+      - ../ci/install-values.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
