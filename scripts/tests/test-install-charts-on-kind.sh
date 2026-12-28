@@ -31,7 +31,7 @@ done
 echo "$line${HELM_KUBEAPISERVER:+ with HELM_KUBEAPISERVER}" >>"$CALLS"
 if [[ -n ${FAIL_ON:-} && $line == "helm ${FAIL_ON}"* ]]; then exit 1; fi
 case "$1 $2" in
-  'show chart') cat "$3/Chart.yaml" ;;
+  'show chart') if [[ -d $3 ]]; then cat "$3/Chart.yaml"; else cat "$3"; fi ;; # an archive is its Chart.yaml
   'search repo') echo "$SEARCH" ;;
 esac
 SH
@@ -60,6 +60,13 @@ chart() { # chart NAME VALUES...: each values file holds <chart>-<file>
 library() { # library NAME: a library chart, with no ci/ values
   mkdir -p "charts/$1"
   printf 'apiVersion: v2\nname: %s\ntype: library\nversion: 0.2.0\n' "$1" >"charts/$1/Chart.yaml"
+}
+
+archive() { # archive NAME VERSION LINE...: dist/NAME-VERSION.tgz, holding what helm show chart prints
+  local name="$1" version="$2"
+  shift 2
+  mkdir -p dist
+  printf '%s\n' 'apiVersion: v2' "name: $name" "version: $version" "$@" >"dist/${name}-${version}.tgz"
 }
 
 # a repository with one chart, tagged as published 0.1.0, whose tree has moved on
@@ -116,12 +123,16 @@ build_other='helm dependency build --skip-refresh charts/other'
 
 # ── Kube context ─────────────────────────────────────────────────────────────
 for context in prod docker-desktop my-kind-cluster kind KIND-ci ''; do
-  for mode in install upgrade; do
+  for mode in install upgrade archives; do
     label="${mode} refused on context '${context}'"
     fixture
+    archive demo 0.1.0
     export CONTEXT="$context"
-    args=(ns)
-    [[ $mode == install ]] || args=(--upgrade-from "$url" ns)
+    case $mode in
+      install) args=(ns) ;;
+      upgrade) args=(--upgrade-from "$url" ns) ;;
+      archives) args=(--archives dist ns) ;;
+    esac
     run 1 "::error::kube context '${context:-<none>}' is not a kind cluster" "${args[@]}"
     calls
   done
@@ -252,6 +263,11 @@ run 2 'usage:' --wait
 run 2 'usage:' --upgrade-from
 run 2 'usage:' --upgrade-from "$url"
 run 2 'usage:' --upgrade-from '' ns
+run 2 'usage:' --archives
+run 2 'usage:' --archives dist
+run 2 'usage:' --archives '' ns
+run 2 'usage:' --archives dist ns extra
+run 2 'usage:' --upgrade-from "$url" --archives dist ns
 calls
 
 # ── Upgrade ──────────────────────────────────────────────────────────────────
@@ -345,6 +361,113 @@ fixture
 rm charts/demo/ci/install-values.yaml
 run 1 'charts/demo has no ci/*-values.yaml' --upgrade-from "$url" ns
 calls "$add" "$search"
+
+# ── Archives ─────────────────────────────────────────────────────────────────
+show='helm show chart dist/demo-0.1.0.tgz'
+install="helm install ci-1 dist/demo-0.1.0.tgz -f demo-at-tag --wait $flags"
+
+label='an archive is installed with the values of its release tag, and nothing is built'
+fixture
+archive demo 0.1.0
+run 0 '1 releases passed' --archives dist ns
+calls "$show" "$install" "$helm_test" "$uninstall"
+
+label='the tree is not read'
+fixture
+archive demo 0.1.0
+rm -r charts
+run 0 '1 releases passed' --archives dist ns
+calls "$show" "$install" "$helm_test" "$uninstall"
+
+# other has a second values file that is a symlink, as the presets of mcp-server are
+label='every values file of every archive, and a library is skipped'
+fixture
+chart other a
+mkdir charts/other/presets
+echo other-preset >charts/other/presets/x.yaml
+ln -s ../presets/x.yaml charts/other/ci/preset-x-values.yaml
+git add charts/other
+git commit -q -m other
+git tag other-0.3.0
+echo other-preset-in-tree >charts/other/presets/x.yaml
+archive common 0.2.0 'type: library'
+archive demo 0.1.0
+archive other 0.3.0 'type: application'
+run 0 '==> dist/common-0.2.0.tgz is a library chart: skipped' --archives dist ns
+: >"$CALLS"
+run 0 '3 releases passed' --archives dist ns
+calls 'helm show chart dist/common-0.2.0.tgz' \
+  "$show" "$install" "$helm_test" "$uninstall" \
+  'helm show chart dist/other-0.3.0.tgz' \
+  "helm install ci-2 dist/other-0.3.0.tgz -f other-a --wait $flags" \
+  "helm test ci-2 --logs $flags" \
+  "helm uninstall ci-2 --wait $flags" \
+  "helm install ci-3 dist/other-0.3.0.tgz -f other-preset --wait $flags" \
+  "helm test ci-3 --logs $flags" \
+  "helm uninstall ci-3 --wait $flags"
+
+for step in install test uninstall; do
+  label="failed $step of an archive"
+  fixture
+  archive demo 0.1.0
+  export FAIL_ON="$step ci-1"
+  run 1 "helm $step ci-1 failed in namespace ns" --archives dist ns
+  case $step in
+    install) calls "$show" "$install" "${diagnostics[@]}" ;;
+    test) calls "$show" "$install" "$helm_test" "${diagnostics[@]}" ;;
+    uninstall) calls "$show" "$install" "$helm_test" "$uninstall" "${diagnostics[@]}" ;;
+  esac
+done
+
+label='a folder with no archive'
+fixture
+mkdir dist
+touch dist/notes.txt
+run 1 '::error::no chart archive (*.tgz) in dist' --archives dist ns
+calls
+
+label='a folder that does not exist'
+fixture
+run 1 'no chart archive (*.tgz) in nowhere' --archives nowhere ns
+calls
+
+label='only a library: nothing was installed'
+fixture
+archive common 0.2.0 'type: library'
+run 1 'no release was installed' --archives dist ns
+calls 'helm show chart dist/common-0.2.0.tgz'
+
+label='an archive whose tag is missing'
+fixture
+archive demo 0.9.0
+run 1 'cannot unpack charts/demo at tag demo-0.9.0' --archives dist ns
+calls 'helm show chart dist/demo-0.9.0.tgz'
+
+# the tree has values files and the tag has none
+label='no values file at the tag'
+fixture
+git rm -q -r --cached charts/demo/ci
+git commit -q -m 'no values'
+git tag demo-0.4.0
+archive demo 0.4.0
+run 1 'no charts/demo/ci/*-values.yaml at tag demo-0.4.0' --archives dist ns
+calls 'helm show chart dist/demo-0.4.0.tgz'
+
+label='an archive that cannot be read'
+fixture
+archive demo 0.1.0
+export FAIL_ON='show chart'
+run 1 'dist/demo-0.1.0.tgz: cannot read the chart' --archives dist ns
+calls "$show"
+
+for lines in '../demo 0.1.0' 'demo 0.1.0/..' 'demo '; do
+  label="name and version '${lines}'"
+  fixture
+  archive demo 0.1.0
+  printf 'name: %s\nversion: %s\n' "${lines% *}" "${lines#* }" >dist/demo-0.1.0.tgz
+  run 1 "cannot read the chart's name and version" --archives dist ns
+  calls "$show"
+done
 
 if ((failures)); then
   echo "test-install-charts-on-kind: ${failures} failed"

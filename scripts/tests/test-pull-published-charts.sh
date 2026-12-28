@@ -1,0 +1,411 @@
+#!/usr/bin/env bash
+# Tests for scripts/pull-published-charts.sh, with a stub helm that serves a repository from files
+# and hands `package` to the real one. No network.
+# PULLER=/path runs them against another copy, with compare-chart-archives.sh next to it.
+# shellcheck disable=SC2016 # each condition is eval'd by check
+# shellcheck disable=SC2034 # some variables are read only by eval'd conditions
+set -euo pipefail
+
+puller="${PULLER:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/pull-published-charts.sh}"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/pull-published-test.XXXXXX")"
+trap 'rm -rf "$tmp"' EXIT
+failures=0
+url=https://charts.example.com/repo
+
+# the fixture is its own repository, whatever the caller's git settings are
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com
+export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
+
+# stands for the helm settings of whoever runs the script
+export HELM_REPOSITORY_CONFIG="$tmp/user/repositories.yaml" HELM_REPOSITORY_CACHE="$tmp/user/cache"
+mkdir "$tmp/user"
+echo 'the user repositories' >"$HELM_REPOSITORY_CONFIG"
+
+# the scripts use the standard library only, and loading rubygems is most of the suite's time
+export RUBYOPT=--disable-gems
+
+export STATE="$tmp/state"
+REAL_HELM="$(command -v helm)" || {
+  echo 'test-pull-published-charts: helm not found' >&2
+  exit 1
+}
+export REAL_HELM
+
+# The stub logs each call. $STATE/index lists "<name> <version>", oldest first, and $STATE/late what
+# the index gains at read number $LATE_AT. The first $UNREADABLE reads fail.
+mkdir "$tmp/bin" "$tmp/sleep"
+cat >"$tmp/bin/helm" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ $1 != package ]] || exec "$REAL_HELM" "$@"
+echo "helm $*" >>"$STATE/calls"
+reads=0
+[[ ! -f $STATE/reads ]] || reads="$(<"$STATE/reads")"
+case "$1" in
+  repo) # add published URL --force-update
+    echo "$4 $HELM_REPOSITORY_CACHE" >>"$HELM_REPOSITORY_CONFIG"
+    echo "$HELM_REPOSITORY_CONFIG $HELM_REPOSITORY_CACHE" >>"$STATE/settings"
+    echo "$((reads + 1))" >"$STATE/reads"
+    if ((reads < ${UNREADABLE:-0})); then
+      echo "Error: looks like \"$4\" is not a valid chart repository" >&2
+      exit 1
+    fi
+    echo '"published" has been added to your repositories'
+    ;;
+  search) # repo published/ [--versions --devel] -o json
+    all=false
+    [[ $4 != --versions ]] || all=true
+    {
+      cat "$STATE/index"
+      if ((reads >= ${LATE_AT:-1000})); then cat "$STATE/late"; fi
+    } | jq -Rn --argjson all "$all" '
+      [inputs | split(" ") | {name: ("published/" + .[0]), version: .[1]}]
+      | if $all then . else map(select(.version | contains("-") | not)) | group_by(.name) | map(last) end'
+    ;;
+  pull) # published/NAME --version VERSION --destination DIR
+    cp "$STATE/published/${2#published/}-$4.tgz" "$6/"
+    ;;
+esac
+SH
+cat >"$tmp/sleep/sleep" <<'SH'
+#!/usr/bin/env bash
+echo "sleep $*" >>"$STATE/calls"
+SH
+chmod +x "$tmp/bin/helm" "$tmp/sleep/sleep"
+
+# publish NAME: put what the tree packages as that chart into the repository's files
+publish() {
+  HELM_REPOSITORY_CONFIG="$tmp/no-repositories.yaml" \
+    "$REAL_HELM" package "charts/$1" --dependency-update --destination "$STATE/published" >/dev/null
+  rm -rf "charts/$1/charts"
+}
+set_version() { # set_version NAME VERSION
+  sed "s/^version: .*/version: $2/" "charts/$1/Chart.yaml" >chart.tmp
+  mv chart.tmp "charts/$1/Chart.yaml"
+}
+commit() { # commit MESSAGE: commit everything and move origin/main to it
+  git add charts
+  git commit -q -m "$1"
+  git update-ref refs/remotes/origin/main HEAD
+}
+release() { # release NAME VERSION: bump on main, tag and publish
+  set_version "$1" "$2"
+  commit "$1 $2"
+  git tag "$1-$2"
+  publish "$1"
+}
+index() { printf '%s\n' "$@" >"$STATE/index"; }
+late() { printf '%s\n' "$@" >"$STATE/late"; }
+
+# A library and a chart built on it, both released at 0.1.0, then a change on main with no bump: the
+# tree no longer packages as what was released. Built once and copied for each case.
+mkdir -p "$STATE/published" "$tmp/base/charts/common/templates" "$tmp/base/charts/demo/templates"
+cd "$tmp/base"
+git init -q
+printf '%s\n' 'apiVersion: v2' 'name: common' 'type: library' 'version: 0.1.0' >charts/common/Chart.yaml
+printf '%s\n' '{{- define "common.cm" -}}' 'apiVersion: v1' 'kind: ConfigMap' 'metadata: {name: x}' '{{- end }}' \
+  >charts/common/templates/_cm.tpl
+printf '%s\n' 'apiVersion: v2' 'name: demo' 'version: 0.1.0' 'dependencies:' \
+  '  - {name: common, version: 0.1.0, repository: "file://../common"}' >charts/demo/Chart.yaml
+echo 'key: value' >charts/demo/values.yaml
+echo '{{ include "common.cm" . }}' >charts/demo/templates/cm.yaml
+HELM_REPOSITORY_CONFIG="$tmp/no-repositories.yaml" "$REAL_HELM" dependency update --skip-refresh charts/demo >/dev/null
+rm -r charts/demo/charts
+commit released
+git tag common-0.1.0
+git tag demo-0.1.0
+publish common
+publish demo
+echo 'key: moved on' >charts/demo/values.yaml
+commit 'moved on'
+mv "$STATE/published" "$tmp/base-published"
+
+fixture() {
+  cd "$tmp"
+  rm -rf work "$STATE"
+  mkdir "$STATE"
+  cp -R base work
+  cp -R base-published "$STATE/published"
+  cd work
+  index 'common 0.1.0' 'demo 0.1.0'
+  : >"$STATE/calls"
+  : >"$STATE/late"
+  echo 'the user repositories' >"$HELM_REPOSITORY_CONFIG"
+  export WAIT_SECONDS=0 POLL_SECONDS=0 UNREADABLE=0 LATE_AT=1000
+}
+
+# run [ARG...]: run the script, keeping its status, output and calls
+run() {
+  (($#)) || set -- "$url" out
+  : >"$STATE/calls"
+  rm -f "$STATE/reads"
+  status=0
+  output="$(PATH="${run_path-$tmp/bin:$PATH}" "$BASH" "$puller" "$@" 2>&1)" || status=$?
+  calls="$(<"$STATE/calls")"
+  reads=0
+  [[ ! -f $STATE/reads ]] || reads="$(<"$STATE/reads")"
+}
+check() { # LABEL CONDITION
+  if ! eval "$2"; then
+    echo "FAIL $1: $2"
+    printf '  status %s\n  output: %s\n  calls: %s\n' "$status" "$output" "$calls"
+    failures=$((failures + 1))
+  fi
+}
+archives() { # the names of the archives in out/
+  find out -name '*.tgz' 2>/dev/null | sed 's|.*/||' | sort | paste -s -d , -
+}
+passed() { # passed NAME VERSION: the line for a chart that passed
+  [[ $'\n'"$output"$'\n' == *$'\n'"pull-published-charts: $1 $2 equals its release tag"$'\n'* ]]
+}
+# refuses LABEL STATUS MESSAGE: stops with MESSAGE before it pulls or keeps anything
+refuses() {
+  check "$1" "[[ \$status == $2 && \$output == *'$3'* ]]"
+  check "$1: nothing pulled" '[[ $calls != *"helm pull"* && -z $(archives) ]]'
+}
+
+both=common-0.1.0.tgz,demo-0.1.0.tgz
+
+# ── Equal ────────────────────────────────────────────────────────────────────
+fixture
+run
+check 'all equal' '[[ $status == 0 && $(archives) == "$both" && $reads == 1 ]]'
+check 'all equal: a line for each chart, the library too' 'passed common 0.1.0 && passed demo 0.1.0'
+check 'all equal: the served archives' 'cmp -s out/demo-0.1.0.tgz "$STATE/published/demo-0.1.0.tgz"'
+check 'all equal: pulled from the repository' \
+  '[[ $calls == *"helm repo add published $url --force-update"*"helm pull published/demo --version 0.1.0 "* ]]'
+check 'the script is executable, as the workflow runs it' '[[ -x $puller ]]'
+
+# ── The user's helm settings ─────────────────────────────────────────────────
+check 'repository config untouched' '[[ $(<"$HELM_REPOSITORY_CONFIG") == "the user repositories" ]]'
+check 'repository cache untouched' '[[ ! -e $HELM_REPOSITORY_CACHE ]]'
+check 'settings of its own' \
+  '[[ $(<"$STATE/settings") == */pull-published-charts.*/repositories.yaml\ */pull-published-charts.*/repository ]]'
+
+# ── Waiting for the index ────────────────────────────────────────────────────
+fixture
+release demo 0.2.0
+late 'demo 0.2.0'
+export LATE_AT=2 WAIT_SECONDS=30
+run "$url" out 'demo=0.2.0'
+check 'expected on the second read' '[[ $status == 0 && $reads == 2 && $(archives) == common-0.1.0.tgz,demo-0.2.0.tgz ]]'
+check 'expected on the second read: line' 'passed demo 0.2.0'
+
+fixture
+release demo 0.2.0
+run "$url" out 'demo=0.2.0'
+refuses 'expected never listed' 1 'does not list demo 0.2.0'
+export WAIT_SECONDS=3 # whole seconds pass, so room for a slow first read
+run "$url" out 'demo=0.2.0'
+refuses 'expected never listed within the limit' 1 'does not list demo 0.2.0'
+check 'read until the limit' '((reads > 1))'
+
+# EXPECTED alone makes it required: no tag says so here
+fixture
+run "$url" out 'demo=0.3.0'
+refuses 'expected with no tag' 1 'does not list demo 0.3.0'
+
+fixture
+run "$url" out 'demo=0.2.0 common=0.3.0'
+refuses 'two missing' 1 'does not list demo 0.2.0'
+check 'two missing: both named' '[[ $output == *"does not list common 0.3.0"* ]]'
+
+fixture
+index 'common 0.1.0' 'demo 0.0.9'
+run
+refuses 'a tagged tree version the index lacks' 1 'does not list demo 0.1.0'
+
+# ── Versions not yet released ────────────────────────────────────────────────
+fixture
+set_version demo 0.2.0
+commit 'demo waits for its release'
+run
+check 'untagged tree version' '[[ $status == 0 && $(archives) == "$both" ]] && passed demo 0.1.0'
+
+fixture
+index 'common 0.1.0'
+git tag -d demo-0.1.0 >/dev/null
+run
+check 'chart never released' '[[ $status == 0 && $(archives) == common-0.1.0.tgz ]]'
+check 'chart never released: notice' '[[ $output == *"::notice::$url lists no stable version of demo: not checked"* ]]'
+
+# ── Prereleases ──────────────────────────────────────────────────────────────
+fixture
+release demo 0.2.0-rc.1
+index 'common 0.1.0' 'demo 0.1.0' 'demo 0.2.0-rc.1'
+run "$url" out 'demo=0.2.0-rc.1'
+check 'prerelease in EXPECTED' '[[ $status == 0 && $(archives) == common-0.1.0.tgz,demo-0.2.0-rc.1.tgz ]]'
+rm -r out
+run
+check 'newest stable without EXPECTED' '[[ $status == 0 && $(archives) == "$both" ]]'
+
+# ── An unreadable repository ─────────────────────────────────────────────────
+fixture
+export UNREADABLE=1 WAIT_SECONDS=30
+run
+check 'unreadable, then readable' '[[ $status == 0 && $reads == 2 && $(archives) == "$both" ]]'
+
+fixture
+export UNREADABLE=1000000
+run
+refuses 'unreadable to the end' 1 "cannot read the chart repository $url"
+
+fixture
+export UNREADABLE=1
+unset WAIT_SECONDS POLL_SECONDS
+run_path="$tmp/sleep:$tmp/bin:$PATH" run
+check 'default pause' '[[ $status == 0 && $calls == *$'\''\nsleep 20\n'\''* ]]'
+
+fixture
+for variable in WAIT_SECONDS POLL_SECONDS; do
+  export "$variable=1m"
+  run
+  refuses "$variable not a number" 1 'must be whole numbers'
+  export "$variable=0"
+done
+
+# ── Release tags ─────────────────────────────────────────────────────────────
+fixture
+index 'common 0.1.0' 'demo 0.1.0' 'demo 0.9.0'
+cp "$STATE/published/demo-0.1.0.tgz" "$STATE/published/demo-0.9.0.tgz"
+run
+check 'tag missing' '[[ $status == 1 && $output == *"demo 0.9.0: there is no tag demo-0.9.0"* ]]'
+check 'tag missing: the other chart passed' '[[ $(archives) == common-0.1.0.tgz ]] && passed common 0.1.0'
+
+# the archive matches its tag, so only the branch check can refuse it
+fixture
+git checkout -q -b side
+set_version demo 0.2.0
+git commit -q -a -m side
+git tag demo-0.2.0
+publish demo
+git checkout -q -
+index 'common 0.1.0' 'demo 0.1.0' 'demo 0.2.0'
+run
+check 'tag not on origin/main' '[[ $status == 1 && $output == *"the tag demo-0.2.0 is not on origin/main"* ]]'
+check 'tag not on origin/main: not kept' '[[ $(archives) == common-0.1.0.tgz ]]'
+
+fixture
+git update-ref -d refs/remotes/origin/main
+run
+refuses 'no origin/main' 1 'origin/main is missing'
+
+# ── Archives that differ ─────────────────────────────────────────────────────
+# the first chart fails and the second is still checked, then the other way round
+fixture
+echo '# changed' >>charts/common/templates/_cm.tpl
+publish common
+git checkout -q charts
+run
+check 'library differs' \
+  '[[ $status == 1 && $output == *"common 0.1.0: the published archive is not what tag common-0.1.0 packages"* ]]'
+check 'library differs: demo still checked' '[[ $(archives) == demo-0.1.0.tgz ]] && passed demo 0.1.0'
+check 'library differs: no pass line' '! passed common 0.1.0'
+
+fixture
+publish demo
+run
+check 'archives differ' \
+  '[[ $status == 1 && $output == *"demo 0.1.0: the published archive is not what tag demo-0.1.0 packages"* ]]'
+check 'archives differ: not left in the folder' '[[ $(archives) == common-0.1.0.tgz ]]'
+
+fixture
+rm "$STATE/published/demo-0.1.0.tgz"
+run
+check 'pull fails' '[[ $status == 1 && $output == *"demo 0.1.0: cannot pull demo-0.1.0.tgz"* ]]'
+check 'pull fails: the other chart passed' '[[ $(archives) == common-0.1.0.tgz ]]'
+
+fixture
+git tag demo-0.3.0
+index 'common 0.1.0' 'demo 0.1.0' 'demo 0.3.0'
+cp "$STATE/published/demo-0.1.0.tgz" "$STATE/published/demo-0.3.0.tgz"
+run
+check 'tag of another version' \
+  '[[ $status == 1 && $output == *"the chart at tag demo-0.3.0 does not package as demo-0.3.0.tgz"* ]]'
+
+# ── What the index says ──────────────────────────────────────────────────────
+fixture
+index 'common 0.1.0' 'demo 0.1.0' 'demo 9/../9'
+run
+check 'unsafe version' '[[ $status == 1 && $output == *"demo: the version that $url lists is not of"* ]]'
+check 'unsafe version: not printed or pulled' '[[ $output != *9/../9* && $calls != *9/../9* ]]'
+check 'unsafe version: the other chart passed' '[[ $(archives) == common-0.1.0.tgz ]]'
+
+# ── Nothing published ────────────────────────────────────────────────────────
+fixture
+: >"$STATE/index"
+run
+refuses 'an empty index after releases' 1 'does not list demo 0.1.0'
+git tag -d common-0.1.0 demo-0.1.0 >/dev/null
+run
+refuses 'nothing published' 1 'no chart was checked'
+
+# ── EXPECTED ─────────────────────────────────────────────────────────────────
+fixture
+touch a=1
+for entry in demo demo= =0.1.0 'demo=0.1.0;x' 'demo=*' '*' 'demo=$(x)' demo=1/2 'demo==1' 'demo=0.1.0 extra'; do
+  run "$url" out "$entry"
+  refuses "malformed EXPECTED '$entry'" 1 'EXPECTED must be <name>=<version> entries'
+  check "malformed EXPECTED '$entry': no calls" '[[ -z $calls ]]'
+done
+for entry in other=0.1.0 ..=0.1.0 .=0.1.0 'demo=0.1.0 dem=0.1.0'; do
+  run "$url" out "$entry"
+  refuses "EXPECTED '$entry' names no chart" 1 'which is no chart under charts/'
+  check "EXPECTED '$entry': no calls" '[[ -z $calls ]]'
+done
+run "$url" out 'demo=0.1.0 demo=0.2.0'
+refuses 'a chart named twice' 1 'EXPECTED names demo twice'
+run "$url" out $'  demo=0.1.0 \n common=0.1.0 '
+check 'spaces and newlines' '[[ $status == 0 && $(archives) == "$both" ]]'
+
+# ── The output folder ────────────────────────────────────────────────────────
+for stale in stale-1.0.0.tgz .hidden.tgz; do
+  fixture
+  mkdir out
+  echo stale >"out/$stale"
+  run
+  check "$stale" '[[ $status == 1 && $output == *"out already holds an archive"* && -z $calls ]]'
+  check "$stale: untouched" "[[ \$(archives) == $stale && \$(<out/$stale) == stale ]]"
+done
+fixture
+mkdir out
+touch out/notes.txt
+run
+check 'other files in the folder' '[[ $status == 0 && $(archives) == "$both" ]]'
+fixture
+touch out
+run
+refuses 'output is a file' 1 'cannot create out'
+
+# ── Arguments and where it runs ──────────────────────────────────────────────
+rejects() { # LABEL ARG...
+  local label="$1"
+  shift
+  status=0
+  : >"$STATE/calls"
+  output="$(PATH="$tmp/bin:$PATH" "$BASH" "$puller" "$@" 2>&1)" || status=$?
+  calls="$(<"$STATE/calls")"
+  refuses "$label" 2 'usage: pull-published-charts.sh'
+}
+fixture
+rejects 'no arguments'
+rejects 'one argument' "$url"
+rejects 'four arguments' "$url" out demo=0.1.0 extra
+rejects 'empty repository' '' out
+rejects 'option as repository' --upgrade-from out
+rejects 'empty output folder' "$url" ''
+
+mkdir "$tmp/no-tools"
+run_path="$tmp/no-tools" run
+refuses 'no tools' 1 'helm not found'
+mv charts elsewhere
+run
+refuses 'not the repository root' 1 'no charts found under charts/'
+
+if ((failures)); then
+  echo "test-pull-published-charts: ${failures} failed"
+  exit 1
+fi
+echo "test-pull-published-charts: all passed"

@@ -19,7 +19,8 @@ A merge to `main` that raises a chart's version starts the Release Charts workfl
 full test suite and waits for the maintainer to approve the `release` environment.
 Chart-releaser publishes each new archive and its provenance to GitHub Releases and updates the
 GitHub Pages index. GHCR holds the same files with a Cosign-signed manifest, and Artifact Hub
-lists the charts.
+lists the charts. After each release, and daily, the published charts are compared with their
+release tags and installed on kind.
 
 ## 2. Commands
 
@@ -35,6 +36,7 @@ make test CHART=<chart>              # helm-unittest for one chart (omit CHART f
 make test-mcp-check                  # run the mcp-server helm test script against a mock server (needs node)
 make test-alias                      # test mcp-server as an aliased dependency
 make test-install-charts             # test the kind install and upgrade script against stubs (needs jq)
+make test-pull-published-charts      # test the script that compares published charts with their tags (needs helm, git, jq and ruby)
 make test-list-unpublished-charts    # test the script the release workflow finds new chart versions with (needs ruby)
 make test-summarize-unpublished-charts  # test the script that writes the release run's summary (needs ruby)
 make test-publish-chart-oci          # test the script that publishes and signs a chart on GHCR (needs ruby)
@@ -67,11 +69,14 @@ make kind-teardown                   # deletes that kind cluster
   `make kind-test` pass the chart's `ci/install-values.yaml`. Render native mode with
   `helm template test charts/mcp-server -f charts/mcp-server/ci/native-values.yaml`.
 - Run `make kind-test` and `make kind-teardown` only when the maintainer asks.
-- Two workflows run on a schedule and report failures on an issue: `weekly-checks.yaml` scans the
+- Three workflows run on a schedule and report failures on an issue: `weekly-checks.yaml` scans the
   pinned images, compares their tags with the pinned digests, checks Markdown links and publishes
   a vulnerability report per chart to the branch `reports`;
   `chart-image-updates.yaml` records newer image releases daily and, after 7 days, prepares an
-  update branch with a link that opens the pull request.
+  update branch with a link that opens the pull request;
+  `published-charts-check.yaml` compares the charts that the Helm repository serves with their
+  release tags daily, installs them on kind and runs `helm test`. Each release calls it too, and
+  then it writes no issue.
 - The branch `reports` is generated: never edit it by hand and never delete it.
 - `.github/workflows/lint-test.yaml` is the authority on tool versions. It pins Helm,
   helm-unittest and Trivy; chart-testing follows the default of the pinned

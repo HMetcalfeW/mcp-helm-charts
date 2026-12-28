@@ -2,9 +2,9 @@ name: Release Charts
 
 # A merge that raises a chart version is tested, then waits for approval of the `release`
 # environment to sign the Helm packages. The publisher uses those packages, then `sign-oci` puts
-# them on GHCR. With nothing unpublished a push ends at
-# `detect`. A manual start is for retries: with nothing unpublished it goes on to `sign-oci`, which
-# signs what the index already lists, without approval.
+# them on GHCR and `verify` checks what the public Helm repository serves. With nothing unpublished a
+# push ends at `detect`. A manual start is for retries: with nothing unpublished it goes on to
+# `sign-oci`, which signs what the index already lists, without approval.
 on:
   push:
     branches:
@@ -209,6 +209,18 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: scripts/set-release-notes.sh
+
+  # Skipped with `release` when nothing was published.
+  verify:
+    needs: [detect, release]
+    uses: ./.github/workflows/published-charts-check.yaml
+    with:
+      expect: ${{ needs.detect.outputs.charts }}
+    # A release never runs the called report job, but GitHub refuses to start a run whose called
+    # workflow has a job that asks for more than the caller gives, even a job that would be skipped.
+    permissions:
+      contents: read
+      issues: write
 
   # OCI uses the workflow's own OIDC identity. Helm signing credentials are scoped to sign-helm.
   sign-oci:

@@ -114,7 +114,9 @@ workflow (`release.yaml`). Its run summary shows what will go out; it runs the f
 suite, then waits for the maintainer to approve the `release` environment. `sign-helm` signs
 the chart, and chart-releaser publishes the archive and provenance to GitHub Releases
 and updates the GitHub Pages index that Artifact Hub reads. `sign-oci` then puts the same
-files on GHCR and signs the OCI manifest with Cosign. When two runs wait, the
+files on GHCR and signs the OCI manifest with Cosign. `verify` compares what the Helm
+repository serves with the release tags and installs it on kind. It runs after publishing, so
+a failure there leaves the version public: tell the maintainer. When two runs wait, the
 maintainer rejects the older and approves the newer; retries are in CONTRIBUTING,
 "Publishing". Agents never tag, merge, publish, start that workflow, approve a PR or edit
 the workflows to speed this up.

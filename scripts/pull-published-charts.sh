@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+# Pull each chart that a Helm repository serves and fail unless it holds what its release tag
+# packages. Each version in EXPECTED is required, and so is each chart version of the tree that has
+# its tag <name>-<version>: an index that lost a release must fail. The index is read until it lists
+# them all, for up to WAIT_SECONDS (default 600), POLL_SECONDS (default 20) apart. Then each chart
+# under charts/, the library too, is checked at its version in EXPECTED, or else the newest stable
+# one. OUT_DIR ends up holding the archives that passed.
+# Run from the repository root of a clone with its tags and origin/main.
+# Usage: scripts/pull-published-charts.sh REPO_URL OUT_DIR [EXPECTED]
+# EXPECTED is <name>=<version> entries separated by spaces. Needs helm, git, jq and ruby.
+set -euo pipefail
+
+# names and versions reach paths, refs and the log
+safe='^[A-Za-z0-9.+_-]+$'
+
+error() {
+  echo "::error::pull-published-charts: $*" >&2
+}
+
+fail() {
+  error "$*"
+  exit 1
+}
+
+if (($# < 2 || $# > 3)) || [[ -z $1 || $1 == -* || -z $2 ]]; then
+  echo 'usage: pull-published-charts.sh REPO_URL OUT_DIR [EXPECTED]' >&2
+  exit 2
+fi
+url="$1"
+out="$2"
+wait_seconds="${WAIT_SECONDS:-600}"
+poll_seconds="${POLL_SECONDS:-20}"
+[[ $wait_seconds =~ ^[0-9]+$ && $poll_seconds =~ ^[0-9]+$ ]] || fail 'WAIT_SECONDS and POLL_SECONDS must be whole numbers'
+for tool in helm git jq ruby; do
+  command -v "$tool" >/dev/null 2>&1 || fail "$tool not found"
+done
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+charts=''
+for path in charts/*/Chart.yaml; do
+  [[ -f $path ]] || fail 'no charts found under charts/: run from the repository root'
+  name="${path%/Chart.yaml}"
+  name="${name#charts/}"
+  [[ $name =~ $safe ]] || fail 'a folder under charts/ has a name that is not of A-Z a-z 0-9 . + _ -'
+  charts="$charts $name"
+done
+git rev-parse --verify --quiet refs/remotes/origin/main >/dev/null ||
+  fail 'origin/main is missing: run in a clone that has it, with its tags'
+
+expected=''
+set -f # an entry with a * must be refused, not expanded
+for entry in ${3:-}; do
+  [[ $entry =~ ^[A-Za-z0-9.+_-]+=[A-Za-z0-9.+_-]+$ ]] ||
+    fail 'EXPECTED must be <name>=<version> entries separated by spaces'
+  name="${entry%%=*}"
+  [[ " $charts " == *" $name "* ]] || fail "EXPECTED names $name, which is no chart under charts/"
+  [[ " $expected " != *" $name="* ]] || fail "EXPECTED names $name twice"
+  expected="$expected $entry"
+done
+set +f
+
+mkdir -p "$out" || fail "cannot create $out"
+existing="$(find "$out/" -maxdepth 1 -name '*.tgz')" || fail "cannot read $out"
+[[ -z $existing ]] || fail "$out already holds an archive: $existing"
+
+required="$expected"
+for name in $charts; do
+  version="$(ruby -Eutf-8:utf-8 -ryaml -rdate -e \
+    'print YAML.safe_load(File.read(ARGV[0]), permitted_classes: [Date, Time], aliases: true).fetch("version")' \
+    "charts/$name/Chart.yaml")" || fail "cannot read the version in charts/$name/Chart.yaml"
+  [[ $version =~ $safe ]] || fail "charts/$name/Chart.yaml: the version is not of A-Z a-z 0-9 . + _ -"
+  # with no tag, the version is still waiting for its release
+  git rev-parse --verify --quiet "refs/tags/$name-$version^{commit}" >/dev/null || continue
+  [[ " $required " == *" $name=$version "* ]] || required="$required $name=$version"
+done
+
+work="$(mktemp -d "${TMPDIR:-/tmp}/pull-published-charts.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+# never the user's helm repositories or caches
+export HELM_REPOSITORY_CONFIG="$work/repositories.yaml"
+export HELM_REPOSITORY_CACHE="$work/repository"
+export HELM_CONTENT_CACHE="$work/content"
+
+deadline=$((SECONDS + 10#$wait_seconds))
+answered='' missing=''
+while :; do
+  # --force-update reads the index again
+  if helm repo add published "$url" --force-update >&2 &&
+    all="$(helm search repo published/ --versions --devel -o json)" &&
+    now="$(jq -r --arg required "$required" \
+      '(($required | split(" ") | map(select(length > 0) | "published/" + .)) - map("\(.name)=\(.version)"))[]
+       | ltrimstr("published/")' <<<"$all")"; then
+    answered=yes
+    missing="$now"
+    [[ -n $missing ]] || break
+  fi
+  ((SECONDS < deadline)) || break
+  sleep "$poll_seconds"
+done
+[[ -n $answered ]] || fail "cannot read the chart repository $url"
+if [[ -n $missing ]]; then
+  for entry in $missing; do
+    error "the chart repository $url does not list ${entry%%=*} ${entry#*=}"
+  done
+  exit 1
+fi
+# the newest stable version of every chart, by helm's own choice
+newest="$(helm search repo published/ -o json)" || fail "cannot list the charts in $url"
+
+# check_chart NAME VERSION: fail unless the served archive holds what the release tag packages.
+# It is called in a condition, where set -e does nothing: every step returns on its own.
+check_chart() {
+  local name="$1" version="$2" tag="$1-$2" archive="$1-$2.tgz" dir="$work/check/$1"
+
+  git rev-parse --verify --quiet "refs/tags/$tag^{commit}" >/dev/null || {
+    error "$name $version: there is no tag $tag"
+    return 1
+  }
+  git merge-base --is-ancestor "refs/tags/$tag" refs/remotes/origin/main || {
+    error "$name $version: the tag $tag is not on origin/main"
+    return 1
+  }
+  mkdir -p "$dir/tag" "$dir/pulled" "$dir/built" || return 1
+  { helm pull "published/$name" --version "$version" --destination "$dir/pulled" >&2 &&
+    [[ -f $dir/pulled/$archive ]]; } || {
+    error "$name $version: cannot pull $archive from $url"
+    return 1
+  }
+  git archive "refs/tags/$tag" charts | tar -x -C "$dir/tag" || {
+    error "$name $version: cannot unpack charts/ at tag $tag"
+    return 1
+  }
+  # a repository file of its own, so that packaging does not read the index again
+  { HELM_REPOSITORY_CONFIG="$dir/repositories.yaml" helm package "$dir/tag/charts/$name" --dependency-update \
+    --destination "$dir/built" >&2 && [[ -f $dir/built/$archive ]]; } || {
+    error "$name $version: the chart at tag $tag does not package as $archive"
+    return 1
+  }
+  "$script_dir/compare-chart-archives.sh" "$dir/built/$archive" "$dir/pulled/$archive" || {
+    error "$name $version: the published archive is not what tag $tag packages"
+    return 1
+  }
+  mv "$dir/pulled/$archive" "$out/"
+}
+
+checked=0 status=0
+for name in $charts; do
+  version=''
+  for entry in $expected; do
+    [[ ${entry%%=*} != "$name" ]] || version="${entry#*=}"
+  done
+  [[ -n $version ]] ||
+    version="$(jq -r --arg name "published/$name" '.[] | select(.name == $name) | .version' <<<"$newest")"
+  if [[ -z $version ]]; then
+    echo "::notice::$url lists no stable version of $name: not checked"
+    continue
+  fi
+  checked=$((checked + 1))
+  if [[ ! $version =~ $safe ]]; then
+    error "$name: the version that $url lists is not of A-Z a-z 0-9 . + _ -"
+    status=1
+  elif check_chart "$name" "$version"; then
+    echo "pull-published-charts: $name $version equals its release tag"
+  else
+    status=1
+  fi
+done
+((checked)) || fail "no chart was checked: $url lists none of the charts under charts/"
+exit "$status"

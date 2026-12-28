@@ -4,12 +4,14 @@
 # With --upgrade-from, install each chart's newest version in that repository instead, upgrade it
 # to the tree and run helm test. Both use ci/install-values.yaml as it was at that version's tag:
 # an upgrading user brings their old values, and the old schema rejects keys added since.
+# With --archives, install each chart archive in DIR instead, with every ci/*-values.yaml that its
+# chart had at the tag <name>-<version>. Nothing is taken or built from the tree.
 # Run from the repository root. It refuses a kube context that is not a kind cluster (kind-*).
-# Usage: scripts/install-charts-on-kind.sh [--upgrade-from REPO_URL] NAMESPACE
+# Usage: scripts/install-charts-on-kind.sh [--upgrade-from REPO_URL | --archives DIR] NAMESPACE
 set -euo pipefail
 
 usage() {
-  echo "usage: install-charts-on-kind.sh [--upgrade-from REPO_URL] NAMESPACE" >&2
+  echo "usage: install-charts-on-kind.sh [--upgrade-from REPO_URL | --archives DIR] NAMESPACE" >&2
   exit 2
 }
 
@@ -18,10 +20,14 @@ die() {
   exit 1
 }
 
-repo=''
+repo='' archive_dir=''
 if [[ ${1:-} == --upgrade-from ]]; then
   [[ -n ${2:-} ]] || usage
   repo="$2"
+  shift 2
+elif [[ ${1:-} == --archives ]]; then
+  [[ -n ${2:-} ]] || usage
+  archive_dir="$2"
   shift 2
 fi
 [[ $# == 1 && -n $1 && $1 != -* ]] || usage
@@ -63,9 +69,10 @@ run_helm() {
   exit 1
 }
 
+# install_chart CHART [FOLDER]: CHART is what helm installs; FOLDER, if another, holds its ci/ values
 install_chart() {
-  local chart="$1" values release
-  for values in "$chart"/ci/*-values.yaml; do
+  local chart="$1" folder="${2:-$1}" values release
+  for values in "$folder"/ci/*-values.yaml; do
     releases=$((releases + 1))
     release="ci-${releases}"
     echo "==> ${chart} with ${values}"
@@ -99,6 +106,37 @@ upgrade_chart() {
   run_helm uninstall "$release" --wait
 }
 
+install_archives() {
+  local archive info name version tag folder values_files
+  local archives=("$archive_dir"/*.tgz)
+  [[ ${#archives[@]} -gt 0 ]] || die "no chart archive (*.tgz) in ${archive_dir}"
+  workdir="$(mktemp -d "${TMPDIR:-/tmp}/install-charts.XXXXXX")"
+  trap 'rm -rf "$workdir"' EXIT
+
+  for archive in "${archives[@]}"; do
+    info="$(helm show chart "$archive")" || die "${archive}: cannot read the chart"
+    name="$(sed -n 's/^name: //p' <<<"$info")"
+    version="$(sed -n 's/^version: //p' <<<"$info")"
+    # they reach a path and a ref
+    [[ $name =~ ^[A-Za-z0-9.+_-]+$ && $version =~ ^[A-Za-z0-9.+_-]+$ ]] ||
+      die "${archive}: cannot read the chart's name and version"
+    if grep -Fxq 'type: library' <<<"$info"; then
+      echo "==> ${archive} is a library chart: skipped"
+      continue
+    fi
+    # the whole folder, not one file at a time: a values file may be a symlink into it
+    tag="${name}-${version}"
+    mkdir -p "${workdir}/${tag}"
+    git archive "refs/tags/${tag}" "charts/${name}" | tar -x -C "${workdir}/${tag}" ||
+      die "${name}: cannot unpack charts/${name} at tag ${tag} (the checkout needs its tags)"
+    folder="${workdir}/${tag}/charts/${name}"
+    values_files=("$folder"/ci/*-values.yaml)
+    [[ ${#values_files[@]} -gt 0 ]] || die "${name}: no charts/${name}/ci/*-values.yaml at tag ${tag}"
+    install_chart "$archive" "$folder"
+  done
+  [[ $releases -gt 0 ]] || die "no release was installed: ${archive_dir} holds only library charts"
+}
+
 if [[ -n $repo ]]; then
   command -v jq >/dev/null 2>&1 || die "jq not found: run 'brew install jq' or 'apt install jq'"
   helm repo add published "$repo" --force-update || die "cannot read the chart repository ${repo}"
@@ -109,6 +147,11 @@ if [[ -n $repo ]]; then
 fi
 
 shopt -s nullglob
+if [[ -n $archive_dir ]]; then
+  install_archives
+  echo "install-charts-on-kind: ${releases} releases passed"
+  exit 0
+fi
 charts=(charts/*/)
 [[ ${#charts[@]} -gt 0 ]] || die "no charts found under charts/"
 
