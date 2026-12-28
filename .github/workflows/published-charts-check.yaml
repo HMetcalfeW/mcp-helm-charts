@@ -63,7 +63,7 @@ jobs:
           name: published-charts-${{ github.run_attempt }}
           path: ${{ runner.temp }}/published/
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30  # as long as failed jobs can be re-run
 
   # The archives that were compared, not a second read of the index, which could be stale on another runner.
   install:

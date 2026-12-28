@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Pull each chart that a Helm repository serves and fail unless it holds what its release tag
-# packages. Each version in EXPECTED is required, and so is each chart version of the tree that has
-# its tag <name>-<version>: an index that lost a release must fail. The index is read until it lists
-# them all, for up to WAIT_SECONDS (default 600), POLL_SECONDS (default 20) apart. Then each chart
-# under charts/, the library too, is checked at its version in EXPECTED, or else the newest stable
-# one. OUT_DIR ends up holding the archives that passed.
+# Pull each chart under charts/, the library too, from a Helm repository and fail unless it holds
+# what its release tag <name>-<version> packages. Each version in EXPECTED is required, and so is,
+# for each chart, the one of its newest stable tag <name>-X.Y.Z on origin/main: an index that lost a
+# release must fail. The index is read until it lists them all, for up to WAIT_SECONDS (default
+# 900), POLL_SECONDS (default 20) apart. Then each chart is checked at its version in EXPECTED, or
+# else the newest stable one that the index lists; one that it lists no such version of is skipped
+# with a notice. The tag must be on origin/main; one that the clone lacks is first fetched from
+# origin, with main. OUT_DIR ends up holding the archives that passed.
 # Run from the repository root of a clone with its tags and origin/main.
 # Usage: scripts/pull-published-charts.sh REPO_URL OUT_DIR [EXPECTED]
 # EXPECTED is <name>=<version> entries separated by spaces. Needs helm, git, jq and ruby.
@@ -28,7 +30,8 @@ if (($# < 2 || $# > 3)) || [[ -z $1 || $1 == -* || -z $2 ]]; then
 fi
 url="$1"
 out="$2"
-wait_seconds="${WAIT_SECONDS:-600}"
+# Pages caches the index for 600 s, and its deployment can end after the release job does
+wait_seconds="${WAIT_SECONDS:-900}"
 poll_seconds="${POLL_SECONDS:-20}"
 [[ $wait_seconds =~ ^[0-9]+$ && $poll_seconds =~ ^[0-9]+$ ]] || fail 'WAIT_SECONDS and POLL_SECONDS must be whole numbers'
 for tool in helm git jq ruby; do
@@ -65,13 +68,15 @@ existing="$(find "$out/" -maxdepth 1 -name '*.tgz')" || fail "cannot read $out"
 
 required="$expected"
 for name in $charts; do
-  version="$(ruby -Eutf-8:utf-8 -ryaml -rdate -e \
-    'print YAML.safe_load(File.read(ARGV[0]), permitted_classes: [Date, Time], aliases: true).fetch("version")' \
-    "charts/$name/Chart.yaml")" || fail "cannot read the version in charts/$name/Chart.yaml"
-  [[ $version =~ $safe ]] || fail "charts/$name/Chart.yaml: the version is not of A-Z a-z 0-9 . + _ -"
-  # with no tag, the version is still waiting for its release
-  git rev-parse --verify --quiet "refs/tags/$name-$version^{commit}" >/dev/null || continue
-  [[ " $required " == *" $name=$version "* ]] || required="$required $name=$version"
+  tags="$(git tag --list "$name-*" --merged refs/remotes/origin/main --sort=-v:refname)" ||
+    fail "cannot list the release tags of $name"
+  for tag in $tags; do
+    version="${tag#"$name-"}"
+    # not a prerelease, nor the tag of a chart whose name starts with this one's
+    [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+    [[ " $required " == *" $name=$version "* ]] || required="$required $name=$version"
+    break
+  done
 done
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/pull-published-charts.XXXXXX")"
@@ -82,7 +87,7 @@ export HELM_REPOSITORY_CACHE="$work/repository"
 export HELM_CONTENT_CACHE="$work/content"
 
 deadline=$((SECONDS + 10#$wait_seconds))
-answered='' missing=''
+answered='' missing='' waiting=''
 while :; do
   # --force-update reads the index again
   if helm repo add published "$url" --force-update >&2 &&
@@ -95,6 +100,8 @@ while :; do
     [[ -n $missing ]] || break
   fi
   ((SECONDS < deadline)) || break
+  [[ -n $waiting ]] || echo "pull-published-charts: waiting up to $wait_seconds s for the index of $url"
+  waiting=yes
   sleep "$poll_seconds"
 done
 [[ -n $answered ]] || fail "cannot read the chart repository $url"
@@ -112,7 +119,9 @@ newest="$(helm search repo published/ -o json)" || fail "cannot list the charts 
 check_chart() {
   local name="$1" version="$2" tag="$1-$2" archive="$1-$2.tgz" dir="$work/check/$1"
 
-  git rev-parse --verify --quiet "refs/tags/$tag^{commit}" >/dev/null || {
+  # a clone made while a release was creating tags, or an old one, lacks a tag that origin has
+  git rev-parse --verify --quiet "refs/tags/$tag^{commit}" >/dev/null ||
+    git fetch --quiet origin +refs/heads/main:refs/remotes/origin/main "refs/tags/$tag:refs/tags/$tag" || {
     error "$name $version: there is no tag $tag"
     return 1
   }

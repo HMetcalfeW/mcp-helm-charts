@@ -20,7 +20,11 @@ export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
 
 # stands for the helm settings of whoever runs the script
 export HELM_REPOSITORY_CONFIG="$tmp/user/repositories.yaml" HELM_REPOSITORY_CACHE="$tmp/user/cache"
+export HELM_CONTENT_CACHE="$tmp/user/content"
 mkdir "$tmp/user"
+# the script's temporary folders go here, so that one left behind shows
+export TMPDIR="$tmp/scratch"
+mkdir "$TMPDIR"
 echo 'the user repositories' >"$HELM_REPOSITORY_CONFIG"
 
 # the scripts use the standard library only, and loading rubygems is most of the suite's time
@@ -46,7 +50,7 @@ reads=0
 case "$1" in
   repo) # add published URL --force-update
     echo "$4 $HELM_REPOSITORY_CACHE" >>"$HELM_REPOSITORY_CONFIG"
-    echo "$HELM_REPOSITORY_CONFIG $HELM_REPOSITORY_CACHE" >>"$STATE/settings"
+    echo "$HELM_REPOSITORY_CONFIG $HELM_REPOSITORY_CACHE ${HELM_CONTENT_CACHE-}" >>"$STATE/settings"
     echo "$((reads + 1))" >"$STATE/reads"
     if ((reads < ${UNREADABLE:-0})); then
       echo "Error: looks like \"$4\" is not a valid chart repository" >&2
@@ -103,7 +107,7 @@ late() { printf '%s\n' "$@" >"$STATE/late"; }
 # tree no longer packages as what was released. Built once and copied for each case.
 mkdir -p "$STATE/published" "$tmp/base/charts/common/templates" "$tmp/base/charts/demo/templates"
 cd "$tmp/base"
-git init -q
+git init -q -b main
 printf '%s\n' 'apiVersion: v2' 'name: common' 'type: library' 'version: 0.1.0' >charts/common/Chart.yaml
 printf '%s\n' '{{- define "common.cm" -}}' 'apiVersion: v1' 'kind: ConfigMap' 'metadata: {name: x}' '{{- end }}' \
   >charts/common/templates/_cm.tpl
@@ -124,7 +128,7 @@ mv "$STATE/published" "$tmp/base-published"
 
 fixture() {
   cd "$tmp"
-  rm -rf work "$STATE"
+  rm -rf work remote "$STATE"
   mkdir "$STATE"
   cp -R base work
   cp -R base-published "$STATE/published"
@@ -160,6 +164,13 @@ archives() { # the names of the archives in out/
 passed() { # passed NAME VERSION: the line for a chart that passed
   [[ $'\n'"$output"$'\n' == *$'\n'"pull-published-charts: $1 $2 equals its release tag"$'\n'* ]]
 }
+no_leftovers() { # no temporary folder of the script is left
+  [[ -z $(find "$TMPDIR" -maxdepth 1 -name 'pull-published-charts.*') ]]
+}
+remote() { # make a copy of the fixture as it is now the clone's origin
+  git clone -q --bare . "$tmp/remote"
+  git remote add origin "$tmp/remote"
+}
 # refuses LABEL STATUS MESSAGE: stops with MESSAGE before it pulls or keeps anything
 refuses() {
   check "$1" "[[ \$status == $2 && \$output == *'$3'* ]]"
@@ -170,6 +181,7 @@ both=common-0.1.0.tgz,demo-0.1.0.tgz
 
 # ── Equal ────────────────────────────────────────────────────────────────────
 fixture
+remote
 run
 check 'all equal' '[[ $status == 0 && $(archives) == "$both" && $reads == 1 ]]'
 check 'all equal: a line for each chart, the library too' 'passed common 0.1.0 && passed demo 0.1.0'
@@ -177,12 +189,17 @@ check 'all equal: the served archives' 'cmp -s out/demo-0.1.0.tgz "$STATE/publis
 check 'all equal: pulled from the repository' \
   '[[ $calls == *"helm repo add published $url --force-update"*"helm pull published/demo --version 0.1.0 "* ]]'
 check 'the script is executable, as the workflow runs it' '[[ -x $puller ]]'
+check 'all equal: nothing fetched, as the tags are there' '[[ ! -e .git/FETCH_HEAD ]]'
+check 'all equal: no wait' '[[ $output != *"waiting up to"* ]]'
+check 'all equal: no temporary folder left' no_leftovers
 
 # ── The user's helm settings ─────────────────────────────────────────────────
 check 'repository config untouched' '[[ $(<"$HELM_REPOSITORY_CONFIG") == "the user repositories" ]]'
 check 'repository cache untouched' '[[ ! -e $HELM_REPOSITORY_CACHE ]]'
+read -r config repository content <"$STATE/settings"
 check 'settings of its own' \
-  '[[ $(<"$STATE/settings") == */pull-published-charts.*/repositories.yaml\ */pull-published-charts.*/repository ]]'
+  '[[ $config == "$TMPDIR"/pull-published-charts.*/repositories.yaml && $repository == "${config%/*}/repository" ]]'
+check 'content cache of its own' '[[ $content == "${config%/*}/content" ]]'
 
 # ── Waiting for the index ────────────────────────────────────────────────────
 fixture
@@ -215,7 +232,7 @@ check 'two missing: both named' '[[ $output == *"does not list common 0.3.0"* ]]
 fixture
 index 'common 0.1.0' 'demo 0.0.9'
 run
-refuses 'a tagged tree version the index lacks' 1 'does not list demo 0.1.0'
+refuses 'a released version the index lacks' 1 'does not list demo 0.1.0'
 
 # ── Versions not yet released ────────────────────────────────────────────────
 fixture
@@ -230,6 +247,63 @@ git tag -d demo-0.1.0 >/dev/null
 run
 check 'chart never released' '[[ $status == 0 && $(archives) == common-0.1.0.tgz ]]'
 check 'chart never released: notice' '[[ $output == *"::notice::$url lists no stable version of demo: not checked"* ]]'
+
+# ── Which release tags are required ──────────────────────────────────────────
+# an unreleased bump on main hides nothing
+fixture
+set_version demo 0.2.0
+commit 'demo waits for its release'
+index 'common 0.1.0'
+run
+refuses 'a bump on main, and the chart gone from the index' 1 'does not list demo 0.1.0'
+
+fixture
+release demo 0.2.0
+set_version demo 0.3.0
+commit 'demo waits for its release'
+run
+refuses 'a bump on main, and the index gone back' 1 'does not list demo 0.2.0'
+
+fixture
+git tag demo-0.9.0
+git tag demo-0.10.0
+index 'common 0.1.0' 'demo 0.1.0' 'demo 0.9.0'
+run
+refuses '0.10.0 is newer than 0.9.0' 1 'does not list demo 0.10.0'
+
+fixture
+git tag demo-0.9.0
+release demo 0.10.0
+index 'common 0.1.0' 'demo 0.10.0'
+run
+check 'only the newest is required' '[[ $status == 0 && $(archives) == common-0.1.0.tgz,demo-0.10.0.tgz ]]'
+
+# demo is the start of demo-server
+fixture
+cp -R charts/demo charts/demo-server
+sed 's/^name: demo$/name: demo-server/' charts/demo/Chart.yaml >charts/demo-server/Chart.yaml
+release demo-server 9.0.0
+index 'common 0.1.0' 'demo 0.1.0' 'demo-server 9.0.0'
+run
+check 'the tag of a longer name' \
+  '[[ $status == 0 && $(archives) == common-0.1.0.tgz,demo-0.1.0.tgz,demo-server-9.0.0.tgz ]]'
+index 'common 0.1.0' 'demo-server 9.0.0'
+rm -r out
+run
+refuses 'the tag of a longer name hides nothing' 1 'does not list demo 0.1.0'
+
+fixture
+git tag demo-0.2.0-rc.1
+run
+check 'a prerelease tag is not required' '[[ $status == 0 && $(archives) == "$both" ]]'
+
+fixture
+git checkout -q -b side
+git commit -q --allow-empty -m side
+git tag demo-0.2.0
+git checkout -q main
+run
+check 'a tag only on another branch is not required' '[[ $status == 0 && $(archives) == "$both" ]]'
 
 # ── Prereleases ──────────────────────────────────────────────────────────────
 fixture
@@ -251,12 +325,16 @@ fixture
 export UNREADABLE=1000000
 run
 refuses 'unreadable to the end' 1 "cannot read the chart repository $url"
+check 'unreadable to the end: no temporary folder left' no_leftovers
 
 fixture
-export UNREADABLE=1
+export UNREADABLE=2
 unset WAIT_SECONDS POLL_SECONDS
 run_path="$tmp/sleep:$tmp/bin:$PATH" run
-check 'default pause' '[[ $status == 0 && $calls == *$'\''\nsleep 20\n'\''* ]]'
+check 'default pause' '[[ $status == 0 && $reads == 3 && $calls == *$'\''\nsleep 20\n'\''* ]]'
+waiting="pull-published-charts: waiting up to 900 s for the index of $url"
+check 'default limit, said when it waits' '[[ $output == *"$waiting"* ]]'
+check 'said once' '[[ $output != *"$waiting"*"$waiting"* ]]'
 
 fixture
 for variable in WAIT_SECONDS POLL_SECONDS; do
@@ -273,6 +351,26 @@ cp "$STATE/published/demo-0.1.0.tgz" "$STATE/published/demo-0.9.0.tgz"
 run
 check 'tag missing' '[[ $status == 1 && $output == *"demo 0.9.0: there is no tag demo-0.9.0"* ]]'
 check 'tag missing: the other chart passed' '[[ $(archives) == common-0.1.0.tgz ]] && passed common 0.1.0'
+check 'tag missing: no temporary folder left' no_leftovers
+
+# that was a clone with no origin; here origin lacks the tag too
+fixture
+remote
+index 'common 0.1.0' 'demo 0.1.0' 'demo 0.9.0'
+run
+check 'tag that origin lacks' '[[ $status == 1 && $output == *"demo 0.9.0: there is no tag demo-0.9.0"* ]]'
+check 'tag that origin lacks: the other chart passed' '[[ $(archives) == common-0.1.0.tgz ]]'
+
+# an old clone: neither the tag nor the commit that it is on
+fixture
+release demo 0.2.0
+remote
+git tag -d demo-0.2.0 >/dev/null
+git update-ref refs/remotes/origin/main HEAD~1
+index 'common 0.1.0' 'demo 0.1.0' 'demo 0.2.0'
+run
+check 'tag that only origin has' '[[ $status == 0 && $(archives) == common-0.1.0.tgz,demo-0.2.0.tgz ]]'
+check 'tag that only origin has: line' 'passed demo 0.2.0'
 
 # the archive matches its tag, so only the branch check can refuse it
 fixture
