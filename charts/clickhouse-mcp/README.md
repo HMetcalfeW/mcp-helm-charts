@@ -5,7 +5,7 @@
 Runs the [ClickHouse MCP server](https://github.com/ClickHouse/mcp-clickhouse) 0.10.0 over HTTP on Kubernetes, as a Deployment behind a `ClusterIP` Service. It runs ClickHouse's own image, `ghcr.io/clickhouse/mcp-clickhouse`, pinned by digest.
 
 > [!WARNING]
-> **Everyone with the server's key queries ClickHouse as the one user you give it.** Use a read-only ClickHouse user with the fewest rights, and do not expose the server outside the cluster without TLS in front of it.
+> **Everyone with the server's key queries ClickHouse as the one user you give it.** Use a dedicated read-only ClickHouse user with the fewest rights, and do not expose the server outside the cluster without TLS in front of it.
 
 ## Install, test, connect
 
@@ -58,6 +58,8 @@ Set these under `env` if your server differs from the defaults. [The server's RE
 | `CLICKHOUSE_VERIFY` | `true` | `"false"` turns off certificate verification; not for production |
 | `CLICKHOUSE_CA_CERT` | none | Path to a PEM bundle for a private CA, mounted with `extraVolumes` and `extraVolumeMounts` |
 
+Keep `replicaCount` at 1 and autoscaling off. A client that speaks an MCP version [before 2026-07-28](https://github.com/ClickHouse/mcp-clickhouse/blob/c74bee9eb369dd90f446ef4e2222d5839e969850/README.md#L12-L14) opens a session in one pod's memory, and a second pod answers it `404 Session not found`.
+
 **Pass your values file with `-f` on every `helm upgrade`.** An upgrade that sets any value without it drops what the file holds.
 
 ### Host names it answers for
@@ -83,7 +85,7 @@ The server answers 401 to a request without its key. The key proves that a calle
 
 **Never set `CLICKHOUSE_MCP_AUTH_DISABLED` on a Service that others can reach.**
 
-Queries are read-only by default. Under `env`, [`CLICKHOUSE_ALLOW_WRITE_ACCESS: "true"`](https://github.com/ClickHouse/mcp-clickhouse/blob/c74bee9eb369dd90f446ef4e2222d5839e969850/README.md#L563-L571) allows writes, and destructive statements need `CLICKHOUSE_ALLOW_DROP: "true"` as well. The boundary that holds is what you grant the ClickHouse user, so give it read access to what it needs and no more.
+Queries are read-only by default. Under `env`, [`CLICKHOUSE_ALLOW_WRITE_ACCESS: "true"`](https://github.com/ClickHouse/mcp-clickhouse/blob/c74bee9eb369dd90f446ef4e2222d5839e969850/README.md#L563-L571) allows writes, and destructive statements need `CLICKHOUSE_ALLOW_DROP: "true"` as well. The boundary that holds is what you grant the ClickHouse user, so give it read access to what it needs and no more. Make it a user that nothing else shares: [even in read-only mode](https://github.com/ClickHouse/mcp-clickhouse/blob/c74bee9eb369dd90f446ef4e2222d5839e969850/README.md#L567), a caller can cancel that user's queries from other connections.
 
 Traffic is plain HTTP, so the key crosses the network unencrypted. Do not expose the server outside the cluster without TLS in front of it. To limit which pods reach it, see [NetworkPolicy](https://github.com/HMetcalfeW/mcp-helm-charts/blob/main/charts/mcp-server/README.md#networkpolicy).
 

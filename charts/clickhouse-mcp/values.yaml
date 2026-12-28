@@ -1,7 +1,7 @@
 # ClickHouse's own MCP server 0.10.0, over Streamable HTTP. It does not start without a key of your own, which
 # clients send as "Authorization: Bearer <key>": put it in a Secret under CLICKHOUSE_MCP_AUTH_TOKEN, with
-# CLICKHOUSE_USER and CLICKHOUSE_PASSWORD, set existingSecret and set env.CLICKHOUSE_HOST. Use a read-only
-# ClickHouse user: everyone with the key acts as that user.
+# CLICKHOUSE_USER and CLICKHOUSE_PASSWORD, set existingSecret and set env.CLICKHOUSE_HOST. Use a dedicated
+# read-only ClickHouse user: everyone with the key acts as that user. Keep one replica: see the chart's README.
 # Sources at https://github.com/ClickHouse/mcp-clickhouse/tree/c74bee9eb369dd90f446ef4e2222d5839e969850:
 # mcp_clickhouse/mcp_env.py, mcp_clickhouse/auth.py, mcp_clickhouse/http_security.py
 mode: native

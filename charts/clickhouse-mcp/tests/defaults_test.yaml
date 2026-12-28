@@ -290,14 +290,12 @@ tests:
           count: 0
         template: templates/networkpolicy.yaml
 
-  - it: should run two replicas
+  - it: should run one replica, because older clients' sessions live in its memory
     template: templates/deployment.yaml
-    set:
-      replicaCount: 2
     asserts:
       - equal:
           path: spec.replicas
-          value: 2
+          value: 1
 
   - it: should load the user's Secret
     template: templates/deployment.yaml

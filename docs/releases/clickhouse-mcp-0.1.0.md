@@ -3,7 +3,7 @@ The first release of `clickhouse-mcp`, a chart of its own for [ClickHouse's MCP 
 ## Highlights
 
 - **The server does not start without a key of your own.** Clients send it as `Authorization: Bearer <key>`.
-- Every call uses the one ClickHouse user you give it, so make that user read-only. Queries are read-only by default.
+- Every call uses the one ClickHouse user you give it, so make it a dedicated, read-only one. Queries are read-only by default.
 - The server answers only for host names on its list: the chart fills in the Service's own, and `EXTRA_ALLOWED_HOSTS` adds yours.
 
 Create the Secret, then install. This writes a new key to a file, which you do not commit, without printing it:
