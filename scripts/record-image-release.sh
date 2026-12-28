@@ -2,7 +2,9 @@
 # Keep the open issue "Image updates: <repository>": one comment for each release tag and digest newer than
 # the pin. GitHub's time of that comment starts the 7-day wait, and a tag that moves to another digest gets
 # a new comment, so it waits again; that comment also says not to merge a branch made for the earlier
-# digest. With nothing newer, every such issue is closed.
+# digest: delete it, or keep it to skip the version. With nothing newer, every such issue is closed.
+# A tag newer than the pin that a "Prepared:" line on the issue offers and that is not listed any more was
+# withdrawn: a comment says not to merge its branch, once for each distinct text, before any close.
 # Reads "<tag> <digest>" lines, as list-image-releases.sh prints them, on stdin. Prints
 # "ready <tag> <digest>" for the newest tag of the pin's major that has waited long enough at NOW (seconds
 # since 1970), and nothing when there is none. A newer major is recorded for the maintainer, never ready.
@@ -32,8 +34,14 @@ number_re='(0|[1-9][0-9]{0,8})'
 pin_major="${BASH_REMATCH[2]}"
 pin_minor="${BASH_REMATCH[3]}"
 pin_patch="${BASH_REMATCH[4]}"
-line_re="^(${BASH_REMATCH[1]}$number_re\.$number_re\.$number_re${BASH_REMATCH[5]:-}) (sha256:[0-9a-f]{64})\$"
+tag_re="${BASH_REMATCH[1]}$number_re\.$number_re\.$number_re${BASH_REMATCH[5]:-}"
+line_re="^($tag_re) (sha256:[0-9a-f]{64})\$"
+tag_re="^$tag_re\$"
 [[ $now =~ ^[1-9][0-9]{0,11}$ ]] || fail 'the time is not in seconds since 1970'
+
+newer() { # MAJOR MINOR PATCH: whether that version is newer than the pin
+  (($1 > pin_major || ($1 == pin_major && ($2 > pin_minor || ($2 == pin_minor && $3 > pin_patch)))))
+}
 
 # one "<major> <minor> <patch> <tag> <digest>" for each line, oldest first
 releases=''
@@ -45,8 +53,7 @@ while IFS= read -r line || [[ -n $line ]]; do
   minor="${BASH_REMATCH[3]}"
   patch="${BASH_REMATCH[4]}"
   digest="${BASH_REMATCH[5]}"
-  ((major > pin_major || (major == pin_major && (minor > pin_minor || (minor == pin_minor && patch > pin_patch))))) ||
-    fail "$tag is not newer than $pin"
+  newer "$major" "$minor" "$patch" || fail "$tag is not newer than $pin"
   [[ $releases != *" $tag sha256:"* ]] || fail "$tag is listed twice"
   releases+="$major $minor $patch $tag $digest"$'\n'
 done
@@ -81,6 +88,34 @@ add_label() { # NUMBER NAME
   fi
 }
 
+# set $comments: those on issue NUMBER that count, one JSON object a line
+read_comments() { # NUMBER
+  comments="$(gh api --paginate "$api/issues/$1/comments?per_page=100" |
+    jq -c --arg author "$author" '.[] | select(.user.login == $author and .created_at == .updated_at)')" ||
+    fail "cannot read the comments of issue $1"
+}
+
+# Say on issue NUMBER which of the tags offered in $comments was withdrawn.
+say_withdrawn() { # NUMBER
+  local offers tag digest branch text
+  # "<tag> <digest> <branch>" for each offer; only a whole branch name of this pattern goes into Markdown
+  offers="$(jq -r '(.body // "")
+    | capture("\\APrepared: `(?<tag>[A-Za-z0-9._-]+)` `(?<digest>sha256:[0-9a-f]{64})` on `(?<branch>update/[a-z0-9]+(-[a-z0-9]+)*-[0-9]+\\.[0-9]+\\.[0-9]+)`(\\r?\\n|\\z)")
+    | "\(.tag) \(.digest) \(.branch)"' <<<"$comments" | sort -u)" || fail "cannot read the offers on issue $1"
+  while read -r tag digest branch <&4; do
+    # the listing holds every newer tag of the pin's shape, so one that it lacks is gone
+    [[ $tag =~ $tag_re ]] || continue
+    newer "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" || continue
+    [[ $releases != *" $tag sha256:"* ]] || continue
+    text="Withdrawn: the registry no longer lists \`$tag\`, which was offered with the digest \`$digest\`"
+    text+=" on the branch \`$branch\`. Do not merge that branch: delete it."
+    if ! jq -es --arg text "$text" 'any(.[]; .body == $text)' <<<"$comments" >/dev/null; then
+      comment "$1" "$text"
+      echo "record-image-release: said on issue $1 that $tag was withdrawn" >&2
+    fi
+  done 4<<<"$offers"
+}
+
 # The list, not the search: the search can lag behind an issue that was just opened or closed.
 numbers="$(gh api --paginate "$api/issues?state=open&creator=${author//\[bot\]/%5Bbot%5D}&per_page=100" |
   jq -r --arg title "$title" --arg author "$author" \
@@ -90,6 +125,8 @@ numbers="$(gh api --paginate "$api/issues?state=open&creator=${author//\[bot\]/%
 if [[ -z $releases ]]; then
   # numbers hold no spaces or glob characters
   for number in $numbers; do
+    read_comments "$number"
+    say_withdrawn "$number"
     comment "$number" "No release is newer than the pinned \`$pin\`."
     gh api --method PATCH "$api/issues/$number" -f state=closed -f state_reason=completed --silent
     echo "record-image-release: closed issue $number" >&2
@@ -101,13 +138,12 @@ fi
 history=''
 number="${numbers%%$'\n'*}"
 if [[ -n $number ]]; then
-  history="$(gh api --paginate "$api/issues/$number/comments?per_page=100" |
-    jq -r --arg author "$author" '.[]
-      | select(.user.login == $author and .created_at == .updated_at)
-      | . as $comment
+  read_comments "$number"
+  say_withdrawn "$number"
+  history="$(jq -r '. as $comment
       | (.body // "")
       | capture("\\ASeen: `(?<tag>[A-Za-z0-9._-]+)` `(?<digest>sha256:[0-9a-f]{64})`(\\r?\\n|\\z)")
-      | [($comment.created_at | fromdateiso8601), $comment.id, .tag, .digest] | @tsv' |
+      | [($comment.created_at | fromdateiso8601), $comment.id, .tag, .digest] | @tsv' <<<"$comments" |
     sort -k1,1n -k2,2n)" || fail "cannot read the comments of issue $number"
 else
   body="Releases of \`$repository\` that are newer than the tag the charts pin are recorded here, one comment for each tag and digest.
@@ -142,7 +178,7 @@ while read -r major _ _ tag digest <&3; do
 
   text="Seen: \`$tag\` \`$digest\`"$'\n\n'
   if [[ -n $last ]]; then
-    text+="The tag moved: it was last recorded as \`$last\`. An update branch made for the earlier digest must not be merged: delete it. "
+    text+="The tag moved: it was last recorded as \`$last\`. An update branch made for the earlier digest must not be merged: delete it, or keep it to skip the version. "
   fi
   if ((major > pin_major)); then
     add_label "$number" needs-maintainer

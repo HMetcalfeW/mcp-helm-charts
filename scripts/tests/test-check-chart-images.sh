@@ -234,10 +234,16 @@ row 1 "$scans" 'echo "HIGH,CRITICAL $server_at" >broken; echo "CRITICAL CVE-2 $s
 says "::error::$server has a CRITICAL"
 says "::error::$server: Trivy failed"
 
-# an interrupt ends the run there: no other image is scanned, and row finds no file left behind
+# an interrupt ends the run there: no other image is scanned, and row finds no file left behind. A shell
+# started in the background ignores SIGINT, and so does all it starts, which no trap can undo: ruby gives
+# the checker the default back.
+printf 'exec ruby -e %s "$BASH" %q "$@"\n' "'trap(:INT, %q(SYSTEM_DEFAULT)); exec(*ARGV)'" "$checker" \
+  >"$tmp/interruptible.sh"
+run_checker="$tmp/interruptible.sh"
 for signal in HUP INT TERM; do
   row 1 "trivy $list $server_at" "echo $signal >interrupt" scan charts
 done
+run_checker=''
 
 # ── one image's exceptions ──
 # gave IMAGE [ID...]: the ignore file Trivy got for IMAGE holds exactly the entries of these IDs, in order

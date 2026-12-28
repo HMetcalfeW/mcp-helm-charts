@@ -493,11 +493,14 @@ begin
         keys += %w[image.tag image.digest] if server
         keys += %w[helmTest.image.tag helmTest.image.digest] if test
         unless keys.empty?
-          listed = keys.map { |key| "`#{key}`" }
-          listed = "#{listed[0..-2].join(', ')} or #{listed.last}"
+          either = ->(names) { [names[0..-2].join(', '), names.last].reject(&:empty?).join(' or ') }
+          listed = either.call(keys.map { |key| "`#{key}`" })
+          repositories = either.call(keys.map { |key| "`#{key.sub(/[^.]+\z/, 'repository')}`" }.uniq)
           body += ["If you set #{listed} yourself, that command applies your value again, so you do not get the new image.",
-                   'To get it, remove those keys from your values file and use `--reset-values -f my-values.yaml` in place ' \
-                   'of `--reset-then-reuse-values`.',
+                   "Where your #{repositories} names another image than the chart's default, keep the tag and digest " \
+                   'beside it: they belong to that image.',
+                   'Remove any other of these keys from your values file, and use `--reset-values -f my-values.yaml` in ' \
+                   'place of `--reset-then-reuse-values`.',
                    '`--reset-values` drops every setting you do not pass again, so the file must hold all the others you ' \
                    'want to keep;', '`helm get values my-release -o yaml` shows the ones your release has now.']
         end

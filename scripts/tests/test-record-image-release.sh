@@ -80,6 +80,11 @@ case "$method $path" in
     body="$(field body)"
     printf 'comment %s %s\n' "$number" "${body%%$'\n'*}" >>calls
     printf '%s\n--\n' "$body" >>bodies
+    # a later run reads it
+    [[ -f comments-$number.json ]] || echo '[]' >"comments-$number.json"
+    jq --arg body "$body" '. + [{id: (length + 1), body: $body, user: {login: "github-actions[bot]"},
+      created_at: "2027-01-15T08:00:00Z", updated_at: "2027-01-15T08:00:00Z"}]' "comments-$number.json" >new
+    mv new "comments-$number.json"
     ;;
   'POST issues/'*'/labels')
     [[ ${FAIL_GH:-} != label ]] || refuse label
@@ -198,7 +203,7 @@ row 0 '' "$ready" '' "$have $week v1.3.0 $a; seen $day v1.3.0 $a" "$one"
 # a moved tag is recorded and waits again
 moved="$have $((30 * day)) v1.3.0 $b"
 row 0 '' '' "$again" "$moved" "$one"
-check 'it says it moved' 'grep -qF "The tag moved: it was last recorded as \`$b\`. An update branch made for the earlier digest must not be merged: delete it. Its 7-day wait starts again." bodies'
+check 'it says it moved' 'grep -qF "The tag moved: it was last recorded as \`$b\`. An update branch made for the earlier digest must not be merged: delete it, or keep it to skip the version. Its 7-day wait starts again." bodies'
 row 0 '' '' '' "$moved; seen $day v1.3.0 $a" "$one"
 row 0 '' "$ready" '' "$moved; seen $week v1.3.0 $a" "$one"
 # comments that come out of order are read by their time: the last one written says what the tag holds
@@ -289,6 +294,88 @@ row 1 'HTTP 500' '' '' 'issue 7; FAIL_GH=comment' "$one"
 row 1 'HTTP 500' '' '' "$have $week v1.3.0 $a; FAIL_GH=comment" "$two"
 row 1 'HTTP 500' '' '' 'issue 7; : >label-needs-maintainer; FAIL_GH=label' "v2.0.0 $c"
 row 1 'HTTP 500' '' "comment 7 No release is newer than the pinned \`v1.2.0\`." 'issue 7; FAIL_GH=close' ''
+
+# an offered tag that the listing no longer holds was withdrawn
+# offer TAG DIGEST [BRANCH] [AUTHOR] [EDITED]: the comment that offered it, on issue 7
+offer() {
+  note 7 "$day" "Prepared: \`$1\` \`$2\` on \`${3:-update/i-${1#v}}\`"$'\n\ntext' "${4:-}" "${5:-}"
+}
+# gone TAG DIGEST [BRANCH]: the first line, which is all, of the comment that says so
+gone() {
+  printf '%s' "Withdrawn: the registry no longer lists \`$1\`, which was offered with the digest \`$2\` on" \
+    " the branch \`${3:-update/i-${1#v}}\`. Do not merge that branch: delete it."
+}
+# ran INPUT: a run before the one the row checks
+ran() {
+  printf '%s' "$1" | GITHUB_REPOSITORY=o/r PATH="$tmp/bin:$PATH" "$BASH" "$recorder" "$repository" v1.2.0 "$now" \
+    >/dev/null 2>&1
+  : >calls
+  : >bodies
+}
+none="No release is newer than the pinned \`v1.2.0\`."
+withdrawn="comment 7 $(gone v1.4.0 "$b")"
+offered='issue 7; offer v1.4.0 $b'
+# with something newer left, which is still recorded and ready
+row 0 'v1.4.0 was withdrawn' "$ready" "$withdrawn" "$offered; seen $week v1.3.0 $a" "$one"
+check 'the whole comment' '[[ $(<bodies) == "$(gone v1.4.0 "$b")$nl--" ]]'
+# a chart name holds hyphens
+row 0 '' "$ready" "comment 7 $(gone v1.4.0 "$b" update/a-mcp-1.4.0)" \
+  "issue 7; offer v1.4.0 \$b update/a-mcp-1.4.0; seen $week v1.3.0 $a" "$one"
+row 0 '' '' "$withdrawn${nl}$again" "$offered" "$one"
+# with nothing newer left: said before the issue is closed
+row 0 '' '' "$withdrawn${nl}comment 7 $none${nl}close 7" "$offered" ''
+# once: a later run says nothing, with something newer left or not
+row 0 '' "$ready" '' "$offered; seen $week v1.3.0 $a; ran '$one'" "$one"
+row 0 '' '' "comment 7 $none${nl}close 7" "$offered; ran ''" ''
+row 0 '' "$ready" '' "$offered; seen $week v1.3.0 $a; note 7 0 \"\$(gone v1.4.0 $b)\"" "$one"
+# a copy by a stranger or an edited comment is not the bot saying it
+for other in "stranger" "'github-actions[bot]' edited"; do
+  row 0 '' "$ready" "$withdrawn" "$offered; seen $week v1.3.0 $a; note 7 0 \"\$(gone v1.4.0 $b)\" $other" "$one"
+done
+# two offers of one text are one comment; another digest or tag is another text
+row 0 '' "$ready" "$withdrawn" "$offered; offer v1.4.0 \$b; seen $week v1.3.0 $a" "$one"
+row 0 '' "$ready" '' "$offered; seen $week v1.3.0 $a; ran '$one'; offer v1.4.0 \$b" "$one"
+row 0 '' "$ready" "comment 7 $(gone v1.4.0 "$c")" "$offered; seen $week v1.3.0 $a; ran '$one'; offer v1.4.0 \$c" "$one"
+row 0 '' "$ready" "$withdrawn${nl}comment 7 $(gone v1.5.0 "$c")" \
+  "$offered; offer v1.5.0 \$c; seen $week v1.3.0 $a" "$one"
+# on the second page of comments too, and on each issue that is closed
+row 0 '' "$ready" "$withdrawn" "issue 7; seen $week v1.3.0 $a; offer v1.4.0 \$b" "$one"
+both="$withdrawn${nl}comment 7 $none${nl}close 7${nl}comment 9 $(gone v1.5.0 "$c")${nl}comment 9 $none${nl}close 9"
+row 0 '' '' "$both" "issue 9; $offered; note 9 0 \"Prepared: \\\`v1.5.0\\\` \\\`$c\\\` on \\\`update/i-1.5.0\\\`\"" ''
+
+# still listed, also with another digest, is not withdrawn
+row 0 '' "ready v1.4.0 $b" '' "$offered; seen $week v1.4.0 \$b" "v1.4.0 $b"
+row 0 '' '' "comment 7 Seen: \`v1.4.0\` \`$c\`" "$offered; seen $week v1.4.0 \$b" "v1.4.0 $c"
+# nor is a tag that is not newer than the pin: it was merged or passed over
+for tag in v1.2.0 v1.1.9 v1.1.0 v0.9.0; do
+  row 0 '' '' "comment 7 $none${nl}close 7" "issue 7; offer $tag \$b" ''
+  row 0 '' "$ready" '' "issue 7; offer $tag \$b; seen $week v1.3.0 $a" "$one"
+done
+# newer by its numbers, not by its letters
+for tag in v1.2.1 v1.2.10 v1.10.0 v2.0.0 v10.0.0; do
+  row 0 '' '' "comment 7 $(gone "$tag" "$b")${nl}comment 7 $none${nl}close 7" "issue 7; offer $tag \$b" ''
+done
+for tag in v1.9.0 v1.10.0; do
+  row 0 '' '' "comment 7 No release is newer than the pinned \`v1.10.0\`.${nl}close 7" \
+    "issue 7; offer $tag \$b" '' "$repository" v1.10.0 "$now"
+done
+# what does not offer: a stranger's line, an edited one, one that is not the first, a tag of another shape
+# and a branch that is not one of an update
+for other in "offer v1.4.0 $b '' stranger" "offer v1.4.0 $b '' github-actions" \
+  "offer v1.4.0 $b '' 'github-actions[bot]' edited" \
+  "note 7 $day \"\$(printf 'quote\\nPrepared: \`v1.4.0\` \`%s\` on \`update/i-1.4.0\`' $b)\"" \
+  "note 7 $day 'Prepared: v1.4.0 $b on update/i-1.4.0'" \
+  "note 7 $day 'Prepared: \`v1.4.0\` \`$b\` on \`update/i-1.4.0\` was wrong'" \
+  "offer 1.4.0 $b" "offer v1.4.0-uvx $b" "offer v1.4 $b" "offer v01.4.0 $b" "offer v1.4.0 sha256:abc" \
+  "offer v1.4.0 $b main" "offer v1.4.0 $b update/i" "offer v1.4.0 $b update/I-1.4.0" \
+  "offer v1.4.0 $b 'update/i-1.4.0 x'" "offer v1.4.0 $b 'update/i-1.4.0)[x](https://example.com'" \
+  "offer v1.4.0 $b 'x/update/i-1.4.0'" "offer v1.4.0 $b 'update/i-1.4.0\`<b>'"; do
+  row 0 '' '' "comment 7 $none${nl}close 7" "issue 7; $other" ''
+done
+# a comment that cannot be written or comments that cannot be read fail the run, and nothing is closed
+row 1 'HTTP 500' '' '' "$offered; FAIL_GH=comment" ''
+row 1 'HTTP 500' '' '' "$offered; seen $week v1.3.0 $a; FAIL_GH=comment" "$one"
+row 1 'cannot read the comments' '' '' "$offered; FAIL_GH=comments" ''
 
 # The workflow's step: it records each image the checkout pins, and only with its own listing.
 workflow="$root/.github/workflows/chart-image-updates.yaml"
