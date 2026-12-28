@@ -180,6 +180,7 @@ Newer than the pinned \`v1.2.0\`. Its 7-day wait starts now.
 
 https://ghcr.io/o/i
 --" ]]'
+check 'a first sighting names no earlier digest' '! grep -q "must not be merged" bodies'
 check 'the title' '[[ $(jq -r ".[0].title" issues.json) == "$title" ]]'
 # labels are added only if they exist
 row 0 '' '' "create automation${nl}$first" ': >label-automation; : >label-needs-maintainer' "$one"
@@ -197,9 +198,14 @@ row 0 '' "$ready" '' "$have $week v1.3.0 $a; seen $day v1.3.0 $a" "$one"
 # a moved tag is recorded and waits again
 moved="$have $((30 * day)) v1.3.0 $b"
 row 0 '' '' "$again" "$moved" "$one"
-check 'it says it moved' 'grep -qF "The tag moved: it was last recorded as \`$b\`. Its 7-day wait starts again." bodies'
+check 'it says it moved' 'grep -qF "The tag moved: it was last recorded as \`$b\`. An update branch made for the earlier digest must not be merged: delete it. Its 7-day wait starts again." bodies'
 row 0 '' '' '' "$moved; seen $day v1.3.0 $a" "$one"
 row 0 '' "$ready" '' "$moved; seen $week v1.3.0 $a" "$one"
+# comments that come out of order are read by their time: the last one written says what the tag holds
+row 0 '' '' "$again" "$have $day v1.3.0 $b; seen $week v1.3.0 $a" "$one"
+row 0 '' "$ready" '' "$have $week v1.3.0 $a; seen $((30 * day)) v1.3.0 $b" "$one"
+# and the first of the sightings of one digest starts its wait
+row 0 '' "$ready" '' "$have $day v1.3.0 $a; seen $week v1.3.0 $a" "$one"
 # also when it moves back to a digest it had before
 row 0 '' '' "$again" "$have $((30 * day)) v1.3.0 $a; seen $((10 * day)) v1.3.0 $b" "$one"
 
@@ -250,6 +256,9 @@ row 0 '' "$ready" '' "$have $((30 * day)) v2.0.0 $c; seen $week v1.3.0 $a" "$one
 row 0 '' '' "comment 7 No release is newer than the pinned \`v1.2.0\`.${nl}close 7" 'issue 7' ''
 row 0 '' '' "comment 7 No release is newer than the pinned \`v1.2.0\`.${nl}close 7" \
   "issue 7; issue 8 '$title' stranger" ''
+closed="comment 7 No release is newer than the pinned \`v1.2.0\`.${nl}close 7"
+closed+="${nl}comment 9 No release is newer than the pinned \`v1.2.0\`.${nl}close 9"
+row 0 '' '' "$closed" 'issue 9; issue 7' ''
 
 # other registries, other shapes
 row 0 '' '' "create ${nl}comment 100 Seen: \`4.6.0-uvx\` \`$a\`" ':' "4.6.0-uvx $a" o/i 4.5.0-uvx "$now"
