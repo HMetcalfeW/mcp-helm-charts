@@ -2,7 +2,8 @@
 `helm test` pod. It is built on `mcp-common` 0.2.0.
 
 `helm test` now retries any request whose connection times out, not only the first. Right after an
-upgrade, a request could go to the old pod and fail the test.
+upgrade, a request could go to the old pod and fail the test. The test can still fail while the old pod is
+stopping: run it again then.
 
 ## The hardened server image
 

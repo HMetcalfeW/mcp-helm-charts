@@ -47,6 +47,8 @@ A published tag is never moved or reused. A tag that `main` has used stays with 
 
 To rebuild when no file needs to change, raise `N` alone.
 
+The daily update check proposes a new tag for the charts 7 days after it first records the tag, and each newer rebuild starts that wait again. For an urgent fix, do not wait: run `bash scripts/update-chart-image.sh <repository> <tag> <digest>` on a branch.
+
 Dependabot opens a pull request each week for a newer `FROM` line. It does not change the `tag` file or the version label in the `Dockerfile`, so raise both on its branch. CI fails until you do.
 
 The Python base of mcp-atlassian must keep upstream's minor version, now 3.13: the virtual environment copied from upstream works only with that one. Dependabot is set to skip a new Python minor and a new Node.js major, which stays on an LTS line.
