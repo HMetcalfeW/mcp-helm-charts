@@ -4,6 +4,62 @@ entries:
   - annotations:
       artifacthub.io/category: ai-machine-learning
       artifacthub.io/changes: |
+        - kind: changed
+          description: The helm test pod runs this repository's Node.js image, ghcr.io/hmetcalfew/images/helm-test-node, without a shell or npm, in place of supergateway. A registry mirror needs it under its full name, ghcr.io included.
+        - kind: changed
+          description: If you override helmTest.image.repository, .tag or .digest, set the repository and the tag together and drop any old digest. What you leave out now comes from the new image.
+        - kind: changed
+          description: Built on mcp-common 0.2.0.
+        - kind: changed
+          description: The README warns that server v0.9.1 answers a wrong or expired Argo CD token with an empty list of applications, and says what "fetch failed" can mean.
+        - kind: fixed
+          description: helm test retries any request whose connection times out, not only the first. Right after an upgrade, a request could go to the old pod and fail the test.
+      artifacthub.io/images: |
+        - name: mcp-for-argocd
+          image: ghcr.io/argoproj-labs/mcp-for-argocd:v0.9.1@sha256:93dd25194e0d34c4364deda3c907e39049d2023f84f262005359d529e46e0ff9
+        - name: helm-test
+          image: ghcr.io/hmetcalfew/images/helm-test-node:24.24.0-r1@sha256:67c0870e2f02a6457b8177557c3d8e9b61214b3dfd1fc090308493374b71a834
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Chart source
+          url: https://github.com/HMetcalfeW/mcp-helm-charts/tree/main/charts/argocd-mcp
+        - name: Model Context Protocol
+          url: https://modelcontextprotocol.io
+      artifacthub.io/signKey: |
+        fingerprint: 040BB94B48AA993F451C0CEEEFA226ABDA6D9D0D
+        url: https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/163e5327a55051e5520771f7adedd4b8f4c873e6/keys/helm.asc
+    apiVersion: v2
+    appVersion: v0.9.1
+    created: "2026-12-29T21:11:26.098413727Z"
+    dependencies:
+    - import-values:
+      - defaults
+      name: mcp-common
+      repository: file://../mcp-common
+      version: 0.2.0
+    description: The Argo CD MCP server over HTTP, read-only by default, behind a
+      bearer token of your own
+    digest: e807b52cf301050d4a3b1d6ac01ed52af64aed685112f0d6b546401b10766415
+    home: https://github.com/argoproj-labs/mcp-for-argocd
+    keywords:
+    - mcp
+    - model-context-protocol
+    - argocd
+    - gitops
+    maintainers:
+    - name: Hunter Metcalfe
+      url: https://github.com/HMetcalfeW
+    name: argocd-mcp
+    sources:
+    - https://github.com/HMetcalfeW/mcp-helm-charts
+    - https://github.com/argoproj-labs/mcp-for-argocd
+    type: application
+    urls:
+    - https://github.com/HMetcalfeW/mcp-helm-charts/releases/download/argocd-mcp-0.2.0/argocd-mcp-0.2.0.tgz
+    version: 0.2.0
+  - annotations:
+      artifacthub.io/category: ai-machine-learning
+      artifacthub.io/changes: |
         - kind: added
           description: First release. Runs the Argo CD MCP server v0.9.1, read-only by default, behind a bearer token that you set.
       artifacthub.io/images: |
@@ -50,6 +106,66 @@ entries:
     - https://github.com/HMetcalfeW/mcp-helm-charts/releases/download/argocd-mcp-0.1.0/argocd-mcp-0.1.0.tgz
     version: 0.1.0
   atlassian-mcp:
+  - annotations:
+      artifacthub.io/category: ai-machine-learning
+      artifacthub.io/changes: |
+        - kind: changed
+          description: The server image is this repository's unofficial repackaging of the same mcp-atlassian 0.25.2 build, ghcr.io/hmetcalfew/images/mcp-atlassian, without a shell, package manager or system tools. Exec probes and hooks that run them stop working. A registry mirror needs it under its full name, ghcr.io included.
+        - kind: changed
+          description: If you override image.repository, .tag or .digest, set the repository and the tag together and drop any old digest. What you leave out now comes from the new image.
+        - kind: changed
+          description: The helm test pod runs this repository's Node.js image, ghcr.io/hmetcalfew/images/helm-test-node, without a shell or npm, in place of supergateway. A registry mirror needs it under its full name, ghcr.io included.
+        - kind: changed
+          description: If you override helmTest.image.repository, .tag or .digest, set the repository and the tag together and drop any old digest. What you leave out now comes from the new image.
+        - kind: changed
+          description: Built on mcp-common 0.2.0.
+        - kind: fixed
+          description: helm test retries any request whose connection times out, not only the first. Right after an upgrade, a request could go to the old pod and fail the test.
+      artifacthub.io/images: |
+        - name: mcp-atlassian
+          image: ghcr.io/hmetcalfew/images/mcp-atlassian:0.25.2-r1@sha256:cdb2bc534375d66d5f5ba7abc2ccc95aaaa72240d326f4e7108354f6fdded582
+        - name: helm-test
+          image: ghcr.io/hmetcalfew/images/helm-test-node:24.24.0-r1@sha256:67c0870e2f02a6457b8177557c3d8e9b61214b3dfd1fc090308493374b71a834
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Chart source
+          url: https://github.com/HMetcalfeW/mcp-helm-charts/tree/main/charts/atlassian-mcp
+        - name: mcp-atlassian
+          url: https://github.com/sooperset/mcp-atlassian
+      artifacthub.io/signKey: |
+        fingerprint: 040BB94B48AA993F451C0CEEEFA226ABDA6D9D0D
+        url: https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/163e5327a55051e5520771f7adedd4b8f4c873e6/keys/helm.asc
+    apiVersion: v2
+    appVersion: 0.25.2
+    created: "2026-12-29T21:11:26.335518864Z"
+    dependencies:
+    - import-values:
+      - defaults
+      name: mcp-common
+      repository: file://../mcp-common
+      version: 0.2.0
+    description: mcp-atlassian, a community MCP server for Jira and Confluence, on
+      Kubernetes over Streamable HTTP
+    digest: 2098769cd2a55fa6f4d36abeb6f4a329f67ed99fab865c8b29a600aed9afa5a7
+    home: https://github.com/sooperset/mcp-atlassian
+    keywords:
+    - mcp
+    - model-context-protocol
+    - atlassian
+    - jira
+    - confluence
+    - streamable-http
+    maintainers:
+    - name: Hunter Metcalfe
+      url: https://github.com/HMetcalfeW
+    name: atlassian-mcp
+    sources:
+    - https://github.com/HMetcalfeW/mcp-helm-charts
+    - https://github.com/sooperset/mcp-atlassian
+    type: application
+    urls:
+    - https://github.com/HMetcalfeW/mcp-helm-charts/releases/download/atlassian-mcp-0.2.0/atlassian-mcp-0.2.0.tgz
+    version: 0.2.0
   - annotations:
       artifacthub.io/category: ai-machine-learning
       artifacthub.io/changes: |
@@ -158,6 +274,60 @@ entries:
   - annotations:
       artifacthub.io/category: ai-machine-learning
       artifacthub.io/changes: |
+        - kind: changed
+          description: The helm test pod runs this repository's Node.js image, ghcr.io/hmetcalfew/images/helm-test-node, without a shell or npm, in place of supergateway. A registry mirror needs it under its full name, ghcr.io included.
+        - kind: changed
+          description: If you override helmTest.image.repository, .tag or .digest, set the repository and the tag together and drop any old digest. What you leave out now comes from the new image.
+        - kind: changed
+          description: Built on mcp-common 0.2.0.
+        - kind: fixed
+          description: helm test retries any request whose connection times out, not only the first. Right after an upgrade, a request could go to the old pod and fail the test.
+      artifacthub.io/images: |
+        - name: mcp-clickhouse
+          image: ghcr.io/clickhouse/mcp-clickhouse:0.10.0@sha256:85e084197855abe6d079d5d837f4b713e84ceb0d88d98142b805a3e6c14f37ec
+        - name: helm-test
+          image: ghcr.io/hmetcalfew/images/helm-test-node:24.24.0-r1@sha256:67c0870e2f02a6457b8177557c3d8e9b61214b3dfd1fc090308493374b71a834
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Chart source
+          url: https://github.com/HMetcalfeW/mcp-helm-charts/tree/main/charts/clickhouse-mcp
+        - name: Model Context Protocol
+          url: https://modelcontextprotocol.io
+      artifacthub.io/signKey: |
+        fingerprint: 040BB94B48AA993F451C0CEEEFA226ABDA6D9D0D
+        url: https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/163e5327a55051e5520771f7adedd4b8f4c873e6/keys/helm.asc
+    apiVersion: v2
+    appVersion: 0.10.0
+    created: "2026-12-29T21:11:26.561632219Z"
+    dependencies:
+    - import-values:
+      - defaults
+      name: mcp-common
+      repository: file://../mcp-common
+      version: 0.2.0
+    description: The ClickHouse MCP server over HTTP, behind a bearer token of your
+      own
+    digest: 4d76c5a5d36148326690657454f5fe9603c2a1efed103181b4f93c3bada75631
+    home: https://github.com/ClickHouse/mcp-clickhouse
+    keywords:
+    - mcp
+    - model-context-protocol
+    - clickhouse
+    - database
+    maintainers:
+    - name: Hunter Metcalfe
+      url: https://github.com/HMetcalfeW
+    name: clickhouse-mcp
+    sources:
+    - https://github.com/HMetcalfeW/mcp-helm-charts
+    - https://github.com/ClickHouse/mcp-clickhouse
+    type: application
+    urls:
+    - https://github.com/HMetcalfeW/mcp-helm-charts/releases/download/clickhouse-mcp-0.2.0/clickhouse-mcp-0.2.0.tgz
+    version: 0.2.0
+  - annotations:
+      artifacthub.io/category: ai-machine-learning
+      artifacthub.io/changes: |
         - kind: added
           description: First release. Runs the ClickHouse MCP server 0.10.0 behind a bearer token that you set.
       artifacthub.io/images: |
@@ -204,6 +374,59 @@ entries:
     - https://github.com/HMetcalfeW/mcp-helm-charts/releases/download/clickhouse-mcp-0.1.0/clickhouse-mcp-0.1.0.tgz
     version: 0.1.0
   github-mcp:
+  - annotations:
+      artifacthub.io/category: ai-machine-learning
+      artifacthub.io/changes: |
+        - kind: changed
+          description: The helm test pod runs this repository's Node.js image, ghcr.io/hmetcalfew/images/helm-test-node, without a shell or npm, in place of supergateway. A registry mirror needs it under its full name, ghcr.io included.
+        - kind: changed
+          description: If you override helmTest.image.repository, .tag or .digest, set the repository and the tag together and drop any old digest. What you leave out now comes from the new image.
+        - kind: changed
+          description: Built on mcp-common 0.2.0.
+        - kind: fixed
+          description: helm test retries any request whose connection times out, not only the first. Right after an upgrade, a request could go to the old pod and fail the test.
+      artifacthub.io/images: |
+        - name: github-mcp-server
+          image: ghcr.io/github/github-mcp-server:v2.4.2@sha256:ee8e77d5aef64020a222d95900fc91064259dfd683b71db315c79a618d8eec97
+        - name: helm-test
+          image: ghcr.io/hmetcalfew/images/helm-test-node:24.24.0-r1@sha256:67c0870e2f02a6457b8177557c3d8e9b61214b3dfd1fc090308493374b71a834
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Chart source
+          url: https://github.com/HMetcalfeW/mcp-helm-charts/tree/main/charts/github-mcp
+        - name: Model Context Protocol
+          url: https://modelcontextprotocol.io
+      artifacthub.io/signKey: |
+        fingerprint: 040BB94B48AA993F451C0CEEEFA226ABDA6D9D0D
+        url: https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/163e5327a55051e5520771f7adedd4b8f4c873e6/keys/helm.asc
+    apiVersion: v2
+    appVersion: v2.4.2
+    created: "2026-12-29T21:11:26.783405177Z"
+    dependencies:
+    - import-values:
+      - defaults
+      name: mcp-common
+      repository: file://../mcp-common
+      version: 0.2.0
+    description: The GitHub MCP server over HTTP, where each client sends its own
+      GitHub token
+    digest: 0c55b76dfcc7fb32e4455887ecebcb0641bff855b496800340be8425a6bca59f
+    home: https://github.com/github/github-mcp-server
+    keywords:
+    - mcp
+    - model-context-protocol
+    - github
+    maintainers:
+    - name: Hunter Metcalfe
+      url: https://github.com/HMetcalfeW
+    name: github-mcp
+    sources:
+    - https://github.com/HMetcalfeW/mcp-helm-charts
+    - https://github.com/github/github-mcp-server
+    type: application
+    urls:
+    - https://github.com/HMetcalfeW/mcp-helm-charts/releases/download/github-mcp-0.2.0/github-mcp-0.2.0.tgz
+    version: 0.2.0
   - annotations:
       artifacthub.io/category: ai-machine-learning
       artifacthub.io/changes: |
@@ -307,6 +530,42 @@ entries:
       artifacthub.io/category: ai-machine-learning
       artifacthub.io/changes: |
         - kind: changed
+          description: The helm test pod now runs by default this repository's Node.js image, ghcr.io/hmetcalfew/images/helm-test-node, without a shell or npm, in place of supergateway. A registry mirror needs it under its full name, ghcr.io included.
+        - kind: changed
+          description: If you override helmTest.image.repository, .tag or .digest, set the repository and the tag together and drop any old digest. What you leave out now comes from the new image.
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Chart source
+          url: https://github.com/HMetcalfeW/mcp-helm-charts/tree/main/charts/mcp-common
+        - name: Model Context Protocol
+          url: https://modelcontextprotocol.io
+      artifacthub.io/signKey: |
+        fingerprint: 040BB94B48AA993F451C0CEEEFA226ABDA6D9D0D
+        url: https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/163e5327a55051e5520771f7adedd4b8f4c873e6/keys/helm.asc
+    apiVersion: v2
+    created: "2026-12-29T21:11:27.035161468Z"
+    description: Library chart with the templates and defaults of the Model Context
+      Protocol (MCP) server charts in this repository; not installable
+    digest: 01f2246e5041ddd8778b93bb9b0c2988971b945e59ebdebd09d94b969d39e330
+    home: https://github.com/HMetcalfeW/mcp-helm-charts
+    keywords:
+    - mcp
+    - model-context-protocol
+    - library
+    maintainers:
+    - name: Hunter Metcalfe
+      url: https://github.com/HMetcalfeW
+    name: mcp-common
+    sources:
+    - https://github.com/HMetcalfeW/mcp-helm-charts
+    type: library
+    urls:
+    - https://github.com/HMetcalfeW/mcp-helm-charts/releases/download/mcp-common-0.2.0/mcp-common-0.2.0.tgz
+    version: 0.2.0
+  - annotations:
+      artifacthub.io/category: ai-machine-learning
+      artifacthub.io/changes: |
+        - kind: changed
           description: The README no longer names each server chart. Templates and default values are the same as in 0.1.0.
       artifacthub.io/license: Apache-2.0
       artifacthub.io/links: |
@@ -372,6 +631,64 @@ entries:
     - https://github.com/HMetcalfeW/mcp-helm-charts/releases/download/mcp-common-0.1.0/mcp-common-0.1.0.tgz
     version: 0.1.0
   mcp-server:
+  - annotations:
+      artifacthub.io/category: ai-machine-learning
+      artifacthub.io/changes: |
+        - kind: changed
+          description: The helm test pod runs this repository's Node.js image, ghcr.io/hmetcalfew/images/helm-test-node, without a shell or npm, in place of supergateway. A registry mirror needs it under its full name, ghcr.io included.
+        - kind: changed
+          description: If you override helmTest.image.repository, .tag or .digest, set the repository and the tag together and drop any old digest. What you leave out now comes from the new image.
+        - kind: changed
+          description: Built on mcp-common 0.2.0.
+        - kind: fixed
+          description: helm test retries any request whose connection times out, not only the first. Right after an upgrade, a request could go to the old pod and fail the test.
+      artifacthub.io/images: |
+        - name: supergateway
+          image: supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
+        - name: helm-test
+          image: ghcr.io/hmetcalfew/images/helm-test-node:24.24.0-r1@sha256:67c0870e2f02a6457b8177557c3d8e9b61214b3dfd1fc090308493374b71a834
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Chart source
+          url: https://github.com/HMetcalfeW/mcp-helm-charts/tree/main/charts/mcp-server
+        - name: Model Context Protocol
+          url: https://modelcontextprotocol.io
+      artifacthub.io/signKey: |
+        fingerprint: 040BB94B48AA993F451C0CEEEFA226ABDA6D9D0D
+        url: https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/163e5327a55051e5520771f7adedd4b8f4c873e6/keys/helm.asc
+    apiVersion: v2
+    appVersion: 4.5.0
+    created: "2026-12-29T21:11:27.265414494Z"
+    dependencies:
+    - name: mcp-common
+      repository: file://../mcp-common
+      version: 0.2.0
+    description: Generic Helm chart for deploying MCP servers on Kubernetes — supergateway
+      (stdio wrapper) or native (server speaks HTTP directly)
+    digest: d8850ddcfa2cff548c06e1d553f68336861641c8c1bc0937802feeb02e101683
+    home: https://github.com/HMetcalfeW/mcp-helm-charts
+    keywords:
+    - mcp
+    - model-context-protocol
+    - supergateway
+    - stdio
+    - streamable-http
+    - sse
+    - fastmcp
+    - gateway-api
+    - github
+    maintainers:
+    - name: Hunter Metcalfe
+      url: https://github.com/HMetcalfeW
+    name: mcp-server
+    sources:
+    - https://github.com/HMetcalfeW/mcp-helm-charts
+    - https://hub.docker.com/r/supercorp/supergateway
+    - https://github.com/supercorp-ai/supergateway
+    type: application
+    urls:
+    - https://github.com/HMetcalfeW/mcp-helm-charts/releases/download/mcp-server-0.9.0/mcp-server-0.9.0.tgz
+    version: 0.9.0
   - annotations:
       artifacthub.io/category: ai-machine-learning
       artifacthub.io/changes: |
@@ -870,6 +1187,59 @@ entries:
   - annotations:
       artifacthub.io/category: ai-machine-learning
       artifacthub.io/changes: |
+        - kind: changed
+          description: The helm test pod runs this repository's Node.js image, ghcr.io/hmetcalfew/images/helm-test-node, without a shell or npm, in place of supergateway. A registry mirror needs it under its full name, ghcr.io included.
+        - kind: changed
+          description: If you override helmTest.image.repository, .tag or .digest, set the repository and the tag together and drop any old digest. What you leave out now comes from the new image.
+        - kind: changed
+          description: Built on mcp-common 0.2.0.
+        - kind: fixed
+          description: helm test retries any request whose connection times out, not only the first. Right after an upgrade, a request could go to the old pod and fail the test.
+      artifacthub.io/images: |
+        - name: mongodb-mcp-server
+          image: mongodb/mongodb-mcp-server:3.6.0-2026-12-28@sha256:c943ac81b15f3709a4bd0b79093a85c78edb1d350a194380a8b0037a452ad9d2
+        - name: helm-test
+          image: ghcr.io/hmetcalfew/images/helm-test-node:24.24.0-r1@sha256:67c0870e2f02a6457b8177557c3d8e9b61214b3dfd1fc090308493374b71a834
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Chart source
+          url: https://github.com/HMetcalfeW/mcp-helm-charts/tree/main/charts/mongodb-mcp
+        - name: Model Context Protocol
+          url: https://modelcontextprotocol.io
+      artifacthub.io/signKey: |
+        fingerprint: 040BB94B48AA993F451C0CEEEFA226ABDA6D9D0D
+        url: https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/163e5327a55051e5520771f7adedd4b8f4c873e6/keys/helm.asc
+    apiVersion: v2
+    appVersion: 3.6.0-2026-12-28
+    created: "2026-12-29T21:11:27.512045418Z"
+    dependencies:
+    - import-values:
+      - defaults
+      name: mcp-common
+      repository: file://../mcp-common
+      version: 0.2.0
+    description: The MongoDB MCP server, read-only, where every client shares one
+      MongoDB account with no login of its own
+    digest: 79ee699e92e5cbbfc25b3d83aacf00c5a18d7a85a7326507f5dc0c81debae9ec
+    home: https://github.com/mongodb-js/mongodb-mcp-server
+    keywords:
+    - mcp
+    - model-context-protocol
+    - mongodb
+    maintainers:
+    - name: Hunter Metcalfe
+      url: https://github.com/HMetcalfeW
+    name: mongodb-mcp
+    sources:
+    - https://github.com/HMetcalfeW/mcp-helm-charts
+    - https://github.com/mongodb-js/mongodb-mcp-server
+    type: application
+    urls:
+    - https://github.com/HMetcalfeW/mcp-helm-charts/releases/download/mongodb-mcp-0.2.0/mongodb-mcp-0.2.0.tgz
+    version: 0.2.0
+  - annotations:
+      artifacthub.io/category: ai-machine-learning
+      artifacthub.io/changes: |
         - kind: added
           description: First release of a chart for the MongoDB MCP server, read-only and behind a NetworkPolicy by default.
       artifacthub.io/images: |
@@ -918,6 +1288,59 @@ entries:
   - annotations:
       artifacthub.io/category: ai-machine-learning
       artifacthub.io/changes: |
+        - kind: changed
+          description: The helm test pod runs this repository's Node.js image, ghcr.io/hmetcalfew/images/helm-test-node, without a shell or npm, in place of supergateway. A registry mirror needs it under its full name, ghcr.io included.
+        - kind: changed
+          description: If you override helmTest.image.repository, .tag or .digest, set the repository and the tag together and drop any old digest. What you leave out now comes from the new image.
+        - kind: changed
+          description: Built on mcp-common 0.2.0.
+        - kind: fixed
+          description: helm test retries any request whose connection times out, not only the first. Right after an upgrade, a request could go to the old pod and fail the test.
+      artifacthub.io/images: |
+        - name: neo4j-mcp
+          image: neo4j/mcp:v2.2.0@sha256:97ed2aecb1e196759338d1c592aefb9fc8352528c024e74b0652956245f1f3fc
+        - name: helm-test
+          image: ghcr.io/hmetcalfew/images/helm-test-node:24.24.0-r1@sha256:67c0870e2f02a6457b8177557c3d8e9b61214b3dfd1fc090308493374b71a834
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Chart source
+          url: https://github.com/HMetcalfeW/mcp-helm-charts/tree/main/charts/neo4j-mcp
+        - name: Model Context Protocol
+          url: https://modelcontextprotocol.io
+      artifacthub.io/signKey: |
+        fingerprint: 040BB94B48AA993F451C0CEEEFA226ABDA6D9D0D
+        url: https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/163e5327a55051e5520771f7adedd4b8f4c873e6/keys/helm.asc
+    apiVersion: v2
+    appVersion: v2.2.0
+    created: "2026-12-29T21:11:27.756101496Z"
+    dependencies:
+    - import-values:
+      - defaults
+      name: mcp-common
+      repository: file://../mcp-common
+      version: 0.2.0
+    description: The Neo4j MCP server over HTTP, read-only, where each client sends
+      its own Neo4j login
+    digest: a43f7fc3f9180b52e8130314e54b7c065cc4ab48c03e8c773b7a5beb911388d3
+    home: https://github.com/neo4j/mcp
+    keywords:
+    - mcp
+    - model-context-protocol
+    - neo4j
+    maintainers:
+    - name: Hunter Metcalfe
+      url: https://github.com/HMetcalfeW
+    name: neo4j-mcp
+    sources:
+    - https://github.com/HMetcalfeW/mcp-helm-charts
+    - https://github.com/neo4j/mcp
+    type: application
+    urls:
+    - https://github.com/HMetcalfeW/mcp-helm-charts/releases/download/neo4j-mcp-0.2.0/neo4j-mcp-0.2.0.tgz
+    version: 0.2.0
+  - annotations:
+      artifacthub.io/category: ai-machine-learning
+      artifacthub.io/changes: |
         - kind: added
           description: First release of a chart for the Neo4j MCP server, read-only by default, with each client's own login.
       artifacthub.io/images: |
@@ -963,6 +1386,59 @@ entries:
     - https://github.com/HMetcalfeW/mcp-helm-charts/releases/download/neo4j-mcp-0.1.0/neo4j-mcp-0.1.0.tgz
     version: 0.1.0
   perses-mcp:
+  - annotations:
+      artifacthub.io/category: ai-machine-learning
+      artifacthub.io/changes: |
+        - kind: changed
+          description: The helm test pod runs this repository's Node.js image, ghcr.io/hmetcalfew/images/helm-test-node, without a shell or npm, in place of supergateway. A registry mirror needs it under its full name, ghcr.io included.
+        - kind: changed
+          description: If you override helmTest.image.repository, .tag or .digest, set the repository and the tag together and drop any old digest. What you leave out now comes from the new image.
+        - kind: changed
+          description: Built on mcp-common 0.2.0.
+        - kind: fixed
+          description: helm test retries any request whose connection times out, not only the first. Right after an upgrade, a request could go to the old pod and fail the test.
+      artifacthub.io/images: |
+        - name: perses-mcp-server
+          image: persesdev/mcp-server:v0.4.0@sha256:a6cb0dfea583c055abce3a091b3af01e00e3cbf7094352b89bb2d59576d09476
+        - name: helm-test
+          image: ghcr.io/hmetcalfew/images/helm-test-node:24.24.0-r1@sha256:67c0870e2f02a6457b8177557c3d8e9b61214b3dfd1fc090308493374b71a834
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Chart source
+          url: https://github.com/HMetcalfeW/mcp-helm-charts/tree/main/charts/perses-mcp
+        - name: Model Context Protocol
+          url: https://modelcontextprotocol.io
+      artifacthub.io/signKey: |
+        fingerprint: 040BB94B48AA993F451C0CEEEFA226ABDA6D9D0D
+        url: https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/163e5327a55051e5520771f7adedd4b8f4c873e6/keys/helm.asc
+    apiVersion: v2
+    appVersion: v0.4.0
+    created: "2026-12-29T21:11:27.975072712Z"
+    dependencies:
+    - import-values:
+      - defaults
+      name: mcp-common
+      repository: file://../mcp-common
+      version: 0.2.0
+    description: The Perses MCP server, read-only by default, with no authentication
+      of its own
+    digest: d0bf775c70541b6fec39266754c79a74adab6fad2c81781c850ea8a288d3e047
+    home: https://github.com/perses/mcp-server
+    keywords:
+    - mcp
+    - model-context-protocol
+    - perses
+    maintainers:
+    - name: Hunter Metcalfe
+      url: https://github.com/HMetcalfeW
+    name: perses-mcp
+    sources:
+    - https://github.com/HMetcalfeW/mcp-helm-charts
+    - https://github.com/perses/mcp-server
+    type: application
+    urls:
+    - https://github.com/HMetcalfeW/mcp-helm-charts/releases/download/perses-mcp-0.2.0/perses-mcp-0.2.0.tgz
+    version: 0.2.0
   - annotations:
       artifacthub.io/category: ai-machine-learning
       artifacthub.io/changes: |
@@ -1065,6 +1541,59 @@ entries:
   - annotations:
       artifacthub.io/category: ai-machine-learning
       artifacthub.io/changes: |
+        - kind: changed
+          description: The helm test pod runs this repository's Node.js image, ghcr.io/hmetcalfew/images/helm-test-node, without a shell or npm, in place of supergateway. A registry mirror needs it under its full name, ghcr.io included.
+        - kind: changed
+          description: If you override helmTest.image.repository, .tag or .digest, set the repository and the tag together and drop any old digest. What you leave out now comes from the new image.
+        - kind: changed
+          description: Built on mcp-common 0.2.0.
+        - kind: fixed
+          description: helm test retries any request whose connection times out, not only the first. Right after an upgrade, a request could go to the old pod and fail the test.
+      artifacthub.io/images: |
+        - name: mcp-toolbox
+          image: us-central1-docker.pkg.dev/database-toolbox/toolbox/toolbox:1.21.0@sha256:66d7c88632396bc803930cfe2d3a056df7a50bace5ffee68019c99cf8283bab2
+        - name: helm-test
+          image: ghcr.io/hmetcalfew/images/helm-test-node:24.24.0-r1@sha256:67c0870e2f02a6457b8177557c3d8e9b61214b3dfd1fc090308493374b71a834
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Chart source
+          url: https://github.com/HMetcalfeW/mcp-helm-charts/tree/main/charts/toolbox-mcp
+        - name: Model Context Protocol
+          url: https://modelcontextprotocol.io
+      artifacthub.io/signKey: |
+        fingerprint: 040BB94B48AA993F451C0CEEEFA226ABDA6D9D0D
+        url: https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/163e5327a55051e5520771f7adedd4b8f4c873e6/keys/helm.asc
+    apiVersion: v2
+    appVersion: 1.21.0
+    created: "2026-12-29T21:11:28.235305525Z"
+    dependencies:
+    - import-values:
+      - defaults
+      name: mcp-common
+      repository: file://../mcp-common
+      version: 0.2.0
+    description: MCP Toolbox on a scratch SQLite database that anyone who reaches
+      it can query
+    digest: 5c232784f598fc7fa279dabdc95627bf8e45968598861d460520cf2d18d01045
+    home: https://github.com/googleapis/mcp-toolbox
+    keywords:
+    - mcp
+    - model-context-protocol
+    - toolbox
+    maintainers:
+    - name: Hunter Metcalfe
+      url: https://github.com/HMetcalfeW
+    name: toolbox-mcp
+    sources:
+    - https://github.com/HMetcalfeW/mcp-helm-charts
+    - https://github.com/googleapis/mcp-toolbox
+    type: application
+    urls:
+    - https://github.com/HMetcalfeW/mcp-helm-charts/releases/download/toolbox-mcp-0.2.0/toolbox-mcp-0.2.0.tgz
+    version: 0.2.0
+  - annotations:
+      artifacthub.io/category: ai-machine-learning
+      artifacthub.io/changes: |
         - kind: added
           description: A badge in the chart README shows the critical and high findings in the image, scanned weekly.
         - kind: changed
@@ -1160,4 +1689,4 @@ entries:
     urls:
     - https://github.com/HMetcalfeW/mcp-helm-charts/releases/download/toolbox-mcp-0.1.0/toolbox-mcp-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-29T16:56:46.2481864Z"
+generated: "2026-12-29T21:11:28.235416793Z"
