@@ -1,10 +1,21 @@
+![A container tug crosses a teal harbor at sunset as a striped lighthouse shines from the rocky shore.](docs/assets/harbor.svg)
+
 # MCP Helm Charts
+
+Run [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) servers on Kubernetes with Helm.
 
 [![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/mcp-helm-charts)](https://artifacthub.io/packages/search?repo=mcp-helm-charts)
 
-Helm charts that run [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) servers on Kubernetes: a chart per server, built on a shared library, and `mcp-server` for any other stdio or HTTP server.
+[Quick start](#quick-start) · [`mcp-server` parameters](charts/mcp-server/README.md#parameters) · [Verify a release](#verify-a-chart-release)
 
 ## Charts
+
+- **Developer tools** — [Argo CD](charts/argocd-mcp/README.md) · [GitHub](charts/github-mcp/README.md) · [Jira and Confluence](charts/atlassian-mcp/README.md) · [Perses](charts/perses-mcp/README.md)
+- **Databases** — [ClickHouse](charts/clickhouse-mcp/README.md) · [MCP Toolbox](charts/toolbox-mcp/README.md) · [MongoDB](charts/mongodb-mcp/README.md) · [Neo4j](charts/neo4j-mcp/README.md)
+- **Your own server with `mcp-server`** — [Run a stdio command](#quick-start) · [Deploy an HTTP image](#native-http-server)
+
+<details>
+<summary>Chart versions, default images and vulnerability reports</summary>
 
 | Chart | Server | Image | Vulnerabilities | Version |
 |-------|--------|-------|-----------------|---------|
@@ -21,21 +32,39 @@ Helm charts that run [Model Context Protocol](https://modelcontextprotocol.io/) 
 
 Each default image is pinned by version and digest.
 
-A badge counts the critical and high findings in the chart's main image, with or without a fix, scanned weekly. The images the charts pin are built upstream, not here. See [all vulnerability reports](https://github.com/HMetcalfeW/mcp-helm-charts/blob/reports/README.md).
+The badges count critical and high findings in each chart's main upstream image, with or without a fix. [Browse the weekly vulnerability reports](https://github.com/HMetcalfeW/mcp-helm-charts/blob/reports/README.md).
+
+</details>
 
 ## Quick start
 
-Run any stdio server with `mcp-server`:
+> [!WARNING]
+> No chart adds authentication of its own. By default, the servers in `argocd-mcp`, `atlassian-mcp`, `clickhouse-mcp`, `github-mcp` and `neo4j-mcp` require a client token or login.
+>
+> The servers in `mongodb-mcp`, `perses-mcp` and `toolbox-mcp` let anyone who can reach their Service call their tools without signing in.
+>
+> For `mcp-server`, client authentication depends on your server and settings. See [No authentication](charts/mcp-server/README.md#no-authentication).
+
+### Add the Helm repository
+
+Use Helm and `kubectl` with access to a Kubernetes cluster. Add this repository before running any of the install examples.
 
 ```bash
 helm repo add mcp-helm-charts https://hmetcalfew.github.io/mcp-helm-charts
 helm repo update
+```
+
+### Run a stdio server
+
+This example runs the Fetch server through supergateway. The pod needs network access to the package registry to fetch the server at startup.
+
+```bash
 helm install fetch mcp-helm-charts/mcp-server --set command="uvx mcp-server-fetch" --wait
 helm test fetch
 kubectl port-forward svc/fetch-mcp-server 8000:8000
 ```
 
-Point your MCP client at `http://localhost:8000/mcp`. For Claude Code, run this in another terminal, because `port-forward` keeps running:
+Point your MCP client at `http://localhost:8000/mcp`. For Claude Code, keep the port forward running and enter the following in another terminal.
 
 ```bash
 claude mcp add --transport http fetch http://localhost:8000/mcp
@@ -43,7 +72,7 @@ claude mcp add --transport http fetch http://localhost:8000/mcp
 
 ## Install a server's chart
 
-The charts named after a server already set its image, arguments and port. This installs the GitHub server:
+The charts named after a server already set its image, arguments and port. [Add the Helm repository](#add-the-helm-repository), then install the GitHub server.
 
 ```bash
 helm install github-mcp mcp-helm-charts/github-mcp --wait
@@ -51,17 +80,21 @@ helm test github-mcp
 kubectl port-forward svc/github-mcp 8082:8082
 ```
 
-Point your MCP client at `http://localhost:8082/`. Each client sends its own GitHub token as an `Authorization: Bearer` header; the cluster holds none, and `helm test` checks that a request without a token is answered 401.
+Point your MCP client at `http://localhost:8082/` and configure it to send its own GitHub token in the `Authorization: Bearer` header. The cluster holds no GitHub token, and `helm test` checks that a request without one gets a 401 response.
 
-For another server, use its chart's name from the table. Read that chart's README first: it says what to set, such as the address of your own instance or a Secret with credentials, and what `helm test` proves.
+For another server, follow its [install guide](#charts) to see what to set, such as the address of your instance or a Secret with credentials, and what `helm test` checks.
 
-Every installable chart takes the same values, set at the top level, such as `--set replicaCount=2` or `--set env.NAME=value`. The [`mcp-server` parameters](charts/mcp-server/README.md#parameters) list them all; `helm show values` on a server's chart prints only what that chart changes.
+Every installable chart takes the same top-level values, such as `--set replicaCount=2` or `--set env.NAME=value`. The [`mcp-server` parameters](charts/mcp-server/README.md#parameters) list them all. `helm show values` on a server's chart prints only what that chart changes.
 
-If one parent chart depends on two of these charts, pick versions built on the same `mcp-common` version, which `helm show chart` lists under `dependencies`. Helm template names are global, so otherwise one version's templates render both charts.
+If one parent chart depends on two of these charts, pick versions built on the same `mcp-common` version. Run `helm show chart` and check `dependencies`. Helm template names are global, so otherwise one version's templates render both charts.
 
-A parent chart can use a server's chart under an alias. Helm 3 cannot render the same server's chart twice, under two aliases (it fails with `nil pointer evaluating interface {}.create`); Helm 4 can.
+A parent chart can use a server's chart under an alias. Using two aliases for the same product chart requires Helm 4. On Helm 3 it fails with `nil pointer evaluating interface {}.create`.
 
 ## Native HTTP server
+
+The chart [adds no authentication](charts/mcp-server/README.md#no-authentication). Anyone who can reach the Service can call its tools unless your server checks credentials.
+
+[Add the Helm repository](#add-the-helm-repository) and save this example as `native-values.yaml`. Set your image repository and tag, then adjust the command and arguments as needed. The server must listen on `0.0.0.0` and on `server.port` (default `8000`).
 
 ```yaml
 # native-values.yaml
@@ -79,25 +112,20 @@ server:
 helm install my-server mcp-helm-charts/mcp-server -f native-values.yaml
 ```
 
-The server must listen on `0.0.0.0` and on `server.port` (default `8000`).
-
 ## What you get
 
 - A pod that runs as non-root with a read-only root filesystem, no capabilities and no API token.
 - In supergateway (stdio) mode, a readiness check that starts your server and pings it.
-- A `helm test` that makes a real MCP request, `tools/list`, to servers of MCP 2026-07-28 and older. For a server that asks each client for a token or a login, it checks instead that a request without one is answered 401.
+- With the default `helmTest.expect` of `tools`, `helm test` sends `tools/list` to servers that speak MCP 2026-07-28 or older and expects at least one tool. Set `helmTest.expect` to `unauthorized` to check that a request without a token or login returns HTTP 401. The product charts that require client authentication by default already use this setting.
 - A misspelled chart value, such as `server.statefull`, fails the install.
-- Autoscaling, a PodDisruptionBudget, a Gateway API `HTTPRoute`, a NetworkPolicy and persistent storage, all off by default, except that `mongodb-mcp` turns the NetworkPolicy on.
+- Autoscaling, a PodDisruptionBudget, a Gateway API `HTTPRoute` and persistent storage are off by default. Only `mongodb-mcp` enables a NetworkPolicy by default.
 - In `mcp-server`, [presets](charts/mcp-server/README.md#presets) that run the GitHub, Perses and MCP Toolbox servers with the same values as their charts.
-
-> [!WARNING]
-> No chart adds authentication of its own; only the server can ask for it. With their default values, the servers of `argocd-mcp`, `atlassian-mcp`, `clickhouse-mcp`, `github-mcp` and `neo4j-mcp` refuse a request without a token or login. Those of `mongodb-mcp`, `perses-mcp` and `toolbox-mcp` ask clients for none, so anything that can reach the Service can call their tools. For `mcp-server`, it depends on your server and settings: see [No authentication](charts/mcp-server/README.md#no-authentication).
 
 ## Verify a chart release
 
 ### Helm provenance
 
-`mcp-server` 0.7.1 is the first release with a Helm provenance signature; the release
+`mcp-server` 0.7.1 is the first release with a Helm provenance signature. The release
 workflow signs every chart version after it with the same key. The commands below
 use Helm 3.17 or newer, GnuPG, `curl` and `shasum`. Confirm the full primary fingerprint below with
 the maintainer through a separate channel you already trust before using this key.
@@ -123,7 +151,7 @@ printf '%s  helm.asc\n' c138f853669f953a114f431936b93c83b1d7e13e103c881231c35e82
   gpg --no-options --batch --homedir "$PWD/gnupg" --dearmor --output helm-public.gpg helm.asc
 ```
 
-Name the chart and the version from the [table](#charts):
+Choose a chart and version from the release details under [Charts](#charts).
 
 ```bash
 chart=github-mcp
@@ -149,9 +177,9 @@ helm pull "oci://ghcr.io/hmetcalfew/charts/$chart" --version "$version" --verify
 helm install "$chart" "oci://ghcr.io/hmetcalfew/charts/$chart" --version "$version" --verify --keyring ./helm-public.gpg --wait
 ```
 
-Add the values the chart's README asks for to `helm install`; for `mcp-server`, that is at
-least a command, such as `--set command="uvx mcp-server-fetch"`. `mcp-common` can only be
-pulled: it is a library.
+Add the values from the chart's README to `helm install`. In the default stdio mode,
+`mcp-server` needs a command such as `--set command="uvx mcp-server-fetch"`. Use
+`helm pull` for the `mcp-common` library.
 
 ### Cosign verification for OCI
 
@@ -169,15 +197,17 @@ cosign verify \
 To verify the Cosign signature of another chart or version, use its name and its OCI manifest
 digest, including the `sha256:` prefix.
 
+See [Helm provenance setup](SECURITY.md#helm-provenance-setup) for how release signing is configured.
+
 ## Hardened images
 
-[`images/`](images/README.md) holds this repository's own unofficial repackaging of mcp-atlassian, and a Node.js image for `helm test`, both without a shell or package manager. No chart uses them yet. [Its README](images/README.md) says how they are built, published and signed.
+The [hardened images guide](images/README.md) explains how this repository builds, publishes and signs its unofficial repackaging of mcp-atlassian and its Node.js image for `helm test`. Both are built without a shell or package manager. The charts currently use upstream images.
 
 ## Links
 
-- [`mcp-server` README](charts/mcp-server/README.md): configuration, parameters and upgrading
+- [Configure or upgrade `mcp-server`](charts/mcp-server/README.md)
 - [Roadmap](ROADMAP.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security policy](SECURITY.md)
-- The `atlassian` chart was withdrawn; if you installed it, see [Withdrawn charts](SECURITY.md#withdrawn-charts). `atlassian-mcp` is a different, new chart.
+- If you installed the withdrawn `atlassian` chart, see [Withdrawn charts](SECURITY.md#withdrawn-charts). `atlassian-mcp` is a separate chart.
 - [Apache 2.0 license](LICENSE)
