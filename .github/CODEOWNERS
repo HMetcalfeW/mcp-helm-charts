@@ -4,7 +4,11 @@
 # Chart-specific owners
 /charts/mcp-common/ @HMetcalfeW
 /charts/mcp-server/ @HMetcalfeW
+/charts/argocd-mcp/ @HMetcalfeW
 /charts/atlassian-mcp/ @HMetcalfeW
+/charts/clickhouse-mcp/ @HMetcalfeW
 /charts/github-mcp/ @HMetcalfeW
+/charts/mongodb-mcp/ @HMetcalfeW
+/charts/neo4j-mcp/ @HMetcalfeW
 /charts/perses-mcp/ @HMetcalfeW
 /charts/toolbox-mcp/ @HMetcalfeW

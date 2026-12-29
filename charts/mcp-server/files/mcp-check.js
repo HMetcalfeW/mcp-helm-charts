@@ -6,17 +6,21 @@
 // 2026-07-28, which has no initialize. A 401, 429, 5xx or -32603 is no refusal.
 // Exits 0 on the expected answer and 1 on anything else.
 // A session the server opened is closed before it exits.
-// initialize is retried for 10 s while refused: a new endpoint may lag its pod.
+// A new endpoint may lag its pod: initialize is retried while its connection is
+// refused, for 10 s, or times out, for about three attempts in all.
 const url = process.env.MCP_URL;
 const expect = process.env.MCP_EXPECT;
 const TIMEOUT_MS = 60000;
-const RETRY_MS = 10000;
+const REFUSED_RETRY_MS = 10000;
+// fetch gives up on a connection after 10 s, so this allows about three attempts.
+const CONNECT_TIMEOUT_RETRY_MS = 25000;
 const RETRY_EVERY_MS = 500;
 const MODERN = '2026-07-28';
 const CLIENT = { name: 'helm-test', version: '1' };
 let sessionId;
 let version;
 let method; // of the last request, to name one that got no answer
+let retried = ''; // ends a pass line: without it, a pass after a retry looks clean
 
 // Thrown, not exited, so that the session is still closed.
 function fail(message) {
@@ -55,20 +59,27 @@ function post(body, headers = sessionHeaders()) {
   });
 }
 
+// How long after the first attempt another may start; 0 where the error is final.
 // A name with several addresses fails with one error for each, in `errors`.
-function refused({ cause }) {
-  return [cause, ...(cause?.errors ?? [])].some((error) => error?.code === 'ECONNREFUSED');
+function retryFor({ cause }) {
+  const codes = [cause, ...(cause?.errors ?? [])].map((error) => error?.code);
+  if (codes.includes('UND_ERR_CONNECT_TIMEOUT')) return CONNECT_TIMEOUT_RETRY_MS;
+  return codes.includes('ECONNREFUSED') ? REFUSED_RETRY_MS : 0;
 }
 
 // The first request. Right after `helm install --wait`, kube-proxy may not yet
-// send the Service's address to the ready pod, and the connection is refused.
+// send the Service's address to the ready pod. The connection is then refused, or
+// it times out, likely because its first packets were dropped and it never
+// recovers: a new connection may get through.
 async function connect(body) {
-  const deadline = Date.now() + RETRY_MS;
-  for (;;) {
+  const start = Date.now();
+  for (let attempt = 1; ; attempt++) {
     try {
-      return await post(body);
+      const res = await post(body);
+      if (attempt > 1) retried = `, connected on attempt ${attempt}`;
+      return res;
     } catch (err) {
-      if (!refused(err) || Date.now() + RETRY_EVERY_MS > deadline) throw err;
+      if (Date.now() + RETRY_EVERY_MS > start + retryFor(err)) throw err;
     }
     await new Promise((resolve) => setTimeout(resolve, RETRY_EVERY_MS));
   }
@@ -150,7 +161,7 @@ async function report(list, spoken) {
   if (!Array.isArray(tools) || tools.length === 0) {
     fail(`tools/list returned no tools: ${JSON.stringify(listed.error ?? listed.result)}`);
   }
-  console.log(oneLine(`OK: ${url} listed ${tools.length} tool(s), first: ${tools[0].name}, MCP ${spoken}`));
+  console.log(oneLine(`OK: ${url} listed ${tools.length} tool(s), first: ${tools[0].name}, MCP ${spoken}${retried}`));
 }
 
 // For a server that refused initialize. Only server/discover shows that it speaks
@@ -185,7 +196,7 @@ async function main() {
     if (init.status !== 401) {
       fail(`expected 401 for a request without a token, got ${init.status}`);
     }
-    console.log(`OK: ${url} answered 401 to a request without a token`);
+    console.log(`OK: ${url} answered 401 to a request without a token${retried}`);
     return;
   }
   if (init.status === 401) {

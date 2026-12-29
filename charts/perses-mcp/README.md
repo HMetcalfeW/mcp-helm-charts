@@ -1,5 +1,7 @@
 # perses-mcp
 
+[![Vulnerabilities in the perses-mcp image](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/reports/badges/perses-mcp.json)](https://github.com/HMetcalfeW/mcp-helm-charts/blob/reports/perses-mcp.md)
+
 Runs the [Perses MCP server](https://github.com/perses/mcp-server) v0.4.0 on Kubernetes, as a Deployment behind a `ClusterIP` Service, for your Perses server. It runs the Perses project's own image, `persesdev/mcp-server`, pinned by digest, and is read-only by default.
 
 > [!WARNING]
@@ -116,7 +118,7 @@ It initializes an MCP session and passes when `tools/list` returns at least one 
 
 ## Verify the signature
 
-Each release is signed. Follow [Verify a chart release](https://github.com/HMetcalfeW/mcp-helm-charts/blob/perses-mcp-0.1.0/README.md#verify-a-chart-release) before you install.
+Each release is signed. Follow [Verify a chart release](https://github.com/HMetcalfeW/mcp-helm-charts/blob/perses-mcp-0.1.1/README.md#verify-a-chart-release) before you install.
 
 ## Parameters
 

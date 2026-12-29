@@ -17,8 +17,12 @@ body:
       description: Which part of the repository is affected?
       options:
         - mcp-server
+        - argocd-mcp
         - atlassian-mcp
+        - clickhouse-mcp
         - github-mcp
+        - mongodb-mcp
+        - neo4j-mcp
         - perses-mcp
         - toolbox-mcp
         - mcp-common

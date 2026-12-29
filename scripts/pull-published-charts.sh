@@ -5,9 +5,11 @@
 # release must fail. The index is read until it lists them all, for up to WAIT_SECONDS (default
 # 900), POLL_SECONDS (default 20) apart. Then each chart is checked at its version in EXPECTED, or
 # else the newest stable one that the index lists; one that it lists no such version of is skipped
-# with a notice. No other version is compared. The tag must be on origin/main. main and the tags are
-# fetched from origin before the required versions are listed, and again after the wait. OUT_DIR ends
-# up holding the archives that passed.
+# with a notice. No other version is compared. The tag must be on origin/main, and the archive must
+# have the SHA-256 digest that the index gives for it: the same files in other bytes do not verify
+# against the release's signature. main and the tags are fetched from origin before the required
+# versions are listed, and again after the wait; a tag that differs from origin stops the run, and is
+# named. OUT_DIR ends up holding the archives that passed.
 # Run from the repository root of a clone whose origin has main and the release tags.
 # Usage: scripts/pull-published-charts.sh REPO_URL OUT_DIR [EXPECTED]
 # EXPECTED is <name>=<version> entries separated by spaces. Needs helm, git, jq and ruby.
@@ -65,11 +67,24 @@ mkdir -p "$out" || fail "cannot create $out"
 existing="$(find "$out/" -maxdepth 1 -name '*.tgz')" || fail "cannot read $out"
 [[ -z $existing ]] || fail "$out already holds an archive: $existing"
 
+# --quiet hides which tag git would not overwrite, so ask origin and name each one that differs
+name_differing_tags() {
+  local listed object ref here
+  # an origin that cannot be read has no tags to compare
+  listed="$(git ls-remote --tags --refs origin 2>/dev/null)" || return 0
+  while read -r object ref; do
+    here="$(git rev-parse --verify --quiet "$ref")" || continue
+    [[ $here == "$object" ]] || error "the tag ${ref#refs/tags/} differs from origin"
+  done <<<"$listed"
+}
+
 # the clone's origin/main and tags can be old: in a re-run, actions/checkout puts origin/main back to
 # the run's own commit
 fetch_origin() {
-  git fetch --quiet --tags origin +refs/heads/main:refs/remotes/origin/main ||
+  git fetch --quiet --tags origin +refs/heads/main:refs/remotes/origin/main || {
+    name_differing_tags
     fail 'cannot fetch main and the tags from origin'
+  }
 }
 
 fetch_origin
@@ -123,10 +138,22 @@ fetch_origin
 # the newest stable version of every chart, by helm's own choice
 newest="$(helm search repo published/ -o json)" || fail "cannot list the charts in $url"
 
-# check_chart NAME VERSION: fail unless the served archive holds what the release tag packages.
+# index_digest NAME VERSION: print the SHA-256 that the index gives, in lower case, or fail. It reads
+# the copy that helm cached and pulls from: a second download could be of a newer index.
+index_digest() {
+  ruby -Eutf-8:utf-8 -ryaml -rdate -e '
+    index = YAML.safe_load(File.read(ARGV[0]), permitted_classes: [Date, Time], aliases: true)
+    entry = index["entries"].fetch(ARGV[1]).find { |release| release["version"] == ARGV[2] }
+    digest = entry && entry["digest"].to_s[/\A(?:sha256:)?(\h{64})\z/, 1]
+    digest ? puts(digest.downcase) : exit(1)
+  ' "$HELM_REPOSITORY_CACHE/published-index.yaml" "$1" "$2"
+}
+
+# check_chart NAME VERSION: fail unless the served archive has the index's digest and holds what the
+# release tag packages.
 # It is called in a condition, where set -e does nothing: every step returns on its own.
 check_chart() {
-  local name="$1" version="$2" tag="$1-$2" archive="$1-$2.tgz" dir="$work/check/$1"
+  local name="$1" version="$2" tag="$1-$2" archive="$1-$2.tgz" dir="$work/check/$1" listed actual
 
   git rev-parse --verify --quiet "refs/tags/$tag^{commit}" >/dev/null || {
     error "$name $version: there is no tag $tag"
@@ -137,9 +164,19 @@ check_chart() {
     return 1
   }
   mkdir -p "$dir/tag" "$dir/pulled" "$dir/built" || return 1
+  # before the pull: Helm 4 fails on a digest that is not hex, without saying which chart's it is
+  listed="$(index_digest "$name" "$version")" || {
+    error "$name $version: the index of $url gives no SHA-256 digest of 64 hex digits"
+    return 1
+  }
   { helm pull "published/$name" --version "$version" --destination "$dir/pulled" >&2 &&
     [[ -f $dir/pulled/$archive ]]; } || {
     error "$name $version: cannot pull $archive from $url"
+    return 1
+  }
+  actual="$(ruby -rdigest -e 'print Digest::SHA256.file(ARGV[0]).hexdigest' "$dir/pulled/$archive")"
+  [[ $actual == "$listed" ]] || {
+    error "$name $version: $archive has SHA-256 $actual, the index of $url lists $listed"
     return 1
   }
   git archive "refs/tags/$tag" charts | tar -x -C "$dir/tag" || {

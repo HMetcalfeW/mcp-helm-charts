@@ -39,7 +39,9 @@ Check these before any file is written. Each is a stop: report it and ask.
 3. **`values.yaml`**: only what differs from `charts/mcp-server/values.yaml`, each taken from
    the `verify-upstream` block. Usually:
    - `mode: native`;
-   - `image.repository`, and `image.tag` as `"<tag>@sha256:<digest>"`;
+   - `image.repository`, and `image.tag` as `"<tag>@sha256:<digest>"`. When upstream rebuilds a
+     version tag, pin the immutable dated tag `X.Y.Z-<yyyy-mm-dd>` if it publishes one, and say why
+     in a comment: the update scripts follow it to the first build of a higher `X.Y.Z`;
    - `nativeArgs`, `server.port`, `server.path`, `service.port`;
    - `server.healthEndpoint`, only for a health path that upstream code defines at the
      verified commit (file and line recorded); the PR says a kind install must confirm it;
@@ -67,7 +69,14 @@ Check these before any file is written. Each is a stop: report it and ask.
    `artifacthub.io/images` with the server image and the `helm test` image (`helmTest.image`
    in `charts/mcp-server/values.yaml`), and `artifacthub.io/changes` with one
    `kind: added` entry.
-5. **README** (`charts/<name>-mcp/README.md`): what it runs and whose image it is; install;
+5. **README** (`charts/<name>-mcp/README.md`): directly under the title, the vulnerability badge
+   line, with the chart's name in place of `<name>-mcp`:
+
+   ```markdown
+   [![Vulnerabilities in the <name>-mcp image](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/reports/badges/<name>-mcp.json)](https://github.com/HMetcalfeW/mcp-helm-charts/blob/reports/<name>-mcp.md)
+   ```
+
+   Then what it runs and whose image it is; install;
    credentials, with `existingSecret` shown first and no secret in any `--set` example; who
    can call the tools and with whose account; the server's egress destinations; what
    `helm test` proves; how to verify the signature; links to the image, the upstream
@@ -96,8 +105,8 @@ Check these before any file is written. Each is a stop: report it and ask.
 11. **Repo wiring**: add the chart's row to the table in the root `README.md`, with its badge
     in the Vulnerabilities column as the other rows have it, its option to
     the `chart` dropdown in `.github/ISSUE_TEMPLATE/bug_report.yml` and its line to
-    `.github/CODEOWNERS`; add it to the lists of charts in `ROADMAP.md`, `AGENTS.md`
-    section 1 and `charts/mcp-common/README.md`.
+    `.github/CODEOWNERS`; add it to the lists of charts in `ROADMAP.md` and `AGENTS.md`
+    section 1.
 12. **Verify**: `make ci`; `make ct-lint` if `ct` is installed. Do not run `make kind-test`
     unless the maintainer asked. Then hand off or open a draft PR per `AGENTS.md`. Agents
     never merge, tag or publish.

@@ -293,6 +293,11 @@ pushed() {
   origin update-ref "refs/heads/$branch" "$(commit_on "$branch" charts/alpha-mcp/values.yaml "$1")"
 }
 tip() { origin rev-parse "$branch"; }
+# pin_of TAG: one more chart, whose server o/db is pinned at TAG, and that image's issue
+pin_of() {
+  export MORE_IMAGES="db-mcp srv-server o/db:$1@$old"
+  issues '[{"number":8,"title":"Image updates: o/db","user":{"login":"github-actions[bot]"}}]'
+}
 
 nl=$'\n'
 branch=update/alpha-mcp-1.3.0
@@ -557,8 +562,30 @@ row 1 'GITHUB_REPOSITORY is not set' '' 'github='
 
 }
 
+dated() {
+local tag=3.7.0-2027-01-02 branch=update/db-mcp-3.7.0
+# the branch is named for the version alone
+row 0 '' "tree${nl}commit${nl}ref refs/heads/$branch${nl}comment 8" 'pin_of 3.6.0-2026-12-28' o/db "$tag" "$new"
+check 'the branch' '[[ $(branches) == "main${nl}$branch" ]]'
+check 'the digest is looked up from the dated pin' '[[ $(<"$LOG/listed") == o/db:3.6.0-2026-12-28 ]]'
+check 'the updater gets the whole tag' '[[ $(<"$LOG/updated") == "o/db $tag $new" ]]'
+check 'the commit message' '[[ $(jq -r .message "$LOG/commit.json") == "feat(db-mcp): update srv-server to $tag" ]]'
+check 'the offer line' '[[ $(head -n 1 "$LOG/comment") == "Prepared: \`$tag\` \`$new\` on \`$branch\`" ]]'
+shallow
+run o/db "$tag" "$new"
+expect 'the run after the offer of a dated tag' 0 '' ''
+# the version with another date in the list is not the tag that waited
+row 1 'not listed with the digest' '' "pin_of 3.6.0-2026-12-28; export RELEASES='3.7.0-2027-01-03 $new'" o/db "$tag" "$new"
+for bad in 3.7.0-2027-13-01 3.7.0-2027-00-01 3.7.0-2027-01-00 3.7.0-2027-01-32 3.7.0-20270102 3.7.0-2027-01-02-r1 \
+  3.7.0-r1; do
+  row 1 'the tag is not' '' 'pin_of 3.6.0-2026-12-28' o/db "$bad" "$new"
+  row 1 'the pinned tag is not' '' "pin_of $bad" o/db "$tag" "$new"
+done
+
+}
+
 pids=()
-groups='happy existing lookups issue_and_updater files commits'
+groups='happy existing lookups issue_and_updater files commits dated'
 for group in $groups; do
   (
     dir="$tmp/$group"

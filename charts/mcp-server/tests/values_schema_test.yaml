@@ -404,6 +404,14 @@ tests:
       - failedTemplate:
           errorPattern: "(- |at '/)extraEnv[./]0[./]name\\b"
 
+  - it: should reject an extraEnv name that is not a string
+    set:
+      extraEnv:
+        - name: 5
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraEnv[./]0[./]name\\b"
+
   - it: should reject extraEnvFrom that is not an array
     set:
       extraEnvFrom:
@@ -446,6 +454,14 @@ tests:
     set:
       extraVolumes:
         - name: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: "(- |at '/)extraVolumes[./]0[./]name\\b"
+
+  - it: should reject an extra volume name that is not a string
+    set:
+      extraVolumes:
+        - name: 5
     asserts:
       - failedTemplate:
           errorPattern: "(- |at '/)extraVolumes[./]0[./]name\\b"

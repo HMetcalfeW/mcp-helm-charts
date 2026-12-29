@@ -2,7 +2,7 @@ apiVersion: v2
 name: mcp-server
 description: Generic Helm chart for deploying MCP servers on Kubernetes — supergateway (stdio wrapper) or native (server speaks HTTP directly)
 type: application
-version: 0.8.0
+version: 0.8.1
 appVersion: "4.5.0"
 home: https://github.com/HMetcalfeW/mcp-helm-charts
 sources:
@@ -21,7 +21,7 @@ keywords:
   - github
 dependencies:
   - name: mcp-common
-    version: 0.1.0
+    version: 0.1.1
     repository: file://../mcp-common
 maintainers:
   - name: Hunter Metcalfe
@@ -41,7 +41,9 @@ annotations:
     fingerprint: 040BB94B48AA993F451C0CEEEFA226ABDA6D9D0D
     url: https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/163e5327a55051e5520771f7adedd4b8f4c873e6/keys/helm.asc
   artifacthub.io/changes: |
+    - kind: added
+      description: A badge in the chart README shows the critical and high findings in the image, scanned weekly.
     - kind: changed
-      description: The templates now come from the mcp-common library chart, which the archive includes. Values are the same as in 0.7.1; manifests differ only in the chart version label and the checksum annotations.
-    - kind: changed
-      description: The named templates are renamed from mcp-server.* to mcp-common.*.
+      description: Built on mcp-common 0.1.1. Templates and default values are unchanged; manifests differ only in the chart version label, any checksum annotations and the helm test pod's script.
+    - kind: fixed
+      description: helm test now tries again when its first connection times out right after an install.

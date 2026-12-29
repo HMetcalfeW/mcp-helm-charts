@@ -38,8 +38,11 @@ REAL_HELM="$(command -v helm)" || {
 export REAL_HELM
 
 # The stub logs each call. $STATE/index lists "<name> <version>", oldest first, and $STATE/late what
-# the index gains at read number $LATE_AT. The first $UNREADABLE reads fail. The stub sleep runs
-# $STATE/meanwhile, which stands for what happens elsewhere during a wait.
+# the index gains at read number $LATE_AT. The first $UNREADABLE reads fail. A read caches the index
+# as helm does, with the SHA-256 of each archive, unless $STATE/digests holds "<name> <version>
+# <digest>" for it; the digest "none" leaves it out. A pull makes $STATE/redeployed, if there, the
+# digests of the reads after it. The stub sleep runs $STATE/meanwhile, which stands for what happens
+# elsewhere during a wait.
 mkdir "$tmp/bin" "$tmp/sleep"
 cat >"$tmp/bin/helm" <<'SH'
 #!/usr/bin/env bash
@@ -57,6 +60,27 @@ case "$1" in
       echo "Error: looks like \"$4\" is not a valid chart repository" >&2
       exit 1
     fi
+    mkdir -p "$HELM_REPOSITORY_CACHE"
+    {
+      printf '%s\n' 'apiVersion: v1' 'entries:'
+      last=''
+      while read -r name version; do
+        [[ $name == "$last" ]] || echo "  $name:"
+        last="$name"
+        digest="$(awk -v name="$name" -v version="$version" '$1 == name && $2 == version { print $3 }' "$STATE/digests")"
+        file="$STATE/published/$name-$version.tgz"
+        [[ -n $digest || ! -f $file ]] || digest="$(shasum -a 256 "$file" | cut -d ' ' -f 1)"
+        # an index keeps the digest of an archive that is no longer served
+        [[ -n $digest ]] || digest="$(printf 'f%.0s' {1..64})"
+        # helm writes times unquoted, which YAML reads as times
+        printf '%s\n' "  - version: $version" '    created: 2026-01-01T00:00:00.000000001Z' '    description: Modèle'
+        [[ $digest == none ]] || echo "    digest: \"$digest\""
+      done < <({
+        cat "$STATE/index"
+        if ((reads + 1 >= ${LATE_AT:-1000})); then cat "$STATE/late"; fi
+      } | sort -s -k 1,1)
+      echo 'generated: 2026-01-01T00:00:00.000000001Z'
+    } >"$HELM_REPOSITORY_CACHE/published-index.yaml"
     echo '"published" has been added to your repositories'
     ;;
   search) # repo published/ [--versions] [--devel] -o json
@@ -73,6 +97,7 @@ case "$1" in
     ;;
   pull) # published/NAME --version VERSION --destination DIR
     cp "$STATE/published/${2#published/}-$4.tgz" "$6/"
+    [[ ! -f $STATE/redeployed ]] || cp "$STATE/redeployed" "$STATE/digests"
     ;;
 esac
 SH
@@ -141,7 +166,7 @@ mv "$tmp/remote" "$tmp/base-remote"
 
 fixture() {
   cd "$tmp"
-  rm -rf work remote releaser "$STATE"
+  rm -rf work remote releaser released.tgz "$STATE"
   mkdir "$STATE"
   cp -R base work
   cp -R base-remote remote
@@ -150,6 +175,7 @@ fixture() {
   index 'common 0.1.0' 'demo 0.1.0'
   : >"$STATE/calls"
   : >"$STATE/late"
+  : >"$STATE/digests"
   echo 'the user repositories' >"$HELM_REPOSITORY_CONFIG"
   export WAIT_SECONDS=0 POLL_SECONDS=0 UNREADABLE=0 LATE_AT=1000
 }
@@ -301,6 +327,18 @@ rm -r out
 run
 refuses 'the tag of a longer name hides nothing' 1 'does not list demo 0.1.0'
 
+# nor is it a release of a chart that has none of its own
+fixture
+cp -R charts/demo charts/demo-bar
+sed 's/^name: demo$/name: demo-bar/' charts/demo/Chart.yaml >charts/demo-bar/Chart.yaml
+release demo-bar 2.0.0
+untag demo-0.1.0
+index 'common 0.1.0' 'demo-bar 2.0.0'
+run
+check 'the tag of a longer name is no release' \
+  '[[ $status == 0 && $(archives) == common-0.1.0.tgz,demo-bar-2.0.0.tgz ]]'
+check 'the tag of a longer name is no release: notice' '[[ $output == *"lists no stable version of demo: not checked"* ]]'
+
 fixture
 git tag demo-0.2.0-rc.1
 run
@@ -447,6 +485,15 @@ git remote set-url origin "$tmp/nowhere"
 run
 refuses 'origin that cannot be read' 1 "$unfetched"
 check 'origin that cannot be read: before the index is read' '[[ -z $calls ]]'
+check 'origin that cannot be read: no tag blamed' '[[ $output != *"differs from origin"* ]]'
+
+# git cannot write origin/main, and every tag is as at origin
+fixture
+git update-ref refs/remotes/origin/main HEAD~1
+touch .git/refs/remotes/origin/main.lock
+run
+refuses 'origin/main cannot be written' 1 "$unfetched"
+check 'origin/main cannot be written: no tag blamed' '[[ $output != *"differs from origin"* ]]'
 
 fixture
 index 'common 0.1.0'
@@ -455,6 +502,33 @@ echo "rm -rf '$tmp/remote'" >"$STATE/meanwhile"
 export LATE_AT=2 WAIT_SECONDS=30
 run_path="$tmp/sleep:$tmp/bin:$PATH" run
 refuses 'origin gone during the wait' 1 "$unfetched"
+
+# ── A tag that differs from origin ───────────────────────────────────────────
+# the clone has demo-0.1.0 on another commit; an annotated tag that is equal on both sides is not named
+fixture
+git tag -a -m note note HEAD
+git push -q origin refs/tags/note
+git tag -f demo-0.1.0 HEAD >/dev/null
+here="$(git rev-parse refs/tags/demo-0.1.0)"
+there="$(git -C "$tmp/remote" rev-parse refs/tags/demo-0.1.0)"
+run
+refuses 'a tag that differs' 1 'the tag demo-0.1.0 differs from origin'
+check 'a tag that differs: the fetch failed' '[[ $here != "$there" && $output == *"$unfetched"* ]]'
+check 'a tag that differs: no other is named' \
+  '[[ $output != *"the tag common-0.1.0 differs"* && $output != *"the tag note differs"* ]]'
+check 'a tag that differs: not moved here' '[[ $(git rev-parse refs/tags/demo-0.1.0) == "$here" ]]'
+check 'a tag that differs: not moved at origin' \
+  '[[ $(git -C "$tmp/remote" rev-parse refs/tags/demo-0.1.0) == "$there" ]]'
+
+# origin moves two tags while the script waits
+fixture
+index 'common 0.1.0'
+late 'demo 0.1.0'
+echo "git -C '$tmp/remote' tag -f common-0.1.0 main; git -C '$tmp/remote' tag -f demo-0.1.0 main" >"$STATE/meanwhile"
+export LATE_AT=2 WAIT_SECONDS=30
+run_path="$tmp/sleep:$tmp/bin:$PATH" run
+refuses 'tags moved during the wait' 1 'the tag common-0.1.0 differs from origin'
+check 'tags moved during the wait: each named' '[[ $output == *"the tag demo-0.1.0 differs from origin"* ]]'
 
 # ── Archives that differ ─────────────────────────────────────────────────────
 # the first chart fails and the second is still checked, then the other way round
@@ -488,6 +562,56 @@ cp "$STATE/published/demo-0.1.0.tgz" "$STATE/published/demo-0.3.0.tgz"
 run
 check 'tag of another version' \
   '[[ $status == 1 && $output == *"the chart at tag demo-0.3.0 does not package as demo-0.3.0.tgz"* ]]'
+
+# ── The index's digest ───────────────────────────────────────────────────────
+sha() { shasum -a 256 "$1" | cut -d ' ' -f 1; }
+digest() { echo "demo 0.1.0 $1" >"$STATE/digests"; }
+
+# the same files, compressed again: the contents equal the tag's and only the digest can tell
+fixture
+served="$STATE/published/demo-0.1.0.tgz"
+released="$(sha "$served")"
+cp "$served" "$tmp/released.tgz"
+gunzip -c "$tmp/released.tgz" | gzip -n -1 >"$served"
+digest "$released"
+check 'other bytes: not the released file' '[[ $(sha "$served") != "$released" ]]'
+check 'other bytes: the same files' '"${puller%/*}/compare-chart-archives.sh" "$tmp/released.tgz" "$served"'
+run
+check 'other bytes' \
+  '[[ $status == 1 && $output == *"demo 0.1.0: demo-0.1.0.tgz has SHA-256 $(sha "$served"), the index of $url lists $released"* ]]'
+check 'other bytes: not kept' '[[ $(archives) == common-0.1.0.tgz ]] && ! passed demo 0.1.0'
+check 'other bytes: the other chart passed' 'passed common 0.1.0'
+
+no_digest="demo 0.1.0: the index of $url gives no SHA-256 digest of 64 hex digits"
+hex="$(printf 'a%.0s' {1..64})"
+for listed in none "${hex%?}" "${hex}a" "${hex%?}g" "sha1:$hex" sha256: "sha256:sha256:$hex"; do
+  fixture
+  digest "$listed"
+  run
+  check "digest '$listed'" '[[ $status == 1 && $output == *"$no_digest"* ]]'
+  check "digest '$listed': not pulled or kept" \
+    '[[ $calls != *"helm pull published/demo "* && $(archives) == common-0.1.0.tgz ]]'
+  check "digest '$listed': the other chart passed" 'passed common 0.1.0'
+done
+
+for form in plain prefixed capitals; do
+  fixture
+  value="$(sha "$STATE/published/demo-0.1.0.tgz")"
+  case $form in
+    prefixed) value="sha256:$value" ;;
+    capitals) value="$(tr a-f A-F <<<"$value")" ;;
+  esac
+  digest "$value"
+  run
+  check "$form digest" '[[ $status == 0 && $(archives) == "$both" ]]'
+done
+
+# a new index is deployed after the script's read: the digest still comes from what it read
+fixture
+echo "demo 0.1.0 $hex" >"$STATE/redeployed"
+run
+check 'index redeployed after the read' '[[ $status == 0 && $reads == 1 && $(archives) == "$both" ]]'
+check 'index redeployed after the read: it was' '[[ $(<"$STATE/digests") == "demo 0.1.0 $hex" ]]'
 
 # ── What the index says ──────────────────────────────────────────────────────
 fixture

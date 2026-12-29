@@ -12,8 +12,9 @@ This repository is a catalogue of Helm charts for Model Context Protocol (MCP) s
   installed.
 - `mcp-server`, the generic chart built on it, which wraps a stdio server with supergateway or
   runs a native HTTP server.
-- A product chart per server, `<name>-mcp`, built on the same library: `atlassian-mcp`,
-  `github-mcp`, `perses-mcp` and `toolbox-mcp`.
+- A product chart per server, `<name>-mcp`, built on the same library: `argocd-mcp`,
+  `atlassian-mcp`, `clickhouse-mcp`, `github-mcp`, `mongodb-mcp`, `neo4j-mcp`, `perses-mcp`
+  and `toolbox-mcp`.
 
 A merge to `main` that raises a chart's version starts the Release Charts workflow. It runs the
 full test suite and waits for the maintainer to approve the `release` environment.
@@ -237,6 +238,9 @@ the mode and the pins.
   locks, changelogs, release notes and generated files for every chart that uses the image,
   and refuses a new major version. Check each line it prints, which names an old version or cites
   the image as its source.
+- Where an upstream rebuilds a version tag and also publishes each build under a dated tag,
+  `X.Y.Z-<yyyy-mm-dd>`, pin the dated one. The update scripts then offer the first build of a
+  higher `X.Y.Z`, not a later build of the same version.
 - Set `artifacthub.io/containsSecurityUpdates: "true"` only on a version that fixes a
   security issue, and remove it in the next version unless that one is also a security fix.
 

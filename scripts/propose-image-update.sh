@@ -13,6 +13,8 @@
 # run tries once more. A refusal of the updater fails every run.
 # Only comments that the workflow token wrote and nobody edited are read. A refusal, and a branch without
 # <tag>@<digest>, are each commented once for each distinct text.
+# <tag> and the pin are [v]X.Y.Z, with or without a suffix: lower-case letters, or the date of a build,
+# -<yyyy-mm-dd>. The branch is named for X.Y.Z alone.
 # Usage: scripts/propose-image-update.sh <repository> <tag> <digest>
 # Reads GITHUB_REPOSITORY. Needs git, jq and, for gh, GH_TOKEN with contents: write and issues: write.
 set -euo pipefail
@@ -32,8 +34,9 @@ digest="$3"
 part='[a-z0-9]+([._-]+[a-z0-9]+)*'
 [[ $repository =~ ^$part(/$part)*$ ]] || fail 'not a repository name'
 number_re='(0|[1-9][0-9]{0,8})'
-tag_re="^v?$number_re\.$number_re\.$number_re(-[a-z]+)?\$"
-[[ $tag =~ $tag_re ]] || fail 'the tag is not [v]X.Y.Z[-suffix]'
+date_re='[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])'
+tag_re="^v?$number_re\.$number_re\.$number_re(-[a-z]+|-$date_re)?\$"
+[[ $tag =~ $tag_re ]] || fail 'the tag is not [v]X.Y.Z, [v]X.Y.Z-<letters> or [v]X.Y.Z-<yyyy-mm-dd>'
 version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
 [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || fail 'not a sha256 digest'
 [[ ${GITHUB_REPOSITORY:-} =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || fail 'GITHUB_REPOSITORY is not set'
@@ -71,7 +74,7 @@ else
   name="$chart" scope="$chart"
 fi
 [[ $name =~ ^[a-z0-9]+(-[a-z0-9]+)*$ && $image =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || fail 'not a chart or image name'
-[[ $pin =~ $tag_re ]] || fail 'the pinned tag is not [v]X.Y.Z[-suffix]'
+[[ $pin =~ $tag_re ]] || fail 'the pinned tag is not [v]X.Y.Z, [v]X.Y.Z-<letters> or [v]X.Y.Z-<yyyy-mm-dd>'
 branch="update/$name-$version"
 
 # the issue comes first: without it a branch would have no one to tell

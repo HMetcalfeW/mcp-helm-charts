@@ -2,7 +2,7 @@ apiVersion: v2
 name: perses-mcp
 description: The Perses MCP server, read-only by default, with no authentication of its own
 type: application
-version: 0.1.0
+version: 0.1.1
 appVersion: "v0.4.0"
 home: https://github.com/perses/mcp-server
 sources:
@@ -14,7 +14,7 @@ keywords:
   - perses
 dependencies:
   - name: mcp-common
-    version: 0.1.0
+    version: 0.1.1
     repository: file://../mcp-common
     import-values:
       - defaults
@@ -39,4 +39,8 @@ annotations:
     url: https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/163e5327a55051e5520771f7adedd4b8f4c873e6/keys/helm.asc
   artifacthub.io/changes: |
     - kind: added
-      description: First release of a chart for the Perses MCP server, with the defaults of the mcp-server perses preset.
+      description: A badge in the chart README shows the critical and high findings in the image, scanned weekly.
+    - kind: changed
+      description: Built on mcp-common 0.1.1. Templates and default values are unchanged; manifests differ only in the chart version label, any checksum annotations and the helm test pod's script.
+    - kind: fixed
+      description: helm test now tries again when its first connection times out right after an install.

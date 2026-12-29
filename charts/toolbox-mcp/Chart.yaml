@@ -2,7 +2,7 @@ apiVersion: v2
 name: toolbox-mcp
 description: MCP Toolbox on a scratch SQLite database that anyone who reaches it can query
 type: application
-version: 0.1.0
+version: 0.1.1
 appVersion: "1.21.0"
 home: https://github.com/googleapis/mcp-toolbox
 sources:
@@ -14,7 +14,7 @@ keywords:
   - toolbox
 dependencies:
   - name: mcp-common
-    version: 0.1.0
+    version: 0.1.1
     repository: file://../mcp-common
     import-values:
       - defaults
@@ -39,4 +39,8 @@ annotations:
     url: https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/163e5327a55051e5520771f7adedd4b8f4c873e6/keys/helm.asc
   artifacthub.io/changes: |
     - kind: added
-      description: First release of a chart for MCP Toolbox, with the defaults of the mcp-server toolbox preset.
+      description: A badge in the chart README shows the critical and high findings in the image, scanned weekly.
+    - kind: changed
+      description: Built on mcp-common 0.1.1. Templates and default values are unchanged; manifests differ only in the chart version label, any checksum annotations and the helm test pod's script.
+    - kind: fixed
+      description: helm test now tries again when its first connection times out right after an install.

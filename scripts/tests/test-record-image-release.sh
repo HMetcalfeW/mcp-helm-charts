@@ -272,6 +272,35 @@ row 0 '' '' "create ${nl}comment 100 Seen: \`1.3.0\` \`$a\`" ':' "1.3.0 $a" us-c
 check 'the Artifact Registry link' \
   'grep -qx "https://console.cloud.google.com/artifacts/docker/p/us-central1/r/i" bodies'
 
+# A dated pin: a release is a higher version of any date, compared by its numbers
+dated=("$repository" 3.6.0-2026-12-28 "$now")
+new_date=3.7.0-2027-01-02
+row 0 '' '' "create ${nl}comment 100 Seen: \`$new_date\` \`$a\`" ':' "$new_date $a" "${dated[@]}"
+row 0 '' "ready $new_date $a" '' "$have $week $new_date $a" "$new_date $a" "${dated[@]}"
+row 0 '' '' '' "$have $((week - 1)) $new_date $a" "$new_date $a" "${dated[@]}"
+# an earlier date than the pin's, of a higher version
+row 0 '' '' "create ${nl}comment 100 Seen: \`3.6.1-2026-01-31\` \`$a\`" ':' "3.6.1-2026-01-31 $a" "${dated[@]}"
+row 0 '' "ready 3.10.0-2027-01-01 $b" '' "$have $week 3.9.0-2027-03-01 $a; seen $week 3.10.0-2027-01-01 $b" \
+  "3.10.0-2027-01-01 $b${nl}3.9.0-2027-03-01 $a" "${dated[@]}"
+row 0 '' '' "label 7 needs-maintainer${nl}comment 7 Seen: \`4.0.0-2027-01-02\` \`$a\`" \
+  'issue 7; : >label-needs-maintainer' "4.0.0-2027-01-02 $a" "${dated[@]}"
+# the pinned version of any date, a lower one, two dates of one version and other shapes change nothing
+for bad in "3.6.0-2026-12-28 $a" "3.6.0-2026-12-29 $a" "3.6.0-2027-01-01 $a" "3.5.0-2027-01-01 $a" \
+  "3.7.0 $a" "v$new_date $a" "3.7.0-2027-13-01 $a" "3.7.0-2027-00-01 $a" "3.7.0-2027-01-00 $a" \
+  "3.7.0-2027-01-32 $a" "3.7.0-20270102 $a" "$new_date-r1 $a" "3.7.0-uvx $a"; do
+  row 1 'record-image-release:' '' '' 'issue 7' "$bad" "${dated[@]}"
+done
+row 1 '3.7.0 is listed twice' '' '' 'issue 7' "$new_date $a${nl}3.7.0-2027-01-03 $b" "${dated[@]}"
+row 1 '3.7.0 is listed twice' '' '' 'issue 7' "3.7.0-2027-01-03 $a${nl}3.8.0-2027-01-03 $a${nl}$new_date $a" "${dated[@]}"
+row 1 '3.7.0 is listed twice' '' '' 'issue 7' "$new_date $a${nl}$new_date $a" "${dated[@]}"
+# a pin without a date takes no dated line
+for tag in v1.2.0 4.5.0-uvx; do
+  row 1 "a release like $tag" '' '' 'issue 7' "v1.3.0-2026-12-28 $a" "$repository" "$tag" "$now"
+done
+for tag in 3.6.0-2026-13-01 3.6.0-2026-00-01 3.6.0-2026-01-32 3.6.0-20261228 3.6.0-2026-12-28-r1 3.6.0-r1; do
+  row 1 'the pinned tag is not' '' '' 'issue 7' "$new_date $a" "$repository" "$tag" "$now"
+done
+
 # a line that is not a newer release of the pin's shape changes nothing
 for bad in "v1.2.0 $a" "v1.1.0 $a" "v0.9.0 $a" "1.3.0 $a" "v1.3.0-rc.1 $a" "v1.3.0 sha256:abc" "v1.3.0" \
   "v1.3.0 $a extra" "v01.3.0 $a" '-' "v1.3.0 $(sha A)" "v1.3.0 $a${nl}v1.3.0 $b" "v1.3.0 $a${nl}<script>"; do
@@ -372,6 +401,23 @@ for other in "offer v1.4.0 $b '' stranger" "offer v1.4.0 $b '' github-actions" \
   "offer v1.4.0 $b 'x/update/i-1.4.0'" "offer v1.4.0 $b 'update/i-1.4.0\`<b>'"; do
   row 0 '' '' "comment 7 $none${nl}close 7" "issue 7; $other" ''
 done
+# a dated tag that was offered: withdrawn when its date gave way to another of its version, also a later one
+dated_offer="issue 7; offer $new_date \$b update/i-3.7.0"
+dated_gone="comment 7 $(gone "$new_date" "$b" update/i-3.7.0)"
+later="comment 7 Seen: \`3.7.0-2027-01-03\` \`$c\`"
+row 0 "$new_date was withdrawn" '' "$dated_gone${nl}$later" "$dated_offer" "3.7.0-2027-01-03 $c" "${dated[@]}"
+row 0 '' '' "$dated_gone${nl}comment 7 No release is newer than the pinned \`3.6.0-2026-12-28\`.${nl}close 7" \
+  "$dated_offer" '' "${dated[@]}"
+# still listed is not withdrawn
+row 0 '' "ready $new_date $b" '' "$dated_offer; seen $week $new_date \$b" "$new_date $b" "${dated[@]}"
+# nor is another date of the pinned version, a tag without a date, or a date of another shape
+for tag in 3.6.0-2027-01-05 3.7.0 3.7.0-2027-13-01 3.7.0-2027-01-02-r1; do
+  row 0 '' '' "comment 7 No release is newer than the pinned \`3.6.0-2026-12-28\`.${nl}close 7" \
+    "issue 7; offer $tag \$b update/i-3.7.0" '' "${dated[@]}"
+done
+# and a pin without a date passes over a dated offer
+row 0 '' '' "comment 7 $none${nl}close 7" "issue 7; offer v1.4.0-2026-12-28 \$b update/i-1.4.0" ''
+
 # a comment that cannot be written or comments that cannot be read fail the run, and nothing is closed
 row 1 'HTTP 500' '' '' "$offered; FAIL_GH=comment" ''
 row 1 'HTTP 500' '' '' "$offered; seen $week v1.3.0 $a; FAIL_GH=comment" "$one"

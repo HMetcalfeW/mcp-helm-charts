@@ -2,7 +2,7 @@ apiVersion: v2
 name: mcp-common
 description: Library chart with the templates and defaults of the Model Context Protocol (MCP) server charts in this repository; not installable
 type: library
-version: 0.1.0
+version: 0.1.1
 home: https://github.com/HMetcalfeW/mcp-helm-charts
 sources:
   - https://github.com/HMetcalfeW/mcp-helm-charts
@@ -25,5 +25,5 @@ annotations:
     fingerprint: 040BB94B48AA993F451C0CEEEFA226ABDA6D9D0D
     url: https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/163e5327a55051e5520771f7adedd4b8f4c873e6/keys/helm.asc
   artifacthub.io/changes: |
-    - kind: added
-      description: First release of the templates and defaults that the MCP server charts in this repository are built on.
+    - kind: changed
+      description: The README no longer names each server chart. Templates and default values are the same as in 0.1.0.

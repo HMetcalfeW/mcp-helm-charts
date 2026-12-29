@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Print "<tag> <digest>" for each release of an image that is newer than TAG, oldest first, and nothing
 # when there is none. A release has TAG's exact shape: the same leading "v" or none, three numbers and the
-# same suffix or none. Asks the registry's OCI distribution API, with an anonymous token when it wants one.
+# same suffix or none. The suffix is lower-case letters or the date of a build, -<yyyy-mm-dd>. A build of
+# any date has the shape of a dated TAG; a later build of the same three numbers is not newer, and each
+# newer X.Y.Z is printed once, with its earliest date in the list, so that its digest does not change
+# while new builds appear. Asks the registry's OCI distribution API, with an anonymous token when it wants one.
 # Fails, printing nothing, on anything it cannot be sure of: no list, a list without TAG, a page that is
 # not a list of tags, a next page or token address on another host or a newer tag without a digest.
 # Usage: scripts/list-image-releases.sh <repository>:<tag>
@@ -17,9 +20,14 @@ fail() {
 repository="${1%:*}"
 pin="${1##*:}"
 number='(0|[1-9][0-9]{0,8})'
-[[ $pin =~ ^(v?)$number\.$number\.$number(-[a-z]+)?$ ]] || fail 'the tag is not [v]X.Y.Z[-suffix]'
+date_re='[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])'
+[[ $pin =~ ^(v?)$number\.$number\.$number(-[a-z]+|-$date_re)?$ ]] ||
+  fail 'the tag is not [v]X.Y.Z, [v]X.Y.Z-<letters> or [v]X.Y.Z-<yyyy-mm-dd>'
 prefix="${BASH_REMATCH[1]}"
 suffix="${BASH_REMATCH[5]:-}"
+# what follows the numbers of a release: the pin's suffix, or any date, which is as long as the pin's
+tail_re="$suffix"
+[[ $suffix != -[0-9]* ]] || tail_re="-$date_re"
 
 # as in Docker: a first part with a dot names a registry, anything else is on Docker Hub
 path="$repository"
@@ -113,12 +121,13 @@ while [[ -n $url ]]; do
 done
 grep -qxF -- "$pin" "$tmp/tags" || fail "the tag list does not have the pinned tag $pin"
 
-newer="$(jq -Rrn --arg pin "$pin" --arg prefix "$prefix" --arg suffix "$suffix" '
+newer="$(jq -Rrn --arg pin "$pin" --arg prefix "$prefix" --arg suffix "$suffix" --arg tail "$tail_re" '
   def version: .[($prefix | length):(length - ($suffix | length))] | split(".") | map(tonumber);
   "(0|[1-9][0-9]{0,8})" as $n
   | ($pin | version) as $base
-  | [inputs | select(test("\\A" + $prefix + $n + "\\." + $n + "\\." + $n + $suffix + "\\z"))]
-  | unique | sort_by(version) | .[] | select(version > $base)' "$tmp/tags")"
+  | [inputs | select(test("\\A" + $prefix + $n + "\\." + $n + "\\." + $n + $tail + "\\z"))]
+  # the tags of one version differ in their date only, so the least is the earliest
+  | group_by(version) | .[] | min | select(version > $base)' "$tmp/tags")"
 
 accept='application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json'
 accept+=', application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json'

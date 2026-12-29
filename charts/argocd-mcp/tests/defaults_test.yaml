@@ -1,0 +1,291 @@
+suite: argocd-mcp defaults
+templates:
+  - templates/deployment.yaml
+  - templates/service.yaml
+  - templates/helm-test.yaml
+  # Loaded so the checksum annotations can include them.
+  - templates/secret.yaml
+  - templates/configmap.yaml
+  - templates/configmap-files.yaml
+  - templates/hpa.yaml
+  - templates/pdb.yaml
+  - templates/pvc.yaml
+  - templates/httproute.yaml
+  - templates/networkpolicy.yaml
+  - templates/NOTES.txt
+release:
+  name: test-release
+  namespace: test-ns
+tests:
+  - it: should run the pinned image with no command
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/argoproj-labs/mcp-for-argocd:v0.9.1@sha256:93dd25194e0d34c4364deda3c907e39049d2023f84f262005359d529e46e0ff9
+      - notExists:
+          path: spec.template.spec.containers[0].command
+
+  - it: should start the HTTP server, stateless
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: [http, --port, "3000", --stateless]
+
+  - it: should check the port, and readiness on the health path
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.tcpSocket.port
+          value: http
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.tcpSocket.port
+          value: http
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+          value:
+            path: /healthz
+            port: http
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe.tcpSocket
+
+  - it: should listen beyond loopback, read-only
+    template: templates/configmap.yaml
+    asserts:
+      - equal:
+          path: data
+          value:
+            MCP_BIND_ADDRESS: 0.0.0.0
+            MCP_READ_ONLY: "true"
+
+  - it: should take its environment from the ConfigMap alone
+    template: templates/deployment.yaml
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].env
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value:
+            - configMapRef:
+                name: test-release-argocd-mcp-config
+
+  - it: should add the user's Argo CD address beside the chart's entries
+    template: templates/configmap.yaml
+    set:
+      env.ARGOCD_BASE_URL: https://argocd.example.com
+    asserts:
+      - equal:
+          path: data
+          value:
+            MCP_BIND_ADDRESS: 0.0.0.0
+            MCP_READ_ONLY: "true"
+            ARGOCD_BASE_URL: https://argocd.example.com
+
+  - it: should let the user turn read-only mode off
+    template: templates/configmap.yaml
+    set:
+      env.MCP_READ_ONLY: "false"
+    asserts:
+      - equal:
+          path: data.MCP_READ_ONLY
+          value: "false"
+
+  - it: should mount a token registry and a CA file beside the chart's own
+    set:
+      env:
+        ARGOCD_BASE_URL: https://argocd.example.com
+        ARGOCD_TOKEN_REGISTRY_PATH: /etc/argocd-mcp/token-registry.json
+        NODE_EXTRA_CA_CERTS: /etc/argocd-ca/ca.pem
+      extraVolumes:
+        - name: token-registry
+          secret:
+            secretName: argocd-mcp-token-registry
+        - name: argocd-ca
+          configMap:
+            name: argocd-mcp-ca
+      extraVolumeMounts:
+        - name: token-registry
+          mountPath: /etc/argocd-mcp
+          readOnly: true
+        - name: argocd-ca
+          mountPath: /etc/argocd-ca
+          readOnly: true
+    asserts:
+      - equal:
+          path: data
+          value:
+            MCP_BIND_ADDRESS: 0.0.0.0
+            MCP_READ_ONLY: "true"
+            ARGOCD_BASE_URL: https://argocd.example.com
+            ARGOCD_TOKEN_REGISTRY_PATH: /etc/argocd-mcp/token-registry.json
+            NODE_EXTRA_CA_CERTS: /etc/argocd-ca/ca.pem
+        template: templates/configmap.yaml
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 128Mi
+            - name: token-registry
+              secret:
+                secretName: argocd-mcp-token-registry
+            - name: argocd-ca
+              configMap:
+                name: argocd-mcp-ca
+        template: templates/deployment.yaml
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - name: tmp
+              mountPath: /tmp
+            - name: token-registry
+              mountPath: /etc/argocd-mcp
+              readOnly: true
+            - name: argocd-ca
+              mountPath: /etc/argocd-ca
+              readOnly: true
+        template: templates/deployment.yaml
+
+  - it: should replace the whole argument list with the user's
+    template: templates/deployment.yaml
+    set:
+      nativeArgs: [http, --port, "3000"]
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: [http, --port, "3000"]
+
+  - it: should open the server's port
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].ports
+          value:
+            - name: http
+              containerPort: 3000
+              protocol: TCP
+
+  - it: should keep the library's hardening
+    template: templates/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 128Mi
+
+  - it: should serve the port from a ClusterIP Service
+    template: templates/service.yaml
+    asserts:
+      - equal:
+          path: spec.type
+          value: ClusterIP
+      - equal:
+          path: spec.ports
+          value:
+            - port: 3000
+              targetPort: http
+              protocol: TCP
+              name: http
+
+  - it: should expect 401 from the helm test
+    template: templates/helm-test.yaml
+    asserts:
+      - equal:
+          path: spec.containers[0].image
+          value: supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
+      - equal:
+          path: spec.containers[0].env
+          value:
+            - name: MCP_URL
+              value: http://test-release-argocd-mcp:3000/mcp
+            - name: MCP_EXPECT
+              value: unauthorized
+
+  - it: should name the endpoint in the notes
+    template: templates/NOTES.txt
+    asserts:
+      - matchRegexRaw:
+          pattern: "http://test-release-argocd-mcp\\.test-ns\\.svc\\.cluster\\.local:3000/mcp\\n"
+
+  - it: should create no Secret
+    template: templates/secret.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should create no optional object
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: templates/configmap-files.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/hpa.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/pdb.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/pvc.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/httproute.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/networkpolicy.yaml
+
+  - it: should run two replicas
+    template: templates/deployment.yaml
+    set:
+      replicaCount: 2
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 2
+
+  - it: should load the user's Secret
+    template: templates/deployment.yaml
+    set:
+      existingSecret: argocd-mcp-credentials
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].envFrom
+          content:
+            secretRef:
+              name: argocd-mcp-credentials
+
+  - it: should reject existingSecret together with secrets
+    template: templates/deployment.yaml
+    set:
+      existingSecret: argocd-mcp-credentials
+      secrets:
+        DUMMY_KEY: dummy
+    asserts:
+      - failedTemplate:
+          errorPattern: "set existingSecret or secrets, not both"

@@ -2,7 +2,7 @@ apiVersion: v2
 name: github-mcp
 description: The GitHub MCP server over HTTP, where each client sends its own GitHub token
 type: application
-version: 0.1.0
+version: 0.1.1
 appVersion: "v2.4.2"
 home: https://github.com/github/github-mcp-server
 sources:
@@ -14,7 +14,7 @@ keywords:
   - github
 dependencies:
   - name: mcp-common
-    version: 0.1.0
+    version: 0.1.1
     repository: file://../mcp-common
     import-values:
       - defaults
@@ -39,4 +39,8 @@ annotations:
     url: https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/163e5327a55051e5520771f7adedd4b8f4c873e6/keys/helm.asc
   artifacthub.io/changes: |
     - kind: added
-      description: First release of a chart for the GitHub MCP server, with the defaults of the mcp-server github preset.
+      description: A badge in the chart README shows the critical and high findings in the image, scanned weekly.
+    - kind: changed
+      description: Built on mcp-common 0.1.1. Templates and default values are unchanged; manifests differ only in the chart version label, any checksum annotations and the helm test pod's script.
+    - kind: fixed
+      description: helm test now tries again when its first connection times out right after an install.

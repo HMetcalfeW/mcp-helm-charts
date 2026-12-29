@@ -252,6 +252,15 @@ for lines in 'type: application' $'annotations:\n  type: library' 'type: library
   calls
 done
 
+label='type: library inside an annotation: the chart is installed'
+fixture
+printf 'annotations:\n  type: library\n' >>charts/demo/Chart.yaml
+run 0 '1 releases passed' ns
+calls "$build" \
+  "helm install ci-1 charts/demo -f demo-in-tree --wait $flags" \
+  "helm test ci-1 --logs $flags" \
+  "helm uninstall ci-1 --wait $flags"
+
 label='a failed dependency build stops the run'
 fixture
 chart other c
@@ -383,6 +392,13 @@ archive demo 0.1.0
 run 0 '1 releases passed' --archives dist ns
 calls "$show" "$install" "$helm_test" "$uninstall"
 no_leftovers
+
+# helm show chart indents an annotation, so only a line that is all of it names the chart's type
+label='type: library inside an annotation: the archive is installed'
+fixture
+archive demo 0.1.0 'annotations:' '  type: library' 'type: application'
+run 0 '1 releases passed' --archives dist ns
+calls "$show" "$install" "$helm_test" "$uninstall"
 
 label='the tree is not read'
 fixture

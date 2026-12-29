@@ -47,11 +47,14 @@ clock="" # code run before the script
 nl=$'\n'
 
 # expect STATUS OUTPUT MCP_EXPECT PATH [REQUEST...]: OUTPUT is part of the one line printed,
-# and PATH "-" leaves MCP_URL unset. The REQUESTs are all the server received, in order:
+# or all of it when a newline is on each side, and PATH "-" leaves MCP_URL unset. The REQUESTs
+# are all the server received, in order:
 #   I  initialize       N  notifications/initialized  L  tools/list
 #   D  server/discover
 #   X=VERSION  DELETE of the path's session, with that protocol version header
 #   A  the mock answered a DELETE that the script should have given up on
+#   T  a fetch that times_out failed, before it reached the server
+#   R  a fetch that times_out refused, likewise
 expect() {
   local status="$1" want="$2" mcp_expect="$3" path="$4" got=0 output log want_log="" request line
   shift 4
@@ -62,6 +65,8 @@ expect() {
       N) line="notifications/initialized" ;;
       L) line="tools/list" ;;
       A) line="DELETE answered" ;;
+      T) line="connect timed out" ;;
+      R) line="connect refused" ;;
       X=*) line="DELETE /$path s-$path ${request#X=}" ;;
       *) line="unknown request $request" ;;
     esac
@@ -75,7 +80,7 @@ expect() {
   total=$((total + 1))
   # BEYOND-THE-CUT is what the mock puts where the line must not reach: past the 200
   # characters an error is cut to, and in a body that comes too late.
-  if [[ $got -ne $status || "$output" != *"$want"* || "$output" == *"$nl"* ||
+  if [[ $got -ne $status || "$nl$output$nl" != *"$want"* || "$output" == *"$nl"* ||
     "$output" == *BEYOND-THE-CUT* || "$log" != "$want_log" ]]; then
     echo "FAIL: $mcp_expect /$path: want exit $status with '$want' and requests '$want_log'," \
       "got exit $got: $output '$log'" >&2
@@ -131,10 +136,13 @@ modern_ok="listed 1 tool(s), first: echo, MCP 2026-07-28"
 unsupported='HTTP 400 {"code":-32022,"message":"Unsupported protocol version","data":{"supported":["2099-01-01"]}}'
 refused='initialize: HTTP 400 {"code":-32000,"message":"Bad Request"}; server/discover: HTTP'
 hint="initialize: HTTP 401: the server wants a token; if that is intended, set helmTest.expect to unauthorized"
+# The two pass lines whole, but for the newline that ends each.
+tools_line="${nl}OK: http://127.0.0.1:$port/json $legacy_ok"
+unauthorized_line="${nl}OK: http://127.0.0.1:$port/unauthorized answered 401 to a request without a token"
 
 #      status  output                                     MCP_EXPECT    path           requests
 # Servers with initialize: the requests of chart 0.6.0, and no server/discover.
-expect 0       "$legacy_ok"                               tools         json           I N L # no session
+expect 0       "$tools_line$nl"                           tools         json           I N L # no session
 expect 0       "$legacy_ok"                               tools         sse            I N L "X=$v" # stream left open
 expect 0       "$legacy_ok"                               tools         drop           I N L "X=$v" # DELETE unanswered
 expect 0       "$legacy_ok"                               tools         both           I N L "X=$v" # 2026-07-28 too
@@ -176,7 +184,7 @@ expect 1       "initialize: HTTP 500"                     tools         error500
 expect 1       "initialize: HTTP 200"                     tools         html           I
 
 # Tokens: initialize alone decides.
-expect 0       "answered 401"                             unauthorized  unauthorized   I
+expect 0       "$unauthorized_line$nl"                    unauthorized  unauthorized   I
 expect 1       "$hint"                                    tools         unauthorized   I
 expect 1       "got 200"                                  unauthorized  json           I
 expect 1       "got 200"                                  unauthorized  empty          I X=undefined # session closed
@@ -221,13 +229,50 @@ error() {
 several() {
   echo "Object.assign(new AggregateError([$(error ENETUNREACH), $(error "$1")]), { code: 'ENETUNREACH' })"
 }
-# Only a refused initialize is tried again, so each of these failures, a single one, is final.
+# times_out N [R]: the script's first N fetches fail as a connection that times out does in Node,
+# 10 s after they start: the seconds are added to Date.now, not waited. Fetch number R, if
+# given, is refused at once instead.
+times_out() {
+  clock="$guard const real = fetch, now = Date.now; let skipped = 0, call = 0;
+    Date.now = () => now() + skipped;
+    globalThis.fetch = (...args) => {
+      const refused = ++call === ${2:-0};
+      if (!refused && call > $1) return real(...args);
+      if (!refused) skipped += 10000;
+      const line = refused ? 'connect refused\n' : 'connect timed out\n';
+      require('node:fs').appendFileSync('$tmp/requests', line);
+      const cause = refused ? $(error ECONNREFUSED) : $(error UND_ERR_CONNECT_TIMEOUT);
+      return Promise.reject(new TypeError('fetch failed', { cause }));
+    };"
+}
+# A first connection that times out is tried again, until about 25 s after the first try:
+# three tries, then final.
+times_out 1
+expect 0       "$tools_line, connected on attempt 2$nl"   tools         json           T I N L
+times_out 1
+expect 0       "$unauthorized_line, connected on attempt 2$nl" \
+                                                          unauthorized  unauthorized   T I
+times_out 2 1 # refused, then timed out: the longer window applies
+expect 0       "$tools_line, connected on attempt 3$nl"   tools         json           R T I N L
+times_out 1 2 # timed out, then refused: the 10 s count from the first try
+expect 1       "initialize: ECONNREFUSED by the test"     tools         json           T R
+times_out 99
+expect 1       "initialize: UND_ERR_CONNECT_TIMEOUT by the test" \
+                                                          tools         json           T T T
+# Only initialize is tried again, when it is refused or its connection times out, so each of
+# these failures, a single one, is final.
 fails 1 "$(error ENOTFOUND)"
 expect 1       "initialize: ENOTFOUND by the test"        tools         json
 fails 1 "$(error ECONNRESET)"
 expect 1       "initialize: ECONNRESET by the test"       tools         json
 fails 1 "$(several ETIMEDOUT)"
 expect 1       "initialize: ENETUNREACH"                  tools         json
+fails 1 "$(error UND_ERR_HEADERS_TIMEOUT)" # connected: another timeout
+expect 1       "initialize: UND_ERR_HEADERS_TIMEOUT by the test" \
+                                                          tools         json
+fails 2 "$(error UND_ERR_CONNECT_TIMEOUT)"
+expect 1       "notifications/initialized: UND_ERR_CONNECT_TIMEOUT by the test" \
+                                                          tools         json           I
 fails 1 "$(several ECONNREFUSED)" # one address of two refused
 expect 0       "$legacy_ok"                               tools         json           I N L
 fails 2 "$(error ECONNREFUSED)"
@@ -242,8 +287,8 @@ clock=""
 
 # A server that listens late, and one that never does.
 wait "${runs[@]}"
-judge late-tools 0 "$legacy_ok"
-judge late-unauthorized 0 "answered 401"
+judge late-tools 0 "$legacy_ok, connected on attempt "
+judge late-unauthorized 0 "answered 401 to a request without a token, connected on attempt "
 judge dead 1 "initialize: connect ECONNREFUSED"
 total=$((total + 1))
 took="$(cat "$tmp/dead.seconds")" # 10 s of tries, and room for a slow machine

@@ -1,0 +1,1 @@
+# CI install values: the defaults install as they are. helm test expects 401, so no Neo4j and no login are needed.

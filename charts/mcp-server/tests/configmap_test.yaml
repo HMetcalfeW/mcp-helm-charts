@@ -46,14 +46,21 @@ tests:
             FEATURE_ENABLED: "true"
         template: configmap.yaml
 
-  - it: should keep a key that YAML would read as something else
+  # Unquoted, YAML reads these keys as a number, a boolean and null. Compare the
+  # whole map: a path such as data["null"] finds an unquoted key too.
+  - it: should quote a key that YAML would read as something else
     set:
       env:
+        "1": value
+        "true": value
         "null": value
     asserts:
       - equal:
-          path: data["null"]
-          value: value
+          path: data
+          value:
+            "1": value
+            "true": value
+            "null": value
         template: configmap.yaml
 
   - it: should render the ConfigMap in native mode
