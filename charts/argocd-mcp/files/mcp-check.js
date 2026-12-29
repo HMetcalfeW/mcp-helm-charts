@@ -20,6 +20,7 @@ const CLIENT = { name: 'helm-test', version: '1' };
 let sessionId;
 let version;
 let method; // of the last request, to name one that got no answer
+let retried = ''; // ends a pass line: without it, a pass after a retry looks clean
 
 // Thrown, not exited, so that the session is still closed.
 function fail(message) {
@@ -72,9 +73,11 @@ function retryFor({ cause }) {
 // recovers: a new connection may get through.
 async function connect(body) {
   const start = Date.now();
-  for (;;) {
+  for (let attempt = 1; ; attempt++) {
     try {
-      return await post(body);
+      const res = await post(body);
+      if (attempt > 1) retried = `, connected on attempt ${attempt}`;
+      return res;
     } catch (err) {
       if (Date.now() + RETRY_EVERY_MS > start + retryFor(err)) throw err;
     }
@@ -158,7 +161,7 @@ async function report(list, spoken) {
   if (!Array.isArray(tools) || tools.length === 0) {
     fail(`tools/list returned no tools: ${JSON.stringify(listed.error ?? listed.result)}`);
   }
-  console.log(oneLine(`OK: ${url} listed ${tools.length} tool(s), first: ${tools[0].name}, MCP ${spoken}`));
+  console.log(oneLine(`OK: ${url} listed ${tools.length} tool(s), first: ${tools[0].name}, MCP ${spoken}${retried}`));
 }
 
 // For a server that refused initialize. Only server/discover shows that it speaks
@@ -193,7 +196,7 @@ async function main() {
     if (init.status !== 401) {
       fail(`expected 401 for a request without a token, got ${init.status}`);
     }
-    console.log(`OK: ${url} answered 401 to a request without a token`);
+    console.log(`OK: ${url} answered 401 to a request without a token${retried}`);
     return;
   }
   if (init.status === 401) {

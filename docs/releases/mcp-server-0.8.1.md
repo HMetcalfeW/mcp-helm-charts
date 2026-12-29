@@ -1,6 +1,7 @@
 `mcp-server` 0.8.1 is built on `mcp-common` 0.1.1 and adds a vulnerability badge to the chart README.
 The supergateway image, the templates, the default values and the presets are the same as in 0.8.0.
 `helm test` now tries again when its first connection times out right after an install.
+The pass line names the attempt when it took more than one.
 
 ## Upgrading from 0.8.0
 
