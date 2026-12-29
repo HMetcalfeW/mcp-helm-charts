@@ -1,6 +1,9 @@
 `atlassian-mcp` 0.2.0 runs a hardened mcp-atlassian image from this repository, and a new image for its
 `helm test` pod. It is built on `mcp-common` 0.2.0.
 
+`helm test` now retries any request whose connection times out, not only the first. Right after an
+upgrade, a request could go to the old pod and fail the test.
+
 ## The hardened server image
 
 The server now runs `ghcr.io/hmetcalfew/images/mcp-atlassian:0.25.2-r1`, pinned by digest
@@ -31,8 +34,9 @@ With `global.imageRegistry` or `image.registry`, it looks for the server image a
 - An `exec` probe, `lifecycle` hook or `nativeCommand` that runs a shell or a system tool in the server
   container no longer works. The image holds only Python and the server: `sh`, `sleep`, `cat` and `wget`
   do not start. With such a startup or readiness probe, the pod never becomes Ready. Such a liveness
-  probe no longer checks the server. Remove a `preStop` hook that runs `sleep`. An init or extra
-  container that runs this image cannot use these tools either.
+  probe no longer checks the server. Remove a `preStop` hook that runs `sleep`. A `postStart` hook that
+  cannot start its command makes Kubernetes kill the container, so the pod keeps restarting. An init or
+  extra container that runs this image cannot use these tools either.
 - If you override `image.repository`, `.tag` or `.digest`, set the repository and the tag together and
   drop any old digest, or remove the override. Anything you leave out now comes from the new default image.
 - If you override `helmTest.image.repository`, `.tag` or `.digest`, set the repository and the tag

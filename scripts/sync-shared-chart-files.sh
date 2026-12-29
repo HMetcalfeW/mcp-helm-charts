@@ -27,8 +27,9 @@ PRODUCT_ENTRIES = %w[.helmignore Chart.lock Chart.yaml README.md charts ci files
 DEPENDENCY_KEYS = %w[name version repository import-values].freeze
 # a tag with a digit that does not start with "latest", then a sha256 digest
 PINNED_TAG = /\A(?!latest)(?=[\w.-]*\d)\w[\w.-]*@sha256:[0-9a-f]{64}\z/
-# a tag X.Y.Z-r<N>, as this repository's own images have: -r<N> counts rebuilds of the one version
-REBUILD = /\A(\d+\.\d+\.\d+)-r[1-9]\d*\z/
+# a tag X.Y.Z-r<N>, as this repository's own images have, or vX.Y.Z-r<N>, which the image scripts
+# take too: -r<N> counts rebuilds of the one version
+REBUILD = /\A(v?\d+\.\d+\.\d+)-r[1-9]\d*\z/
 
 @check = ARGV.first == '--check'
 ARGV.shift if @check

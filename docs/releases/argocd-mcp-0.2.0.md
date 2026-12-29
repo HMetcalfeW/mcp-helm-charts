@@ -4,6 +4,9 @@ The Argo CD MCP server image does not change.
 The chart README now warns that server v0.9.1 answers a wrong or expired Argo CD token with an empty list
 of applications, and says what `fetch failed` can mean.
 
+`helm test` now retries any request whose connection times out, not only the first. Right after an
+upgrade, a request could go to the old pod and fail the test.
+
 ## The new test image
 
 The `helm test` pod now runs `ghcr.io/hmetcalfew/images/helm-test-node` 24.24.0-r1, a Node.js image of

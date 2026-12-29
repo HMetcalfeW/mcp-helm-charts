@@ -6,8 +6,9 @@
 // 2026-07-28, which has no initialize. A 401, 429, 5xx or -32603 is no refusal.
 // Exits 0 on the expected answer and 1 on anything else.
 // A session the server opened is closed before it exits.
-// A new endpoint may lag its pod: initialize is retried while its connection is
-// refused, for 10 s, or times out, for about three attempts in all.
+// The Service's address may lag its pods: a request whose connection times out
+// is tried again, for about three attempts in all. A refused connection is
+// retried for initialize only, for 10 s.
 const url = process.env.MCP_URL;
 const expect = process.env.MCP_EXPECT;
 const TIMEOUT_MS = 60000;
@@ -45,41 +46,41 @@ function sessionHeaders() {
   return headers;
 }
 
-function post(body, headers = sessionHeaders()) {
-  method = body.method;
-  return fetch(url, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      accept: 'application/json, text/event-stream',
-      ...headers,
-    },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
-}
-
 // How long after the first attempt another may start; 0 where the error is final.
 // A name with several addresses fails with one error for each, in `errors`.
-function retryFor({ cause }) {
+// A refused later request is final: the server may have crashed after
+// initialize, and a retry would hide that once the container had restarted.
+function retryFor({ cause }, isInitialize) {
   const codes = [cause, ...(cause?.errors ?? [])].map((error) => error?.code);
   if (codes.includes('UND_ERR_CONNECT_TIMEOUT')) return CONNECT_TIMEOUT_RETRY_MS;
-  return codes.includes('ECONNREFUSED') ? REFUSED_RETRY_MS : 0;
+  return isInitialize && codes.includes('ECONNREFUSED') ? REFUSED_RETRY_MS : 0;
 }
 
-// The first request. Right after `helm install --wait`, kube-proxy may not yet
-// send the Service's address to the ready pod. The connection is then refused, or
-// it times out, likely because its first packets were dropped and it never
-// recovers: a new connection may get through.
-async function connect(body) {
+// Every POST. Right after an install kube-proxy may not yet send the Service's
+// address to the ready pod, and right after an upgrade it may still send it to
+// the old one. A connection then times out, likely because its first packets
+// were dropped and it never recovers: a new connection may get through. The
+// server never got the request, so sending it again is safe.
+async function post(body, headers = sessionHeaders()) {
+  method = body.method;
+  const isInitialize = method === 'initialize';
   const start = Date.now();
   for (let attempt = 1; ; attempt++) {
     try {
-      const res = await post(body);
-      if (attempt > 1) retried = `, connected on attempt ${attempt}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+          ...headers,
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      if (attempt > 1) retried += `, ${isInitialize ? '' : `${method} `}connected on attempt ${attempt}`;
       return res;
     } catch (err) {
-      if (Date.now() + RETRY_EVERY_MS > start + retryFor(err)) throw err;
+      if (Date.now() + RETRY_EVERY_MS > start + retryFor(err, isInitialize)) throw err;
     }
     await new Promise((resolve) => setTimeout(resolve, RETRY_EVERY_MS));
   }
@@ -181,7 +182,7 @@ async function main() {
   if (expect !== 'tools' && expect !== 'unauthorized') {
     fail(`MCP_EXPECT must be tools or unauthorized, got ${expect}`);
   }
-  const init = await connect({
+  const init = await post({
     jsonrpc: '2.0',
     id: 1,
     method: 'initialize',

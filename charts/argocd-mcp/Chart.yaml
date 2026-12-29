@@ -47,3 +47,5 @@ annotations:
       description: Built on mcp-common 0.2.0.
     - kind: changed
       description: The README warns that server v0.9.1 answers a wrong or expired Argo CD token with an empty list of applications, and says what "fetch failed" can mean.
+    - kind: fixed
+      description: helm test retries any request whose connection times out, not only the first. Right after an upgrade, a request could go to the old pod and fail the test.

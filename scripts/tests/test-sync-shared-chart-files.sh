@@ -302,6 +302,10 @@ row 0 'rebuild 1.2.3-r1' 'in step (product charts: 1)'
 row 0 'rebuild 1.2.3-r12' 'in step (product charts: 1)'
 fails "rebuild 1.2.3-r1; edit $demo/Chart.yaml 'appVersion: \"1.2.3\"' 'appVersion: \"1.2.3-r1\"'" \
   "$demo/Chart.yaml: appVersion must be \"1.2.3\""
+# a leading v stays in appVersion
+row 0 "rebuild v1.2.3-r1; edit $demo/Chart.yaml 'appVersion: \"1.2.3\"' 'appVersion: \"v1.2.3\"'" \
+  'in step (product charts: 1)'
+fails 'rebuild v1.2.3-r1' "$demo/Chart.yaml: appVersion must be \"v1.2.3\""
 for other in 1.2.3-r0 1.2.3-r01 1.2.3-rc1 1.2.3-r1-slim; do
   fails "rebuild $other" "$demo/Chart.yaml: appVersion must be \"$other\""
 done

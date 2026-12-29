@@ -49,3 +49,5 @@ annotations:
       description: If you override helmTest.image.repository, .tag or .digest, set the repository and the tag together and drop any old digest. What you leave out now comes from the new image.
     - kind: changed
       description: Built on mcp-common 0.2.0.
+    - kind: fixed
+      description: helm test retries any request whose connection times out, not only the first. Right after an upgrade, a request could go to the old pod and fail the test.
