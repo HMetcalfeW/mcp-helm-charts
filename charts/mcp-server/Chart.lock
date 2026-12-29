@@ -1,6 +1,6 @@
 dependencies:
 - name: mcp-common
   repository: file://../mcp-common
-  version: 0.1.1
-digest: sha256:fb4afadd38c1c6fcbd8795424c62a67452e915c5497daf9a58a1242ebb1a70c2
-generated: "2026-12-28T16:32:26.832589-05:00"
+  version: 0.2.0
+digest: sha256:2b1abd42fd5e1d609cd1cd5800b47d3e8f94828639036dd727d832c35fc64b5c
+generated: "2026-12-28T17:59:30.700667-05:00"

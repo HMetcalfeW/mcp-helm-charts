@@ -4,8 +4,8 @@
 #   scan: Trivy finds no CRITICAL vulnerability with a fix in the image at the pinned digest, apart from
 #         those that .github/image-scan-exceptions.yaml excepts for that <repository>:<tag>. An entry for an
 #         image no chart pins excepts nothing, with a warning. The HIGH and CRITICAL ones with a fix are
-#         printed first, excepted ones too, and decide nothing: the images are upstream's, so a fixed
-#         package often has no image to move to.
+#         printed first, excepted ones too, and decide nothing: the images hold software that upstream
+#         projects build, so a fixed package often has no image to move to.
 #   pins: the registry still gives the pinned digest for the tag.
 # Usage: scripts/check-chart-images.sh <scan|pins> [CHARTS]   (CHARTS defaults to ./charts)
 # scan reads the exceptions from the current directory, the root of the repository.

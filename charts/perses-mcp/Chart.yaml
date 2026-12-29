@@ -2,7 +2,7 @@ apiVersion: v2
 name: perses-mcp
 description: The Perses MCP server, read-only by default, with no authentication of its own
 type: application
-version: 0.1.1
+version: 0.2.0
 appVersion: "v0.4.0"
 home: https://github.com/perses/mcp-server
 sources:
@@ -14,7 +14,7 @@ keywords:
   - perses
 dependencies:
   - name: mcp-common
-    version: 0.1.1
+    version: 0.2.0
     repository: file://../mcp-common
     import-values:
       - defaults
@@ -33,14 +33,14 @@ annotations:
     - name: perses-mcp-server
       image: persesdev/mcp-server:v0.4.0@sha256:a6cb0dfea583c055abce3a091b3af01e00e3cbf7094352b89bb2d59576d09476
     - name: helm-test
-      image: supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
+      image: ghcr.io/hmetcalfew/images/helm-test-node:24.24.0-r1@sha256:67c0870e2f02a6457b8177557c3d8e9b61214b3dfd1fc090308493374b71a834
   artifacthub.io/signKey: |
     fingerprint: 040BB94B48AA993F451C0CEEEFA226ABDA6D9D0D
     url: https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/163e5327a55051e5520771f7adedd4b8f4c873e6/keys/helm.asc
   artifacthub.io/changes: |
-    - kind: added
-      description: A badge in the chart README shows the critical and high findings in the image, scanned weekly.
     - kind: changed
-      description: Built on mcp-common 0.1.1. Templates and default values are unchanged; manifests differ only in the chart version label, any checksum annotations and the helm test pod's script.
-    - kind: fixed
-      description: helm test now tries again when its first connection times out right after an install.
+      description: The helm test pod runs this repository's Node.js image, ghcr.io/hmetcalfew/images/helm-test-node, without a shell or npm, in place of supergateway. A registry mirror needs it under its full name, ghcr.io included.
+    - kind: changed
+      description: If you override helmTest.image.repository, .tag or .digest, set the repository and the tag together and drop any old digest. What you leave out now comes from the new image.
+    - kind: changed
+      description: Built on mcp-common 0.2.0.

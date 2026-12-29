@@ -99,7 +99,7 @@ It sends a request without a key and passes when the answer is 401: the server i
 
 ## Verify the signature
 
-Each release is signed. Follow [Verify a chart release](https://github.com/HMetcalfeW/mcp-helm-charts/blob/clickhouse-mcp-0.1.0/README.md#verify-a-chart-release) before you install.
+Each release is signed. Follow [Verify a chart release](https://github.com/HMetcalfeW/mcp-helm-charts/blob/clickhouse-mcp-0.2.0/README.md#verify-a-chart-release) before you install.
 
 ## Parameters
 

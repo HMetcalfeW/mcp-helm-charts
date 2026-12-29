@@ -171,6 +171,47 @@ row 0 '' '' 'page "$list" "$(tags 4.5.0-uvx 4.6.0-2026-12-28 4.6.0-uvx-2026-12-2
 # the pinned date itself must be listed
 row 1 'does not have the pinned tag' '' 'page "$list" "$(tags 3.6.0-2026-12-29 3.6.0)"' "$dated"
 
+# A rebuilt pin, -r<N>: each X.Y.Z once, at its highest N as a number, whatever the list's order. A higher
+# N of the pinned version is a release; a lower one, the pinned one and a lower version are not.
+rebuilt=ghcr.io/o/i:0.25.2-r1
+# nothing but the pin, and no digest is asked for
+row 0 '' '' 'page "$list" "$(tags 0.25.2-r1 0.25.1-r9 0.25.1-r10 0.24.9-r20)"' "$rebuilt"
+check 'no HEAD' '! grep -q ^HEAD calls'
+# a rebuild of the pinned version; r10 is after r9
+row 0 '' "0.25.2-r10 $(sha a)" 'page "$list" "$(tags 0.25.2-r10 0.25.2-r1 0.25.2-r9 0.25.2-r2)"
+  digest 0.25.2-r10 a' "$rebuilt"
+check 'one digest for each version' '[[ $(grep -c ^HEAD calls) -eq 1 ]]'
+# the pinned rebuild in the middle: only a higher one counts
+row 0 '' '' 'page "$list" "$(tags 0.25.2-r2 0.25.2-r9 0.25.2-r10)"' ghcr.io/o/i:0.25.2-r10
+row 0 '' "0.25.2-r10 $(sha a)" 'page "$list" "$(tags 0.25.2-r9 0.25.2-r10 0.25.2-r8)"; digest 0.25.2-r10 a' \
+  ghcr.io/o/i:0.25.2-r9
+# a new version and a rebuild together, and two rebuilds of one new version: oldest first, one of each
+row 0 '' "0.25.2-r2 $(sha a)${nl}0.25.3-r2 $(sha b)${nl}0.26.0-r1 $(sha c)${nl}1.0.0-r10 $(sha d)" \
+  'page "$list" "$(tags 1.0.0-r9 0.25.3-r2 0.26.0-r1 0.25.2-r2 0.25.3-r1 1.0.0-r10 0.25.2-r1 0.25.1-r7)"
+   digest 0.25.2-r2 a; digest 0.25.3-r2 b; digest 0.26.0-r1 c; digest 1.0.0-r10 d' "$rebuilt"
+check 'one digest for each version' '[[ $(grep -c ^HEAD calls) -eq 4 ]]'
+# the highest across pages
+row 0 '' "0.25.3-r3 $(sha a)" 'page "$list" "$(tags 0.25.2-r1 0.25.3-r3)" \
+  "link: </v2/o/i/tags/list?last=x>; rel=\"next\""
+  page "https://ghcr.io/v2/o/i/tags/list?last=x" "$(tags 0.25.3-r2)"; digest 0.25.3-r3 a' "$rebuilt"
+# a rebuilt pin follows no other shape: not the bare version, another suffix, -r alone, -r0, -r01, -rc1, a
+# date, a suffix after the number or another leading v
+row 0 '' '' 'page "$list" "$(tags 0.25.2-r1 0.25.2 0.25.3 0.26.0 1.0.0 0.25.3-r 0.25.3-r0 0.25.2-r02 0.25.3-r01 \
+  0.25.3-rc1 0.25.3-uvx 0.25.3-2026-12-28 0.25.3-r2-uvx 0.25.3-uvx-r2 0.25.3-r2.1 0.25.3.1-r2 0.25-r2 v0.25.3-r2 \
+  0.25.3-R2 0.25.3r2)"' "$rebuilt"
+check 'no HEAD' '! grep -q ^HEAD calls'
+# nor does a pin of another shape follow a rebuild: none, letters, -r alone among them, or a date
+row 0 '' '' 'page "$list" "$(tags 0.25.2 0.25.2-r2 0.25.3-r1)"' ghcr.io/o/i:0.25.2
+row 0 '' '' 'page "$list" "$(tags 4.5.0-uvx 4.5.0-r2 4.6.0-r1 4.6.0-uvx-r1)"' ghcr.io/o/i:4.5.0-uvx
+row 0 '' "1.3.0-r $(sha a)" 'page "$list" "$(tags 1.2.0-r 1.2.0-r1 1.3.0-r 1.3.0-r2 1.4.0-r1)"; digest 1.3.0-r a' \
+  ghcr.io/o/i:1.2.0-r
+row 0 '' '' 'page "$list" "$(tags 3.6.0-2026-12-28 3.6.0-r1 3.7.0-r1)"' "$dated"
+# with a leading v, only rebuilds that have it
+row 0 '' "v1.2.0-r2 $(sha a)" 'page "$list" "$(tags v1.2.0-r1 v1.2.0-r2 1.3.0-r1)"; digest v1.2.0-r2 a' \
+  ghcr.io/o/i:v1.2.0-r1
+# the pinned rebuild itself must be listed
+row 1 'does not have the pinned tag' '' 'page "$list" "$(tags 0.25.2-r2 0.25.2)"' "$rebuilt"
+
 # the second page is followed, by a relative link or one to the same host
 for link in '</v2/o/i/tags/list?last=v1.2.0&n=1000>; rel="next"' \
   '<https://ghcr.io/v2/o/i/tags/list?last=v1.2.0&n=1000>; rel=next'; do
@@ -265,8 +306,9 @@ for ref in ghcr.io/O/i:v1.2.0 ghcr.io/o/../i:v1.2.0 'ghcr.io/o/i?x=1:v1.2.0' 'gh
 done
 row 1 'usage:' '' ':' ghcr.io/o/i:v1.2.0 extra
 for tag in 3.6.0-2026-13-01 3.6.0-2026-00-01 3.6.0-2026-01-00 3.6.0-2026-01-32 3.6.0-20261228 3.6.0-2026-12 \
-  3.6.0-26-12-28 3.6.0-2026-12-28-r1 3.6.0-2026-12-28-uvx 3.6.0-uvx-2026-12-28 3.6-2026-12-28 3.6.0-r1; do
-  row 1 'the tag is not' '' ':' "ghcr.io/o/i:$tag"
+  3.6.0-26-12-28 3.6.0-2026-12-28-r1 3.6.0-2026-12-28-uvx 3.6.0-uvx-2026-12-28 3.6-2026-12-28 3.6.0-r0 \
+  3.6.0-r01 3.6.0-rc1 3.6.0-r1.1 3.6.0-r1-uvx 3.6.0-uvx-r1 3.6.0-r1234567890; do
+  row 1 'the tag is not [v]X.Y.Z, [v]X.Y.Z-<letters>, [v]X.Y.Z-r<N> or' '' ':' "ghcr.io/o/i:$tag"
   check "$tag: no request" '[[ ! -s calls ]]'
 done
 

@@ -68,11 +68,15 @@ extraVolumeMounts:
     readOnly: true
 ```
 
+A tool result that says only `fetch failed` can mean that the server does not trust Argo CD's certificate.
+
 ## Credentials
 
 The Secret `argocd-mcp-credentials` holds `MCP_AUTH_TOKEN`, a key that you make up, with no spaces in it. Alternatively, `secrets` in a values file you do not commit makes the chart create the Secret; Helm also stores it in the release record. After you change your own Secret, run `kubectl rollout restart deployment/argocd-mcp`.
 
 Use an Argo CD account with low privileges, whether each caller has their own or all share one.
+
+**With a wrong or expired Argo CD token, `list_applications` returns an empty list instead of an error in v0.9.1.** The server [ignores the HTTP status](https://github.com/argoproj-labs/mcp-for-argocd/blob/v0.9.1/src/argocd/http.ts#L34-L43) of Argo CD's answer, so check the token before you trust an empty list. Upstream [fixed this](https://github.com/argoproj-labs/mcp-for-argocd/pull/177) after v0.9.1.
 
 ### One shared Argo CD account
 
@@ -137,7 +141,7 @@ It sends a request without a key and passes when the answer is 401: the server i
 
 ## Verify the signature
 
-Each release is signed. Follow [Verify a chart release](https://github.com/HMetcalfeW/mcp-helm-charts/blob/argocd-mcp-0.1.0/README.md#verify-a-chart-release) before you install.
+Each release is signed. Follow [Verify a chart release](https://github.com/HMetcalfeW/mcp-helm-charts/blob/argocd-mcp-0.2.0/README.md#verify-a-chart-release) before you install.
 
 ## Parameters
 

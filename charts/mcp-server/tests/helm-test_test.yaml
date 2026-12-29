@@ -49,7 +49,7 @@ tests:
           pattern: "tools/call"
       - equal:
           path: spec.containers[0].image
-          value: supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
+          value: ghcr.io/hmetcalfew/images/helm-test-node:24.24.0-r1@sha256:67c0870e2f02a6457b8177557c3d8e9b61214b3dfd1fc090308493374b71a834
 
   - it: should harden the pod and container
     asserts:
@@ -155,13 +155,33 @@ tests:
           path: spec.containers[0].imagePullPolicy
           value: Always
 
+  - it: should run the test pod from supergateway when all of helmTest.image is set back to it
+    set:
+      helmTest.image.repository: supercorp/supergateway
+      helmTest.image.tag: "4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9"
+    asserts:
+      - equal:
+          path: spec.containers[0].image
+          value: supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
+      - equal:
+          path: spec.containers[0].command[0]
+          value: node
+
+  - it: should put the default test image behind global.imageRegistry, path and all
+    set:
+      global.imageRegistry: global.example.com
+    asserts:
+      - equal:
+          path: spec.containers[0].image
+          value: global.example.com/ghcr.io/hmetcalfew/images/helm-test-node:24.24.0-r1@sha256:67c0870e2f02a6457b8177557c3d8e9b61214b3dfd1fc090308493374b71a834
+
   - it: should add helmTest.image.digest in place of the digest in the default tag
     set:
       helmTest.image.digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     asserts:
       - equal:
           path: spec.containers[0].image
-          value: supercorp/supergateway:4.5.0-uvx@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          value: ghcr.io/hmetcalfew/images/helm-test-node:24.24.0-r1@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 
   - it: should render repository@digest with a null helmTest.image.tag
     set:
@@ -170,7 +190,7 @@ tests:
     asserts:
       - equal:
           path: spec.containers[0].image
-          value: supercorp/supergateway@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          value: ghcr.io/hmetcalfew/images/helm-test-node@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 
   - it: should use each image's own digest in native mode
     set:
@@ -181,7 +201,7 @@ tests:
     asserts:
       - equal:
           path: spec.containers[0].image
-          value: supercorp/supergateway:1.0.0@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+          value: ghcr.io/hmetcalfew/images/helm-test-node:1.0.0@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 
   - it: should carry neither the priority class nor the spread constraints
     set:
@@ -343,7 +363,7 @@ tests:
     asserts:
       - equal:
           path: spec.containers[0].image
-          value: global.example.com/supercorp/supergateway:1.0.0
+          value: global.example.com/ghcr.io/hmetcalfew/images/helm-test-node:1.0.0
 
   - it: should prefer helmTest.image.registry over global.imageRegistry, in native mode
     set:
@@ -354,7 +374,7 @@ tests:
     asserts:
       - equal:
           path: spec.containers[0].image
-          value: own.example.com/supercorp/supergateway:1.0.0
+          value: own.example.com/ghcr.io/hmetcalfew/images/helm-test-node:1.0.0
 
   - it: should render with a null global
     set:
@@ -363,7 +383,7 @@ tests:
     asserts:
       - equal:
           path: spec.containers[0].image
-          value: supercorp/supergateway:1.0.0
+          value: ghcr.io/hmetcalfew/images/helm-test-node:1.0.0
       - notExists:
           path: spec.imagePullSecrets
 

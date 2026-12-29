@@ -52,8 +52,8 @@ Check these before any file is written. Each is a stop: report it and ask.
    to the full parameter list,
    `https://github.com/HMetcalfeW/mcp-helm-charts/blob/main/charts/mcp-server/README.md#parameters`.
 4. **`Chart.yaml`**: `apiVersion: v2`, `name: <name>-mcp`, `type: application`,
-   `version: 0.1.0`, `appVersion` the image tag before `@`, `home` and `sources` from the
-   verified facts, `maintainers` as in `mcp-server`, and the dependency, with the version that
+   `version: 0.1.0`, `appVersion` the image tag before `@` (the `X.Y.Z` of an `X.Y.Z-r<N>` tag), `home` and
+   `sources` from the verified facts, `maintainers` as in `mcp-server`, and the dependency, with the version that
    `charts/mcp-common/Chart.yaml` has now:
 
    ```yaml

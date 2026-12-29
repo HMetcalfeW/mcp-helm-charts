@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Put the update of <repository> to <tag>@<digest> on the branch update/<chart or supergateway>-<version>,
+# Put the update of <repository> to <tag>@<digest> on the branch update/<name>-<version>,
 # as one commit made through GitHub's API so that GitHub signs it, then comment on the image's issue with
 # a link that opens the pull request. It opens none. The comment starts with a "Prepared:" line that names
 # the tag, digest and branch.
@@ -13,8 +13,11 @@
 # run tries once more. A refusal of the updater fails every run.
 # Only comments that the workflow token wrote and nobody edited are read. A refusal, and a branch without
 # <tag>@<digest>, are each commented once for each distinct text.
-# <tag> and the pin are [v]X.Y.Z, with or without a suffix: lower-case letters, or the date of a build,
-# -<yyyy-mm-dd>. The branch is named for X.Y.Z alone.
+# <tag> and the pin are [v]X.Y.Z, with or without a suffix: lower-case letters, the number of a rebuild,
+# -r<N> with N from 1, or the date of a build, -<yyyy-mm-dd>.
+# <name> is supergateway for that image, whatever it is pinned as; the image's own name, the last part of
+# its repository, for any other helm test image; and otherwise the one chart that pins it.
+# <version> is X.Y.Z, and X.Y.Z-r<N> for a rebuild, so that two rebuilds of a version never share a branch.
 # Usage: scripts/propose-image-update.sh <repository> <tag> <digest>
 # Reads GITHUB_REPOSITORY. Needs git, jq and, for gh, GH_TOKEN with contents: write and issues: write.
 set -euo pipefail
@@ -35,9 +38,12 @@ part='[a-z0-9]+([._-]+[a-z0-9]+)*'
 [[ $repository =~ ^$part(/$part)*$ ]] || fail 'not a repository name'
 number_re='(0|[1-9][0-9]{0,8})'
 date_re='[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])'
-tag_re="^v?$number_re\.$number_re\.$number_re(-[a-z]+|-$date_re)?\$"
-[[ $tag =~ $tag_re ]] || fail 'the tag is not [v]X.Y.Z, [v]X.Y.Z-<letters> or [v]X.Y.Z-<yyyy-mm-dd>'
+rebuild_re='-r[1-9][0-9]{0,8}'
+tag_re="^v?$number_re\.$number_re\.$number_re(-[a-z]+|$rebuild_re|-$date_re)?\$"
+[[ $tag =~ $tag_re ]] ||
+  fail 'the tag is not [v]X.Y.Z, [v]X.Y.Z-<letters>, [v]X.Y.Z-r<N> or [v]X.Y.Z-<yyyy-mm-dd>'
 version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
+[[ ${BASH_REMATCH[4]:-} != -r[1-9]* ]] || version+="${BASH_REMATCH[4]}"
 [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || fail 'not a sha256 digest'
 [[ ${GITHUB_REPOSITORY:-} =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || fail 'GITHUB_REPOSITORY is not set'
 for tool in git gh jq; do
@@ -53,7 +59,7 @@ head="$(git rev-parse HEAD)"
 main="$(git ls-remote origin refs/heads/main)" || fail 'cannot look up main'
 [[ $main == "$head"$'\t'refs/heads/main ]] || fail 'the checkout is not at the head of main'
 
-# the one pin of this repository, and the chart it is the server of
+# the one pin of this repository, and the chart it is the server of, if it is one chart's own
 images="$(bash scripts/list-chart-images.sh)" || fail 'cannot list the images of the charts'
 pinned="$(awk -v wanted="$repository" '{
   ref = $3
@@ -66,15 +72,22 @@ pinned="$(awk -v wanted="$repository" '{
 [[ -n $pinned ]] || fail "no chart pins $repository"
 [[ $(awk '{ print $3, $4 }' <<<"$pinned" | sort -u | wc -l) -eq 1 ]] || fail "the charts pin $repository differently"
 read -r chart image pin _ <<<"$pinned"
-if grep -qE ' (supergateway|helm-test) ' <<<"$pinned"; then
-  # every chart pins supergateway, for the server or for helm test
-  name=supergateway image=supergateway scope=charts
+# every chart may pin supergateway or a helm test image, so such an image is named for itself
+name=''
+if grep -qE ' supergateway ' <<<"$pinned"; then
+  name=supergateway
+elif grep -qE ' helm-test ' <<<"$pinned"; then
+  name="${repository##*/}"
+fi
+if [[ -n $name ]]; then
+  image="$name" scope=charts
 else
   [[ $(awk '{ print $1 }' <<<"$pinned" | sort -u | wc -l) -eq 1 ]] || fail "more than one chart pins $repository"
   name="$chart" scope="$chart"
 fi
 [[ $name =~ ^[a-z0-9]+(-[a-z0-9]+)*$ && $image =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || fail 'not a chart or image name'
-[[ $pin =~ $tag_re ]] || fail 'the pinned tag is not [v]X.Y.Z, [v]X.Y.Z-<letters> or [v]X.Y.Z-<yyyy-mm-dd>'
+[[ $pin =~ $tag_re ]] ||
+  fail 'the pinned tag is not [v]X.Y.Z, [v]X.Y.Z-<letters>, [v]X.Y.Z-r<N> or [v]X.Y.Z-<yyyy-mm-dd>'
 branch="update/$name-$version"
 
 # the issue comes first: without it a branch would have no one to tell

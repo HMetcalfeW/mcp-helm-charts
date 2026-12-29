@@ -2,7 +2,7 @@ apiVersion: v2
 name: mongodb-mcp
 description: The MongoDB MCP server, read-only, where every client shares one MongoDB account with no login of its own
 type: application
-version: 0.1.0
+version: 0.2.0
 appVersion: "3.6.0-2026-12-28"
 home: https://github.com/mongodb-js/mongodb-mcp-server
 sources:
@@ -14,7 +14,7 @@ keywords:
   - mongodb
 dependencies:
   - name: mcp-common
-    version: 0.1.1
+    version: 0.2.0
     repository: file://../mcp-common
     import-values:
       - defaults
@@ -33,10 +33,14 @@ annotations:
     - name: mongodb-mcp-server
       image: mongodb/mongodb-mcp-server:3.6.0-2026-12-28@sha256:c943ac81b15f3709a4bd0b79093a85c78edb1d350a194380a8b0037a452ad9d2
     - name: helm-test
-      image: supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
+      image: ghcr.io/hmetcalfew/images/helm-test-node:24.24.0-r1@sha256:67c0870e2f02a6457b8177557c3d8e9b61214b3dfd1fc090308493374b71a834
   artifacthub.io/signKey: |
     fingerprint: 040BB94B48AA993F451C0CEEEFA226ABDA6D9D0D
     url: https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/163e5327a55051e5520771f7adedd4b8f4c873e6/keys/helm.asc
   artifacthub.io/changes: |
-    - kind: added
-      description: First release of a chart for the MongoDB MCP server, read-only and behind a NetworkPolicy by default.
+    - kind: changed
+      description: The helm test pod runs this repository's Node.js image, ghcr.io/hmetcalfew/images/helm-test-node, without a shell or npm, in place of supergateway. A registry mirror needs it under its full name, ghcr.io included.
+    - kind: changed
+      description: If you override helmTest.image.repository, .tag or .digest, set the repository and the tag together and drop any old digest. What you leave out now comes from the new image.
+    - kind: changed
+      description: Built on mcp-common 0.2.0.

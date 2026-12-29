@@ -32,10 +32,11 @@ commands and git rules. Do the work in a git worktree of its own.
    an old version or cites the image as its source, and edit it only after checking what it claims
    against the new one.
    For a security fix, add what step 3 asks for. A change it does not make, such as a new major
-   version, is by hand: keep the pin by tag and digest, take `appVersion` from the tag, bump
-   the chart `version`, update `artifacthub.io/images`, edit a product chart's pin in its own
-   `values.yaml`, never in a preset, and run `make sync-shared-chart-files`. Never change
-   `appVersion` without the image, and never pick a tag from memory.
+   version, is by hand: keep the pin by tag and digest, take `appVersion` from the tag (the
+   `X.Y.Z` of an `X.Y.Z-r<N>` tag), bump the chart `version`, update `artifacthub.io/images`,
+   edit a product chart's pin in its own `values.yaml`, never in a preset, and run
+   `make sync-shared-chart-files`. Never change `appVersion` without the image, and never pick a tag from
+   memory.
 3. **Rewrite `artifacthub.io/changes` for this version only.** Replace the old entries;
    do not append to them. Use the structured form, one entry per change:
 
@@ -103,9 +104,10 @@ One PR carries all of it, so no chart version is ever packaged with two differen
 4. Run `make ci`. Helm refuses a stale pin, and the shared file check names what is out of step.
 
 Run `helm dependency update` only for a chart whose pin changes: it rewrites `Chart.lock`,
-which is a change to the chart. A new `supergateway` pin is a library change, and the
-`helm test` image in each product chart's `artifacthub.io/images` changes with it;
-`scripts/update-chart-image.sh` (step 2) does all of this.
+which is a change to the chart. A new pin of `supergateway`, the default server image, or of
+the `helm test` image, this repository's `helm-test-node`, is a library change. A new `helm test`
+image also changes the `helm-test` entry in the `artifacthub.io/images` of `mcp-server` and each
+product chart. `scripts/update-chart-image.sh` (step 2) does all of this.
 
 ## What happens after
 

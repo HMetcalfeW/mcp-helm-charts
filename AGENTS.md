@@ -27,8 +27,8 @@ are installed on kind.
 `images/` holds this repository's own unofficial repackaging of upstream software,
 `mcp-atlassian` and `helm-test-node`. A merge to `main` that changes it starts the Publish
 Hardened Images workflow, which publishes each new tag to GHCR and signs it, with no approval
-step. No chart uses these images yet. [images/README.md](images/README.md) covers their rules
-and maintenance.
+step. `atlassian-mcp` runs `mcp-atlassian`, and every installable chart's `helm test` pod runs
+`helm-test-node`. [images/README.md](images/README.md) covers their rules and maintenance.
 
 ## 2. Commands
 
@@ -173,8 +173,8 @@ the mode and the pins.
   `version`, and commits its `Chart.lock`. Product charts set `import-values: [defaults]`, so
   their values stay flat; `mcp-server` does not.
 - A product chart's `values.yaml` holds only what differs from the library. Its image is pinned
-  by version tag and `sha256` digest, `appVersion` is that tag, and `artifacthub.io/images`
-  lists it and the `helm test` image.
+  by version tag and `sha256` digest, `appVersion` is that tag, or the `X.Y.Z` of an
+  `X.Y.Z-r<N>` tag, and `artifacthub.io/images` lists it and the `helm test` image.
 - Run as non-root UID and GID 10001, drop ALL capabilities, set `readOnlyRootFilesystem`
   with `emptyDir` mounts for writable paths, use seccomp `RuntimeDefault`, and disable
   privilege escalation.
@@ -232,7 +232,8 @@ the mode and the pins.
   `deprecated`, `removed`, `fixed` and `security`.
 - `appVersion` tracks the default image and changes only when the image does. For `mcp-server`
   it is the supergateway version in the default image tag; for a product chart, the server
-  image's tag before `@`. The library has none.
+  image's tag before `@`, or the `X.Y.Z` of an `X.Y.Z-r<N>` tag, as this repository's own images
+  have. The library has none.
 - To move a pinned image to a newer tag, run
   `bash scripts/update-chart-image.sh <repository> <tag> <digest>`: it writes the versions,
   locks, changelogs, release notes and generated files for every chart that uses the image,
@@ -249,7 +250,8 @@ the mode and the pins.
 - Use official images: the upstream project's own image or Docker's `mcp/` namespace. The one
   other kind allowed is this repository's own repackaging of an official image under `images/`,
   which copies the upstream build by digest, never patches or forks it, and is published under
-  its own name and as unofficial. [images/README.md](images/README.md) has the maintenance steps.
+  its own name and as unofficial. A chart pins such an image by its `X.Y.Z-r<N>` tag and
+  digest. [images/README.md](images/README.md) has the maintenance steps.
 - Never guess or fabricate a tag, digest, URL, version, environment variable or flag. Verify
   it from the registry and the upstream repository, and record the source.
 - If a fact cannot be verified, stop and say so.

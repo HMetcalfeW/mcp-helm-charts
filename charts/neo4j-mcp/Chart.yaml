@@ -2,7 +2,7 @@ apiVersion: v2
 name: neo4j-mcp
 description: The Neo4j MCP server over HTTP, read-only, where each client sends its own Neo4j login
 type: application
-version: 0.1.0
+version: 0.2.0
 appVersion: "v2.2.0"
 home: https://github.com/neo4j/mcp
 sources:
@@ -14,7 +14,7 @@ keywords:
   - neo4j
 dependencies:
   - name: mcp-common
-    version: 0.1.1
+    version: 0.2.0
     repository: file://../mcp-common
     import-values:
       - defaults
@@ -33,10 +33,14 @@ annotations:
     - name: neo4j-mcp
       image: neo4j/mcp:v2.2.0@sha256:97ed2aecb1e196759338d1c592aefb9fc8352528c024e74b0652956245f1f3fc
     - name: helm-test
-      image: supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
+      image: ghcr.io/hmetcalfew/images/helm-test-node:24.24.0-r1@sha256:67c0870e2f02a6457b8177557c3d8e9b61214b3dfd1fc090308493374b71a834
   artifacthub.io/signKey: |
     fingerprint: 040BB94B48AA993F451C0CEEEFA226ABDA6D9D0D
     url: https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/163e5327a55051e5520771f7adedd4b8f4c873e6/keys/helm.asc
   artifacthub.io/changes: |
-    - kind: added
-      description: First release of a chart for the Neo4j MCP server, read-only by default, with each client's own login.
+    - kind: changed
+      description: The helm test pod runs this repository's Node.js image, ghcr.io/hmetcalfew/images/helm-test-node, without a shell or npm, in place of supergateway. A registry mirror needs it under its full name, ghcr.io included.
+    - kind: changed
+      description: If you override helmTest.image.repository, .tag or .digest, set the repository and the tag together and drop any old digest. What you leave out now comes from the new image.
+    - kind: changed
+      description: Built on mcp-common 0.2.0.

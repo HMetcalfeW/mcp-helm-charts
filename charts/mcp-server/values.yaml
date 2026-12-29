@@ -222,12 +222,12 @@ helmTest:
   enabled: true
   # tools: the server must list a tool. unauthorized: a request without a token must get 401.
   expect: tools
-  # Needs node. Used in both modes.
+  # Needs node. The default is this repository's Node.js image, with no shell or npm. Used in both modes.
   image:
     # Registry put before repository; wins over global.imageRegistry.
     registry: ""
-    repository: supercorp/supergateway
-    tag: "4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9"
+    repository: ghcr.io/hmetcalfew/images/helm-test-node
+    tag: "24.24.0-r1@sha256:67c0870e2f02a6457b8177557c3d8e9b61214b3dfd1fc090308493374b71a834"
     digest: ""
 
 serviceAccount:

@@ -15,7 +15,7 @@ tests:
     asserts:
       - equal:
           path: spec.template.spec.containers[0].image
-          value: ghcr.io/sooperset/mcp-atlassian:0.25.2@sha256:323d53db44e865a498430425e7541d9e4dab629a90443c17816645f9cacc949b
+          value: ghcr.io/hmetcalfew/images/mcp-atlassian:0.25.2-r1@sha256:cdb2bc534375d66d5f5ba7abc2ccc95aaaa72240d326f4e7108354f6fdded582
       - notExists:
           path: spec.template.spec.containers[0].command
       - equal:
@@ -27,6 +27,34 @@ tests:
             - name: http
               containerPort: 8000
               protocol: TCP
+
+  - it: should run upstream's image when image.repository and image.tag are set to it
+    template: templates/deployment.yaml
+    set:
+      image.repository: ghcr.io/sooperset/mcp-atlassian
+      image.tag: "0.25.2@sha256:323d53db44e865a498430425e7541d9e4dab629a90443c17816645f9cacc949b"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/sooperset/mcp-atlassian:0.25.2@sha256:323d53db44e865a498430425e7541d9e4dab629a90443c17816645f9cacc949b
+      - notExists:
+          path: spec.template.spec.containers[0].command
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: [--transport, streamable-http]
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /healthz
+
+  # So an override from before this chart pinned the repackaged image needs the repository too.
+  - it: should put an image.tag set on its own on the repackaged image's repository
+    template: templates/deployment.yaml
+    set:
+      image.tag: "1.0.0"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/hmetcalfew/images/mcp-atlassian:1.0.0
 
   - it: should check the port at startup and for liveness, and /healthz for readiness
     template: templates/deployment.yaml
@@ -186,7 +214,7 @@ tests:
     asserts:
       - equal:
           path: spec.containers[0].image
-          value: supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
+          value: ghcr.io/hmetcalfew/images/helm-test-node:24.24.0-r1@sha256:67c0870e2f02a6457b8177557c3d8e9b61214b3dfd1fc090308493374b71a834
       - equal:
           path: spec.containers[0].env
           value:

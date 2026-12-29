@@ -2,7 +2,7 @@
 
 [![Vulnerabilities in the atlassian-mcp image](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/reports/badges/atlassian-mcp.json)](https://github.com/HMetcalfeW/mcp-helm-charts/blob/reports/atlassian-mcp.md)
 
-Runs [mcp-atlassian](https://github.com/sooperset/mcp-atlassian) 0.25.2, an MCP server for Jira and Confluence, on Kubernetes over Streamable HTTP. mcp-atlassian is a community project, not Atlassian's own. The chart uses the project's image, [`ghcr.io/sooperset/mcp-atlassian`](https://ghcr.io/sooperset/mcp-atlassian) (MIT, linux/amd64 and linux/arm64), pinned by version and digest.
+Runs [mcp-atlassian](https://github.com/sooperset/mcp-atlassian) 0.25.2, an MCP server for Jira and Confluence, on Kubernetes over Streamable HTTP. mcp-atlassian is a community project, not Atlassian's own. The chart uses `ghcr.io/hmetcalfew/images/mcp-atlassian`, pinned by version and digest: [this repository's unofficial repackaging](https://github.com/HMetcalfeW/mcp-helm-charts/blob/main/images/README.md) of the project's mcp-atlassian 0.25.2 build (MIT), for linux/amd64 and linux/arm64, with no shell, package manager or other system tools: an `exec` probe or `lifecycle` hook cannot run `sh`, `sleep`, `cat` or `wget` in it. The project does not publish or support it. To run the project's own image instead, see [Go back to upstream's image](https://github.com/HMetcalfeW/mcp-helm-charts/blob/main/images/README.md#go-back-to-upstreams-image).
 
 It is **read-only** by default, and each client is meant to send **its own credentials**: unless you choose [one shared account](#e-one-shared-account), the cluster holds no real one.
 
@@ -226,10 +226,10 @@ Neither shows that tools are listed for your clients, that a URL, an account or 
 
 ## Verify the chart
 
-Follow [Verify a chart release](https://github.com/HMetcalfeW/mcp-helm-charts/blob/main/README.md#verify-a-chart-release) with `chart=atlassian-mcp`. The signature covers the chart, which pins the image by digest. The image's own signature was not checked.
+Follow [Verify a chart release](https://github.com/HMetcalfeW/mcp-helm-charts/blob/main/README.md#verify-a-chart-release) with `chart=atlassian-mcp`. The signature covers the chart, which pins the image by digest. The image is signed too: [verify its signature](https://github.com/HMetcalfeW/mcp-helm-charts/blob/main/images/README.md#verify-a-signature).
 
 ## Links
 
 - [All parameters](https://github.com/HMetcalfeW/mcp-helm-charts/blob/main/charts/mcp-server/README.md#parameters): set them at the top level, as in `mcp-server`. `helm show values` prints only what this chart changes.
 - [mcp-atlassian 0.25.2](https://github.com/sooperset/mcp-atlassian/tree/v0.25.2)
-- [Image](https://ghcr.io/sooperset/mcp-atlassian)
+- [Image](https://github.com/HMetcalfeW/mcp-helm-charts/blob/main/images/README.md)

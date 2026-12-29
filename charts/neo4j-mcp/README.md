@@ -85,7 +85,7 @@ It sends a request without a login and passes when the answer is 401: the server
 
 ## Verify the signature
 
-Each release is signed. Follow [Verify a chart release](https://github.com/HMetcalfeW/mcp-helm-charts/blob/neo4j-mcp-0.1.0/README.md#verify-a-chart-release) before you install.
+Each release is signed. Follow [Verify a chart release](https://github.com/HMetcalfeW/mcp-helm-charts/blob/neo4j-mcp-0.2.0/README.md#verify-a-chart-release) before you install.
 
 ## Parameters
 
