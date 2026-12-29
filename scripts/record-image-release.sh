@@ -5,9 +5,13 @@
 # digest: delete it, or keep it to skip the version. With nothing newer, every such issue is closed.
 # A tag newer than the pin that a "Prepared:" line on the issue offers and that is not listed any more was
 # withdrawn: a comment says not to merge its branch, once for each distinct text, before any close.
-# The pin is [v]X.Y.Z, with or without a suffix: lower-case letters, or the date of a build, -<yyyy-mm-dd>.
-# A release has the pin's shape, any date for a dated pin, and higher X.Y.Z. The list holds one date for
-# each version, so an offered date that gave way to another date of its version was withdrawn too.
+# The pin is [v]X.Y.Z, with or without a suffix: lower-case letters, the number of a rebuild, -r<N> with N
+# from 1, or the date of a build, -<yyyy-mm-dd>.
+# A release has the pin's shape and a higher X.Y.Z, with any date for a dated pin. For a rebuilt pin it has
+# any N, and a higher N of the pinned X.Y.Z is a release too.
+# The list holds one date for each version, so an offered date that gave way to another date of its version
+# was withdrawn too. It holds one N for each version: a comment says not to merge the branch of a lower N
+# that gave way to a higher one, which was superseded.
 # Reads "<tag> <digest>" lines, as list-image-releases.sh prints them, one for each X.Y.Z, on stdin. Prints
 # "ready <tag> <digest>" for the newest tag of the pin's major that has waited long enough at NOW (seconds
 # since 1970), and nothing when there is none. A newer major is recorded for the maintainer, never ready.
@@ -34,21 +38,28 @@ part='[a-z0-9]+([._-]+[a-z0-9]+)*'
 [[ $repository =~ ^$part(/$part)*$ ]] || fail 'not a repository name'
 number_re='(0|[1-9][0-9]{0,8})'
 date_re='[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])'
-[[ $pin =~ ^(v?)$number_re\.$number_re\.$number_re(-[a-z]+|-$date_re)?$ ]] ||
-  fail 'the pinned tag is not [v]X.Y.Z, [v]X.Y.Z-<letters> or [v]X.Y.Z-<yyyy-mm-dd>'
+rebuild_re='-r[1-9][0-9]{0,8}'
+[[ $pin =~ ^(v?)$number_re\.$number_re\.$number_re(-[a-z]+|$rebuild_re|-$date_re)?$ ]] ||
+  fail 'the pinned tag is not [v]X.Y.Z, [v]X.Y.Z-<letters>, [v]X.Y.Z-r<N> or [v]X.Y.Z-<yyyy-mm-dd>'
 prefix="${BASH_REMATCH[1]}"
 pin_major="${BASH_REMATCH[2]}"
 pin_minor="${BASH_REMATCH[3]}"
 pin_patch="${BASH_REMATCH[4]}"
 suffix="${BASH_REMATCH[5]:-}"
-[[ $suffix != -[0-9]* ]] || suffix="-$date_re"
+# the pin's rebuild number, 0 for every other shape, whose tags are read without one
+pin_rebuild=0
+case $suffix in
+  -r[1-9]*) pin_rebuild="${suffix#-r}" suffix='-r([1-9][0-9]{0,8})' ;;
+  -[0-9]*) suffix="-$date_re" ;;
+esac
 tag_re="$prefix$number_re\.$number_re\.$number_re$suffix"
 line_re="^($tag_re) (sha256:[0-9a-f]{64})\$"
 tag_re="^$tag_re\$"
 [[ $now =~ ^[1-9][0-9]{0,11}$ ]] || fail 'the time is not in seconds since 1970'
 
-newer() { # MAJOR MINOR PATCH: whether that version is newer than the pin
-  (($1 > pin_major || ($1 == pin_major && ($2 > pin_minor || ($2 == pin_minor && $3 > pin_patch)))))
+newer() { # MAJOR MINOR PATCH REBUILD: whether that release is newer than the pin
+  (($1 > pin_major || ($1 == pin_major && ($2 > pin_minor || ($2 == pin_minor &&
+    ($3 > pin_patch || ($3 == pin_patch && $4 > pin_rebuild)))))))
 }
 
 # one "<major> <minor> <patch> <tag> <digest>" for each line, oldest first
@@ -60,9 +71,11 @@ while IFS= read -r line || [[ -n $line ]]; do
   major="${BASH_REMATCH[2]}"
   minor="${BASH_REMATCH[3]}"
   patch="${BASH_REMATCH[4]}"
-  # the last word: a date in the tag has groups of its own, so the digest has no fixed number
+  rebuild=0
+  ((pin_rebuild == 0)) || rebuild="${BASH_REMATCH[5]}"
+  # the last word: a date or rebuild number in the tag has groups of its own, so the digest has no fixed number
   digest="${line##* }"
-  newer "$major" "$minor" "$patch" || fail "$tag is not newer than $pin"
+  newer "$major" "$minor" "$patch" "$rebuild" || fail "$tag is not newer than $pin"
   [[ $'\n'$releases != *$'\n'"$major $minor $patch "* ]] || fail "$tag: $major.$minor.$patch is listed twice"
   releases+="$major $minor $patch $tag $digest"$'\n'
 done
@@ -104,24 +117,36 @@ read_comments() { # NUMBER
     fail "cannot read the comments of issue $1"
 }
 
-# Say on issue NUMBER which of the tags offered in $comments was withdrawn.
+# Say on issue NUMBER which of the tags offered in $comments was withdrawn or superseded by a rebuild.
 say_withdrawn() { # NUMBER
-  local offers tag digest branch text
+  local offers tag digest branch text version rebuild listed what
   # "<tag> <digest> <branch>" for each offer; only a whole branch name of this pattern goes into Markdown
   offers="$(jq -r '(.body // "")
-    | capture("\\APrepared: `(?<tag>[A-Za-z0-9._-]+)` `(?<digest>sha256:[0-9a-f]{64})` on `(?<branch>update/[a-z0-9]+(-[a-z0-9]+)*-[0-9]+\\.[0-9]+\\.[0-9]+)`(\\r?\\n|\\z)")
+    | capture("\\APrepared: `(?<tag>[A-Za-z0-9._-]+)` `(?<digest>sha256:[0-9a-f]{64})` on `(?<branch>update/[a-z0-9]+(-[a-z0-9]+)*-[0-9]+\\.[0-9]+\\.[0-9]+(-r[1-9][0-9]*)?)`(\\r?\\n|\\z)")
     | "\(.tag) \(.digest) \(.branch)"' <<<"$comments" | sort -u)" || fail "cannot read the offers on issue $1"
   while read -r tag digest branch <&4; do
-    # the listing holds every newer version of the pin's shape, so a tag that it lacks is gone, or, when
-    # dated, gave way to another date
+    # the listing holds every newer version of the pin's shape, so a tag that it lacks is gone, or gave way
+    # to another date or a higher rebuild of its version
     [[ $tag =~ $tag_re ]] || continue
-    newer "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" || continue
+    version="${BASH_REMATCH[1]} ${BASH_REMATCH[2]} ${BASH_REMATCH[3]}"
+    rebuild=0
+    ((pin_rebuild == 0)) || rebuild="${BASH_REMATCH[4]}"
+    newer "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "$rebuild" || continue
     [[ $releases != *" $tag sha256:"* ]] || continue
+    what=withdrawn
     text="Withdrawn: the registry no longer lists \`$tag\`, which was offered with the digest \`$digest\`"
-    text+=" on the branch \`$branch\`. Do not merge that branch: delete it."
+    text+=" on the branch \`$branch\`."
+    # the rebuild number that is listed for this version, if any
+    listed="$(awk -v v="$version" '$1 " " $2 " " $3 == v { sub(/.*-r/, "", $4); print $4 }' <<<"$releases")"
+    if ((pin_rebuild && ${listed:-0} > rebuild)); then
+      what=superseded
+      text="Superseded: the registry lists a later rebuild than \`$tag\`, which was offered with the digest"
+      text+=" \`$digest\` on the branch \`$branch\`."
+    fi
+    text+=" Do not merge that branch: delete it."
     if ! jq -es --arg text "$text" 'any(.[]; .body == $text)' <<<"$comments" >/dev/null; then
       comment "$1" "$text"
-      echo "record-image-release: said on issue $1 that $tag was withdrawn" >&2
+      echo "record-image-release: said on issue $1 that $tag was $what" >&2
     fi
   done 4<<<"$offers"
 }

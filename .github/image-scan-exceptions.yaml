@@ -17,7 +17,7 @@ vulnerabilities:
       image supercorp/supergateway:4.5.0-uvx, which has no newer release.
     expired_at: 2027-03-01
   - id: CVE-2026-120506
-    image: ghcr.io/sooperset/mcp-atlassian:0.25.2
+    image: ghcr.io/hmetcalfew/images/mcp-atlassian:0.25.2-r1
     paths:
       - app/.venv/lib/python3.13/site-packages/orjson-3.11.9.dist-info/METADATA
     statement: >-

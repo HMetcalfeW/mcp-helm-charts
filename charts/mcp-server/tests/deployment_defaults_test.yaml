@@ -2,6 +2,7 @@ suite: default values
 templates:
   - deployment.yaml
   - networkpolicy.yaml
+  - helm-test.yaml
 release:
   name: test-release
   namespace: test-ns
@@ -54,6 +55,19 @@ tests:
       - matchRegex:
           path: spec.template.spec.containers[0].image
           pattern: "^supercorp/supergateway:"
+
+  # The server runs supergateway, asserted above; the test pod has an image of its own.
+  - it: should run the test pod on the Node.js image, not on the server's image
+    template: helm-test.yaml
+    set:
+      command: "uvx test-server"
+    asserts:
+      - equal:
+          path: spec.containers[0].image
+          value: ghcr.io/hmetcalfew/images/helm-test-node:24.24.0-r1@sha256:67c0870e2f02a6457b8177557c3d8e9b61214b3dfd1fc090308493374b71a834
+      - notMatchRegex:
+          path: spec.containers[0].image
+          pattern: "supergateway"
 
   # The test pod's rule selects labels that commonLabels must not join.
   - it: should keep commonLabels out of the NetworkPolicy's selectors

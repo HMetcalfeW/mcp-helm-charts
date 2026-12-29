@@ -229,37 +229,86 @@ error() {
 several() {
   echo "Object.assign(new AggregateError([$(error ENETUNREACH), $(error "$1")]), { code: 'ENETUNREACH' })"
 }
-# times_out N [R]: the script's first N fetches fail as a connection that times out does in Node,
-# 10 s after they start: the seconds are added to Date.now, not waited. Fetch number R, if
-# given, is refused at once instead.
+# times_out WHEN [R] [CAUSE]: the script's fetches whose number, `call`, meets the condition WHEN
+# fail as a connection that times out does in Node, 10 s after they start: the seconds are added
+# to Date.now, not waited. CAUSE, if given, is what they fail with. Fetch number R, if not 0, is
+# refused at once instead.
 times_out() {
+  local cause="${3:-$(error UND_ERR_CONNECT_TIMEOUT)}"
   clock="$guard const real = fetch, now = Date.now; let skipped = 0, call = 0;
     Date.now = () => now() + skipped;
     globalThis.fetch = (...args) => {
       const refused = ++call === ${2:-0};
-      if (!refused && call > $1) return real(...args);
+      if (!refused && !($1)) return real(...args);
       if (!refused) skipped += 10000;
       const line = refused ? 'connect refused\n' : 'connect timed out\n';
       require('node:fs').appendFileSync('$tmp/requests', line);
-      const cause = refused ? $(error ECONNREFUSED) : $(error UND_ERR_CONNECT_TIMEOUT);
+      const cause = refused ? $(error ECONNREFUSED) : $cause;
       return Promise.reject(new TypeError('fetch failed', { cause }));
     };"
 }
+# One address refused, and the connection to another timed out.
+refused_and_timed_out="Object.assign(new AggregateError([$(error ECONNREFUSED),
+  $(error UND_ERR_CONNECT_TIMEOUT)]), { code: 'ECONNREFUSED' })"
+modern_line="${nl}OK: http://127.0.0.1:$port/modern $modern_ok"
 # A first connection that times out is tried again, until about 25 s after the first try:
 # three tries, then final.
-times_out 1
+times_out 'call == 1'
 expect 0       "$tools_line, connected on attempt 2$nl"   tools         json           T I N L
-times_out 1
+times_out 'call == 1'
 expect 0       "$unauthorized_line, connected on attempt 2$nl" \
                                                           unauthorized  unauthorized   T I
-times_out 2 1 # refused, then timed out: the longer window applies
+times_out 'call == 1' # a server without initialize
+expect 0       "$modern_line, connected on attempt 2$nl"  tools         modern         T I D L
+times_out 'call <= 2' 1 # refused, then timed out: the longer window applies
 expect 0       "$tools_line, connected on attempt 3$nl"   tools         json           R T I N L
-times_out 1 2 # timed out, then refused: the 10 s count from the first try
+times_out 'call == 1' 0 "$refused_and_timed_out" # likewise, in one failure
+expect 0       "$tools_line, connected on attempt 2$nl"   tools         json           T I N L
+times_out 'call == 1' 2 # timed out, then refused: the 10 s count from the first try
 expect 1       "initialize: ECONNREFUSED by the test"     tools         json           T R
-times_out 99
+times_out true
 expect 1       "initialize: UND_ERR_CONNECT_TIMEOUT by the test" \
                                                           tools         json           T T T
-# Only initialize is tried again, when it is refused or its connection times out, so each of
+
+# So is a later request whose connection times out, with the same limit from its own first try.
+times_out 'call == 2'
+expect 0       "$tools_line, notifications/initialized connected on attempt 2$nl" \
+                                                          tools         json           I T N L
+times_out 'call == 3'
+expect 0       "$tools_line, tools/list connected on attempt 2$nl" \
+                                                          tools         json           I N T L
+times_out 'call == 2'
+expect 0       "$modern_line, server/discover connected on attempt 2$nl" \
+                                                          tools         modern         I T D L
+times_out 'call == 3'
+expect 0       "$modern_line, tools/list connected on attempt 2$nl" \
+                                                          tools         modern         I D T L
+times_out '[1, 3, 5].includes(call)' # every request of one run
+want="$tools_line, connected on attempt 2, notifications/initialized connected on attempt 2"
+expect 0       "$want, tools/list connected on attempt 2$nl" \
+                                                          tools         json           T I T N T L
+times_out '[1, 2, 4, 5].includes(call)' # 40 s in all, 20 s for each request
+want="$tools_line, connected on attempt 3, notifications/initialized connected on attempt 3$nl"
+expect 0       "$want"                                    tools         json           T T I T T N L
+times_out 'call == 2' 0 "$refused_and_timed_out"
+expect 0       "$tools_line, notifications/initialized connected on attempt 2$nl" \
+                                                          tools         json           I T N L
+times_out 'call >= 2'
+expect 1       "notifications/initialized: UND_ERR_CONNECT_TIMEOUT by the test" \
+                                                          tools         json           I T T T
+times_out 'call >= 3'
+expect 1       "tools/list: UND_ERR_CONNECT_TIMEOUT by the test" \
+                                                          tools         json           I N T T T
+times_out 'call >= 2'
+expect 1       "server/discover: UND_ERR_CONNECT_TIMEOUT by the test" \
+                                                          tools         modern         I T T T
+times_out 'call == 2' 3 # timed out, then refused: a later request is not retried when refused
+expect 1       "notifications/initialized: ECONNREFUSED by the test" \
+                                                          tools         json           I T R
+times_out 'call == 4' # the DELETE that closes the session is not retried
+expect 0       "$legacy_ok$nl"                            tools         sse            I N L T
+
+# A refused connection is retried for initialize only, and no other error is retried, so each of
 # these failures, a single one, is final.
 fails 1 "$(error ENOTFOUND)"
 expect 1       "initialize: ENOTFOUND by the test"        tools         json
@@ -270,8 +319,8 @@ expect 1       "initialize: ENETUNREACH"                  tools         json
 fails 1 "$(error UND_ERR_HEADERS_TIMEOUT)" # connected: another timeout
 expect 1       "initialize: UND_ERR_HEADERS_TIMEOUT by the test" \
                                                           tools         json
-fails 2 "$(error UND_ERR_CONNECT_TIMEOUT)"
-expect 1       "notifications/initialized: UND_ERR_CONNECT_TIMEOUT by the test" \
+fails 2 "$(error ECONNRESET)"
+expect 1       "notifications/initialized: ECONNRESET by the test" \
                                                           tools         json           I
 fails 1 "$(several ECONNREFUSED)" # one address of two refused
 expect 0       "$legacy_ok"                               tools         json           I N L

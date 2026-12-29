@@ -297,8 +297,42 @@ row 1 '3.7.0 is listed twice' '' '' 'issue 7' "$new_date $a${nl}$new_date $a" "$
 for tag in v1.2.0 4.5.0-uvx; do
   row 1 "a release like $tag" '' '' 'issue 7' "v1.3.0-2026-12-28 $a" "$repository" "$tag" "$now"
 done
-for tag in 3.6.0-2026-13-01 3.6.0-2026-00-01 3.6.0-2026-01-32 3.6.0-20261228 3.6.0-2026-12-28-r1 3.6.0-r1; do
-  row 1 'the pinned tag is not' '' '' 'issue 7' "$new_date $a" "$repository" "$tag" "$now"
+for tag in 3.6.0-2026-13-01 3.6.0-2026-00-01 3.6.0-2026-01-32 3.6.0-20261228 3.6.0-2026-12-28-r1 3.6.0-r0 \
+  3.6.0-r01 3.6.0-rc1; do
+  row 1 'the pinned tag is not [v]X.Y.Z, [v]X.Y.Z-<letters>, [v]X.Y.Z-r<N> or' '' '' 'issue 7' "$new_date $a" \
+    "$repository" "$tag" "$now"
+done
+
+# A rebuilt pin: a release is a higher X.Y.Z of any N, or a higher N of the pinned X.Y.Z
+rebuilt=("$repository" 0.25.2-r1 "$now")
+# a rebuild of the pinned version is recorded and, after the same 7 days, ready
+row 0 '' '' "create ${nl}comment 100 Seen: \`0.25.2-r2\` \`$a\`" ':' "0.25.2-r2 $a" "${rebuilt[@]}"
+check 'it names the pin' 'grep -qF "Newer than the pinned \`0.25.2-r1\`." bodies'
+row 0 '' '' '' "$have $((week - 1)) 0.25.2-r2 $a" "0.25.2-r2 $a" "${rebuilt[@]}"
+row 0 '' "ready 0.25.2-r2 $a" '' "$have $week 0.25.2-r2 $a" "0.25.2-r2 $a" "${rebuilt[@]}"
+row 0 '' "ready 0.25.2-r10 $b" '' "$have $week 0.25.2-r10 $b" "0.25.2-r10 $b" "$repository" 0.25.2-r9 "$now"
+# a rebuild and a new version: both recorded, oldest first, and the newest that has waited is ready
+row 0 '' '' "create ${nl}comment 100 Seen: \`0.25.2-r2\` \`$a\`${nl}comment 100 Seen: \`0.25.3-r1\` \`$b\`" ':' \
+  "0.25.3-r1 $b${nl}0.25.2-r2 $a" "${rebuilt[@]}"
+row 0 '' "ready 0.25.3-r1 $b" '' "$have $week 0.25.2-r2 $a; seen $week 0.25.3-r1 $b" \
+  "0.25.2-r2 $a${nl}0.25.3-r1 $b" "${rebuilt[@]}"
+# a new rebuild starts its own wait
+row 0 '' '' "comment 7 Seen: \`0.25.3-r2\` \`$b\`" "$have $week 0.25.3-r1 $a" "0.25.3-r2 $b" "${rebuilt[@]}"
+# a new major is only recorded
+row 0 '' '' "comment 7 Seen: \`1.0.0-r1\` \`$a\`" 'issue 7' "1.0.0-r1 $a" "${rebuilt[@]}"
+check 'it needs the maintainer' 'grep -qF "This is a new major (the charts pin \`0.25.2-r1\`)." bodies'
+# one line for each X.Y.Z
+row 1 '0.25.3 is listed twice' '' '' 'issue 7' "0.25.3-r1 $a${nl}0.25.3-r2 $b" "${rebuilt[@]}"
+row 1 '0.25.2 is listed twice' '' '' 'issue 7' "0.25.2-r2 $a${nl}0.25.2-r3 $b" "${rebuilt[@]}"
+# the pinned rebuild, a lower one, a lower version and every other shape are no release of a rebuilt pin
+for bad in "0.25.2-r1 $a" "0.25.1-r9 $a" "0.25.3 $a" "0.25.3-r0 $a" "0.25.3-r01 $a" "0.25.3-rc1 $a" \
+  "0.25.3-r $a" "v0.25.3-r1 $a" "0.25.3-uvx $a" "0.25.3-2027-01-02 $a" "0.25.3-r1-uvx $a"; do
+  row 1 'record-image-release:' '' '' 'issue 7' "$bad" "${rebuilt[@]}"
+done
+row 1 'is not newer' '' '' 'issue 7' "0.25.2-r9 $a" "$repository" 0.25.2-r10 "$now"
+# and a rebuild is no release of a pin of another shape
+for tag in 0.25.2 4.5.0-uvx 3.6.0-2026-12-28; do
+  row 1 "a release like $tag" '' '' 'issue 7' "5.0.0-r1 $a" "$repository" "$tag" "$now"
 done
 
 # a line that is not a newer release of the pin's shape changes nothing
@@ -417,6 +451,43 @@ for tag in 3.6.0-2027-01-05 3.7.0 3.7.0-2027-13-01 3.7.0-2027-01-02-r1; do
 done
 # and a pin without a date passes over a dated offer
 row 0 '' '' "comment 7 $none${nl}close 7" "issue 7; offer v1.4.0-2026-12-28 \$b update/i-1.4.0" ''
+
+# A lower rebuild that gave way to a higher one was superseded, not withdrawn: once, not to merge its branch
+# superseded TAG DIGEST: the comment that says so
+superseded() {
+  printf '%s' "Superseded: the registry lists a later rebuild than \`$1\`, which was offered with the digest \`$2\`" \
+    " on the branch \`update/i-$1\`. Do not merge that branch: delete it."
+}
+rebuild_offer="issue 7; offer 0.25.3-r1 \$b update/i-0.25.3-r1"
+later_r2="comment 7 Seen: \`0.25.3-r2\` \`$c\`"
+row 0 '0.25.3-r1 was superseded' '' "comment 7 $(superseded 0.25.3-r1 "$b")${nl}$later_r2" "$rebuild_offer" \
+  "0.25.3-r2 $c" "${rebuilt[@]}"
+check 'it is not called withdrawn' '! grep -q "Withdrawn\|no longer lists" bodies'
+# said once, also when a further rebuild appears
+row 0 '' '' "comment 7 Seen: \`0.25.3-r3\` \`$a\`" \
+  "$rebuild_offer; note 7 0 \"\$(superseded 0.25.3-r1 $b)\"" "0.25.3-r3 $a" "${rebuilt[@]}"
+# of the pinned version too, and r10 is higher than r9
+row 0 '' "ready 0.25.2-r10 $c" "comment 7 $(superseded 0.25.2-r9 "$b")" \
+  "issue 7; offer 0.25.2-r9 \$b update/i-0.25.2-r9; seen $week 0.25.2-r10 $c" "0.25.2-r10 $c" "${rebuilt[@]}"
+# still listed is not superseded
+row 0 '' "ready 0.25.3-r1 $b" '' "$rebuild_offer; seen $week 0.25.3-r1 \$b" "0.25.3-r1 $b" "${rebuilt[@]}"
+# when the listed rebuild is a lower one, or the version is gone, the offered tag was withdrawn
+rebuild_gone="comment 7 $(gone 0.25.3-r2 "$b" update/i-0.25.3-r2)"
+row 0 '0.25.3-r2 was withdrawn' '' "$rebuild_gone${nl}comment 7 Seen: \`0.25.3-r1\` \`$c\`" \
+  'issue 7; offer 0.25.3-r2 $b update/i-0.25.3-r2' "0.25.3-r1 $c" "${rebuilt[@]}"
+row 0 '0.25.3-r2 was withdrawn' '' "$rebuild_gone${nl}comment 7 Seen: \`0.25.4-r3\` \`$c\`" \
+  'issue 7; offer 0.25.3-r2 $b update/i-0.25.3-r2' "0.25.4-r3 $c" "${rebuilt[@]}"
+rebuild_none="No release is newer than the pinned \`0.25.2-r1\`."
+row 0 '' '' "$rebuild_gone${nl}comment 7 $rebuild_none${nl}close 7" \
+  'issue 7; offer 0.25.3-r2 $b update/i-0.25.3-r2' '' "${rebuilt[@]}"
+# the pinned rebuild, a lower one and another shape were never an offer to take back
+for tag in 0.25.2-r1 0.25.1-r9 0.25.3 0.25.3-r0 0.25.3-rc1; do
+  row 0 '' '' "comment 7 $rebuild_none${nl}close 7" "issue 7; offer $tag \$b update/i-0.25.3" '' "${rebuilt[@]}"
+done
+# and a branch that is not one of an update does not offer
+for branch in update/i-0.25.3-r0 update/i-0.25.3-r01 update/i-0.25.3-rc1 update/i-0.25.3-r; do
+  row 0 '' '' "comment 7 $rebuild_none${nl}close 7" "issue 7; offer 0.25.3-r2 \$b $branch" '' "${rebuilt[@]}"
+done
 
 # a comment that cannot be written or comments that cannot be read fail the run, and nothing is closed
 row 1 'HTTP 500' '' '' "$offered; FAIL_GH=comment" ''

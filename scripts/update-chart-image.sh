@@ -5,8 +5,10 @@
 # complete; on a refusal or a failure ROOT is left as it was. Makes no network request and does not
 # verify the tag or digest. Prints each remaining mention of an old version, and each comment line it
 # moved to the new image as a source, for a person to check.
-# <tag> has the pinned tag's shape and a higher X.Y.Z: the same leading "v" or none, and the same suffix or
-# none. A suffix that is the date of a build, -<yyyy-mm-dd>, may be any date, but the pin and <tag> both
+# <tag> has the pinned tag's shape and is newer: the same leading "v" or none, and the same suffix or none,
+# with a higher X.Y.Z. A suffix that is the number of a rebuild, -r<N> with N from 1, may be any N, but the
+# pin and <tag> both have one; a higher N of the pinned X.Y.Z is newer too. appVersion is X.Y.Z, without
+# -r<N>. A suffix that is the date of a build, -<yyyy-mm-dd>, may be any date, but the pin and <tag> both
 # have one; the date alone never makes a tag newer.
 # The same refusal prints the same text every time: its caller posts each distinct one once.
 # Usage: scripts/update-chart-image.sh <repository> <tag> <digest> [ROOT]   (ROOT defaults to .)
@@ -33,6 +35,8 @@ AREAS = ['charts', NOTES, 'README.md'].freeze
 SOURCES = %r{\Acharts/(?!#{LIBRARY}/)[^/]+/(?:Chart\.yaml|values\.yaml|(?:ci|tests)/[^/]+\.yaml)\z}
 # an optional v, three numbers and an optional suffix
 TAG = /\A(v?)(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z][0-9A-Za-z._-]*)?\z/
+# a suffix that is the number of a rebuild, -r<N>
+REBUILD = /\A-r([1-9]\d{0,8})\z/
 # a suffix that is the date of a build, -<yyyy-mm-dd>
 DATE = /\A-\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])\z/
 CHART_VERSION = /\A(\d+)\.(\d+)\.(\d+)\z/
@@ -146,16 +150,27 @@ def check_values(charts, repository, pin)
   end
 end
 
+# [X, Y, Z, N] of a match of TAG, N being 0 without a rebuild number
+def numbers(match)
+  match.values_at(2, 3, 4).map(&:to_i) << REBUILD.match(match[5].to_s).to_a[1].to_i
+end
+
 # 'minor' or 'patch', after checking that the new tag is a later one of the same shape and major
 def upstream_level(old_tag, new_tag)
   old = TAG.match(old_tag.to_s) or refuse("the pinned tag #{old_tag.inspect} is not a version this script reads")
   new = TAG.match(new_tag)
-  # dates may differ; every other suffix, and the lack of one, has to be the same
-  suffix = ->(match) { DATE.match?(match[5].to_s) ? :date : match[5] }
+  # dates may differ, and so may rebuild numbers; every other suffix, and the lack of one, has to be the same
+  suffix = lambda do |match|
+    case match[5]
+    when DATE then :date
+    when REBUILD then :rebuild
+    else match[5]
+    end
+  end
   unless new && new[1] == old[1] && suffix.call(new) == suffix.call(old)
     refuse("tag #{new_tag.inspect} does not have the shape of the pinned #{old_tag.inspect}")
   end
-  from, to = [old, new].map { |match| match.values_at(2, 3, 4).map(&:to_i) }
+  from, to = [old, new].map { |match| numbers(match) }
   refuse("#{new_tag} is not newer than #{old_tag}") unless (to <=> from).positive?
   refuse("#{new_tag} is a new major version after #{old_tag}: a person has to move it") unless to[0] == from[0]
   to[1] == from[1] ? 'patch' : 'minor'
@@ -258,7 +273,10 @@ begin
   home = dig(charts[LIBRARY][:chart], 'home').to_s
   upstream = owners.flat_map { |name| Array(charts[name][:chart]['sources']) }
                    .find { |url| url.to_s.start_with?('https://github.com/') && url != home }
-  refuse("no chart of the server #{repository} names its upstream repository in sources") unless upstream
+  # a helm test image that no chart runs as its server has no upstream to link
+  unless upstream || (owners.empty? && tests)
+    refuse("no chart of the server #{repository} names its upstream repository in sources")
+  end
   refuse('charts/mcp-common/Chart.yaml: no home') unless home.start_with?('https://github.com/')
 
   Dir.mktmpdir('update-chart-image.') do |work|
@@ -352,13 +370,18 @@ begin
 
     from_ref = "#{repository}:#{old_tag}"
     to_ref = "#{repository}:#{new_tag}"
+    rebuildable = REBUILD.match?(TAG.match(old_tag)[5].to_s)
+    # the new tag is a higher N of the same X.Y.Z
+    rebuilt = version_of.call(old_tag) == version_of.call(new_tag)
     releases.each do |name, release|
       path = "charts/#{name}/Chart.yaml"
       chart = charts[name][:chart]
       server = owners.include?(name)
       test = library_moves && tests && name != LIBRARY
       presets = touched.grep(%r{\Acharts/#{name}/presets/([^/]+)\.yaml\z}) { Regexp.last_match(1) }
-      release.merge!(server: server, test: test, presets: presets)
+      # whether a file of the chart's own holds the pin, rather than only the library's defaults
+      own = touched.any? { |file| file.start_with?("charts/#{name}/") }
+      release.merge!(server: server, test: test, presets: presets, own: own)
 
       changes = []
       if name == LIBRARY
@@ -382,7 +405,9 @@ begin
       text = set_value(read.call(path), 'version', release[:old], release[:new], path)
       if server
         app = chart['appVersion'].to_s
-        forms = { old_tag => new_tag, version_of.call(old_tag) => version_of.call(new_tag) }
+        forms = { version_of.call(old_tag) => version_of.call(new_tag) }
+        # a rebuild number is not part of the server's version, so appVersion never holds one
+        forms[old_tag] = new_tag unless rebuildable
         refuse("#{path}: appVersion #{app.inspect} is not the version of #{old_tag}") unless forms[app]
         text = set_value(text, 'appVersion', app, forms[app], path)
       end
@@ -448,12 +473,19 @@ begin
       write.call(path, text)
     end
 
-    upstream_link = "[#{upstream.sub('https://github.com/', '')}](#{upstream})"
+    upstream_link = upstream && "[#{upstream.sub('https://github.com/', '')}](#{upstream})"
+    # what the reader of a release note can look up about the new image
+    source = if rebuilt
+               "`#{new_tag}` is a rebuild of version #{version_of.call(new_tag)}: the version is the same as in " \
+                 "`#{old_tag}`."
+             elsif upstream_link
+               "For what changed upstream, see #{upstream_link}."
+             end
     releases.each do |name, release|
       version = release[:new]
       at_tag = "#{home}/blob/#{name}-#{version}"
       moves = "from `#{from_ref}` to `#{new_tag}`"
-      server, test, presets = release.values_at(:server, :test, :presets)
+      server, test, presets, own = release.values_at(:server, :test, :presets, :own)
       changes = []
       if name == LIBRARY
         what = [('server' if owners.include?(SERVER)), ('`helm test`' if tests)].compact.join(' and ')
@@ -471,6 +503,11 @@ begin
                   end
         lead = "`#{name}` #{version} updates #{subject} #{moves}."
         lead += ' Its server image is the same as before.' if test && !server
+        # a chart that moves only for the library, whose default server image it replaces with its own
+        if !server && !test && presets.empty? && !own && owners.include?(SERVER)
+          lead = "`#{name}` #{version} is built on `#{LIBRARY}` #{library[:new]}, which updates the default server " \
+                 "image #{moves}. This chart does not use that image."
+        end
         if server
           kind = name == SERVER ? 'default' : 'server'
           also = test ? ' The `helm test` pod uses it too.' : ''
@@ -485,7 +522,7 @@ begin
 
       body = [lead, '', '## What changed', '', changes.map { |change| "- #{change}" }, '',
               'Nothing else in the chart changed: no value was added, renamed or removed, and no template changed.',
-              "For what changed upstream, see #{upstream_link}.", '',
+              *source, '',
               "## Upgrading from #{release[:old]}", '']
       if name == LIBRARY
         body += ["`#{LIBRARY}` is a library: you cannot install it. A chart built on it takes this change in a " \
@@ -535,8 +572,9 @@ begin
     # The reader's list: where an old version number is still written, as it will be after the move, and
     # the comment lines noted above, which are found by their text: the changelog shifts a Chart.yaml.
     # The image's is looked for everywhere; a chart's own in its README and the root one, outside upgrade
-    # notes and other charts' rows and examples. scripts/ holds test inputs, not claims.
-    number = version_of.call(old_tag).sub(/\Av/, '')
+    # notes and other charts' rows and examples. scripts/ holds test inputs, not claims. A rebuild keeps
+    # the version, so only the old tag is old then.
+    number = (rebuilt ? old_tag : version_of.call(old_tag)).sub(/\Av/, '')
     list = []
     git(root, 'ls-files', '-z').split("\0").sort.each do |path|
       next if path.start_with?("#{NOTES}/", 'scripts/') || File.basename(path) == 'Chart.lock'

@@ -1,5 +1,6 @@
 # mcp-atlassian, a community MCP server for Jira and Confluence (not Atlassian's own), over Streamable HTTP.
-# Image (MIT): https://ghcr.io/sooperset/mcp-atlassian
+# Image: this repository's unofficial repackaging of the project's mcp-atlassian 0.25.2 (MIT), with no
+# shell or package manager: https://github.com/HMetcalfeW/mcp-helm-charts/blob/main/images/README.md
 # Source at the tag: https://github.com/sooperset/mcp-atlassian/tree/v0.25.2
 #
 # First pick how your clients sign in: the chart's README has the complete values and client headers for
@@ -31,8 +32,8 @@
 mode: native
 
 image:
-  repository: ghcr.io/sooperset/mcp-atlassian
-  tag: "0.25.2@sha256:323d53db44e865a498430425e7541d9e4dab629a90443c17816645f9cacc949b"
+  repository: ghcr.io/hmetcalfew/images/mcp-atlassian
+  tag: "0.25.2-r1@sha256:cdb2bc534375d66d5f5ba7abc2ccc95aaaa72240d326f4e7108354f6fdded582"
 
 # The image's default is stdio. It serves Streamable HTTP on 0.0.0.0:8000 at /mcp.
 # https://github.com/sooperset/mcp-atlassian/blob/v0.25.2/src/mcp_atlassian/__init__.py#L483-L521

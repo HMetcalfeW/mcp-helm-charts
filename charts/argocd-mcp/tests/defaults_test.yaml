@@ -218,7 +218,7 @@ tests:
     asserts:
       - equal:
           path: spec.containers[0].image
-          value: supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
+          value: ghcr.io/hmetcalfew/images/helm-test-node:24.24.0-r1@sha256:67c0870e2f02a6457b8177557c3d8e9b61214b3dfd1fc090308493374b71a834
       - equal:
           path: spec.containers[0].env
           value:

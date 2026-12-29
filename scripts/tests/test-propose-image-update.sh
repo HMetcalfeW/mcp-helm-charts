@@ -293,6 +293,11 @@ pushed() {
   origin update-ref "refs/heads/$branch" "$(commit_on "$branch" charts/alpha-mcp/values.yaml "$1")"
 }
 tip() { origin rev-parse "$branch"; }
+# pin_test IMAGE TAG [NAME]: one more image, which two charts list as NAME (default helm-test), and its issue
+pin_test() {
+  export MORE_IMAGES="alpha-mcp ${3:-helm-test} $1:$2@$old${nl}mcp-server ${3:-helm-test} $1:$2@$old"
+  issues "[{\"number\":8,\"title\":\"Image updates: $1\",\"user\":{\"login\":\"github-actions[bot]\"}}]"
+}
 # pin_of TAG: one more chart, whose server o/db is pinned at TAG, and that image's issue
 pin_of() {
   export MORE_IMAGES="db-mcp srv-server o/db:$1@$old"
@@ -577,15 +582,65 @@ expect 'the run after the offer of a dated tag' 0 '' ''
 # the version with another date in the list is not the tag that waited
 row 1 'not listed with the digest' '' "pin_of 3.6.0-2026-12-28; export RELEASES='3.7.0-2027-01-03 $new'" o/db "$tag" "$new"
 for bad in 3.7.0-2027-13-01 3.7.0-2027-00-01 3.7.0-2027-01-00 3.7.0-2027-01-32 3.7.0-20270102 3.7.0-2027-01-02-r1 \
-  3.7.0-r1; do
-  row 1 'the tag is not' '' 'pin_of 3.6.0-2026-12-28' o/db "$bad" "$new"
-  row 1 'the pinned tag is not' '' "pin_of $bad" o/db "$tag" "$new"
+  3.7.0-r0 3.7.0-r01 3.7.0-rc1; do
+  row 1 'the tag is not [v]X.Y.Z, [v]X.Y.Z-<letters>, [v]X.Y.Z-r<N> or' '' 'pin_of 3.6.0-2026-12-28' o/db "$bad" "$new"
+  row 1 'the pinned tag is not [v]X.Y.Z, [v]X.Y.Z-<letters>, [v]X.Y.Z-r<N> or' '' "pin_of $bad" o/db "$tag" "$new"
 done
 
 }
 
+rebuilds() {
+# each rebuild has a branch of its own, so a rebuild of a version that has a branch is prepared
+local branch=update/db-mcp-0.25.2-r2 next=update/db-mcp-0.25.2-r3
+row 0 '' "tree${nl}commit${nl}ref refs/heads/$branch${nl}comment 8" 'pin_of 0.25.2-r1' o/db 0.25.2-r2 "$new"
+check 'the branch' '[[ $(branches) == "main${nl}$branch" ]]'
+check 'the updater gets the whole tag' '[[ $(<"$LOG/updated") == "o/db 0.25.2-r2 $new" ]]'
+check 'the commit message' '[[ $(jq -r .message "$LOG/commit.json") == "feat(db-mcp): update srv-server to 0.25.2-r2" ]]'
+check 'the offer line' '[[ $(head -n 1 "$LOG/comment") == "Prepared: \`0.25.2-r2\` \`$new\` on \`$branch\`" ]]'
+check 'what a kept branch skips' 'grep -qF "nothing more is prepared for \`0.25.2-r2\`" "$LOG/comment"'
+shallow
+run o/db 0.25.2-r2 "$new"
+expect 'the run after the offer of a rebuild' 0 '' ''
+export DEFAULT_RELEASES="0.25.2-r3 $new"
+run o/db 0.25.2-r3 "$new"
+expect 'the next rebuild' 0 '' "tree${nl}commit${nl}ref refs/heads/$next${nl}comment 8"
+check 'two branches' '[[ $(branches) == "main${nl}$branch${nl}$next" ]]'
+# the branch named for the version alone is another one
+row 0 '' "tree${nl}commit${nl}ref refs/heads/$branch${nl}comment 8" \
+  'pin_of 0.25.2-r1; git push -q origin main:refs/heads/update/db-mcp-0.25.2' o/db 0.25.2-r2 "$new"
+row 1 'not listed with the digest' '' "pin_of 0.25.2-r1; export RELEASES='0.25.2-r3 $new'" o/db 0.25.2-r2 "$new"
+
+# A helm test image that is not supergateway is named for itself, whichever charts list it: one issue and
+# branch, and a change of every chart
+local test_branch=update/helm-test-node-24.24.0-r2
+local made_test="tree${nl}commit${nl}ref refs/heads/$test_branch${nl}comment 8"
+row 0 '' "$made_test" 'pin_test ghcr.io/o/images/helm-test-node 24.24.0-r1' \
+  ghcr.io/o/images/helm-test-node 24.24.0-r2 "$new"
+check 'the commit message' '[[ $(jq -r .message "$LOG/commit.json") == "feat(charts): update helm-test-node to 24.24.0-r2" ]]'
+check 'the offer line' '[[ $(head -n 1 "$LOG/comment") == "Prepared: \`24.24.0-r2\` \`$new\` on \`$test_branch\`" ]]'
+# also when one chart alone lists it
+row 0 '' "$made_test" 'pin_test ghcr.io/o/images/helm-test-node 24.24.0-r1
+  export MORE_IMAGES="alpha-mcp helm-test ghcr.io/o/images/helm-test-node:24.24.0-r1@$old"' \
+  ghcr.io/o/images/helm-test-node 24.24.0-r2 "$new"
+check 'the commit message' '[[ $(jq -r .message "$LOG/commit.json") == "feat(charts): update helm-test-node to 24.24.0-r2" ]]'
+# supergateway keeps its name: as the server image alone, as the helm test image alone and as both
+for as in supergateway helm-test; do
+  row 0 '' "tree${nl}commit${nl}ref refs/heads/update/supergateway-4.6.0${nl}comment 8" \
+    "pin_test o/x/supergateway 4.5.0-uvx $as" o/x/supergateway 4.6.0-uvx "$new"
+  check "$as: the commit message" '[[ $(jq -r .message "$LOG/commit.json") == "feat(charts): update supergateway to 4.6.0-uvx" ]]'
+done
+row 0 '' "tree${nl}commit${nl}ref refs/heads/update/supergateway-4.6.0${nl}comment 9" \
+  'export MORE_IMAGES="mcp-server supergateway o/gw:4.5.0-uvx@$old"' o/gw 4.6.0-uvx "$new"
+# an image that is neither is one chart's own, and two charts cannot share it
+row 1 'more than one chart pins' '' 'pin_test o/x/other 1.0.0 other-server' o/x/other 1.1.0 "$new"
+# a name that cannot be a branch is refused
+row 1 'not a chart or image name' '' 'pin_test o/x/test_node 1.0.0' o/x/test_node 1.1.0 "$new"
+
+
+}
+
 pids=()
-groups='happy existing lookups issue_and_updater files commits dated'
+groups='happy existing lookups issue_and_updater files commits dated rebuilds'
 for group in $groups; do
   (
     dir="$tmp/$group"

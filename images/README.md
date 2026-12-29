@@ -1,11 +1,11 @@
 # Images
 
-This repository's own repackaging of upstream software, with fewer packages in each image. These images are unofficial: the upstream projects do not publish or support them. No chart uses them yet.
+This repository's own repackaging of upstream software, with fewer packages in each image. These images are unofficial: the upstream projects do not publish or support them. `atlassian-mcp` runs the mcp-atlassian image, and the `helm test` pod of each installable chart runs the Node.js image.
 
 | Image | Holds | Built from |
 |-------|-------|------------|
 | `ghcr.io/hmetcalfew/images/mcp-atlassian` | [mcp-atlassian](https://github.com/sooperset/mcp-atlassian), a community project | upstream's image and a Python Alpine image |
-| `ghcr.io/hmetcalfew/images/helm-test-node` | Node.js only, meant for the charts' `helm test` | the official Node.js Alpine image |
+| `ghcr.io/hmetcalfew/images/helm-test-node` | Node.js only, for the charts' `helm test` | the official Node.js Alpine image |
 
 ## What goes in an image
 
@@ -47,6 +47,8 @@ A published tag is never moved or reused. A tag that `main` has used stays with 
 
 To rebuild when no file needs to change, raise `N` alone.
 
+The daily update check proposes a new tag for the charts 7 days after it first records the tag, and each newer rebuild starts that wait again. For an urgent fix, do not wait: run `bash scripts/update-chart-image.sh <repository> <tag> <digest>` on a branch.
+
 Dependabot opens a pull request each week for a newer `FROM` line. It does not change the `tag` file or the version label in the `Dockerfile`, so raise both on its branch. CI fails until you do.
 
 The Python base of mcp-atlassian must keep upstream's minor version, now 3.13: the virtual environment copied from upstream works only with that one. Dependabot is set to skip a new Python minor and a new Node.js major, which stays on an LTS line.
@@ -86,7 +88,7 @@ A failure before step 5 leaves no tag, so a re-run starts again. If the signatur
 
 ### First publication of a new image
 
-GitHub makes a new package private. Once, after the first publication, the maintainer opens the package's settings and changes its visibility to public, which cannot be undone. Then check that a lookup without any sign-in works:
+After the first publication of a new image, the maintainer checks that a lookup without any sign-in works:
 
 ```bash
 anon="$(mktemp -d)"
@@ -94,6 +96,8 @@ anon="$(mktemp -d)"
 printf '{"auths":{"example.invalid":{}}}\n' > "$anon/config.json"
 DOCKER_CONFIG="$anon" docker manifest inspect ghcr.io/hmetcalfew/images/<name>:<tag>
 ```
+
+Only if the lookup fails, the maintainer opens the package's settings and changes its visibility to public, which cannot be undone. Then run the lookup again.
 
 ## Verify a signature
 

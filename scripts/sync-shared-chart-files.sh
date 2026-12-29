@@ -4,8 +4,9 @@
 # mcp-server/presets/<name>.yaml comes from <name>-mcp/values.yaml, when that chart exists. A product
 # chart is any application chart other than mcp-server. Without --check, writes the generated files.
 # With it, writes nothing, reports every one that differs, and checks each chart's mcp-common
-# dependency and each product chart's image pin. Both report a link to or in place of a directory it
-# uses, an entry a product chart must not have, and a schema in the library.
+# dependency, each product chart's image pin and the images each application chart lists. Both report
+# a link to or in place of a directory it uses, an entry a product chart must not have, and a schema in
+# the library.
 # Usage: scripts/sync-shared-chart-files.sh [--check] [CHARTS]   (CHARTS defaults to ./charts)
 set -euo pipefail
 
@@ -26,6 +27,9 @@ PRODUCT_ENTRIES = %w[.helmignore Chart.lock Chart.yaml README.md charts ci files
 DEPENDENCY_KEYS = %w[name version repository import-values].freeze
 # a tag with a digit that does not start with "latest", then a sha256 digest
 PINNED_TAG = /\A(?!latest)(?=[\w.-]*\d)\w[\w.-]*@sha256:[0-9a-f]{64}\z/
+# a tag X.Y.Z-r<N>, as this repository's own images have, or vX.Y.Z-r<N>, which the image scripts
+# take too: -r<N> counts rebuilds of the one version
+REBUILD = /\A(v?\d+\.\d+\.\d+)-r[1-9]\d*\z/
 
 @check = ARGV.first == '--check'
 ARGV.shift if @check
@@ -187,6 +191,14 @@ def listed_images(path, chart)
   list.is_a?(Array) ? list.map { |entry| entry['image'] if entry.is_a?(Hash) } : []
 end
 
+def check_listed(dir, chart, refs)
+  path = File.join(dir, 'Chart.yaml')
+  images = listed_images(path, chart)
+  refs.uniq.each do |ref|
+    report(path, "artifacthub.io/images must list #{ref}") unless images.include?(ref)
+  end
+end
+
 def check_image(dir, chart, test_image)
   path = File.join(dir, 'values.yaml')
   return unless File.file?(path) # sync_product reported it
@@ -204,26 +216,25 @@ def check_image(dir, chart, test_image)
     report(path, 'leave image.registry and image.digest unset: put them in image.repository and image.tag')
   end
 
+  check_listed(dir, chart, ["#{repository}:#{tag}", test_image])
   path = File.join(dir, 'Chart.yaml')
-  images = listed_images(path, chart)
-  ["#{repository}:#{tag}", test_image].uniq.each do |ref|
-    report(path, "artifacthub.io/images must list #{ref}") unless images.include?(ref)
-  end
-  app_version = tag.split('@').first
+  app_version = tag.split('@').first.sub(REBUILD, '\1')
   return if chart['appVersion'] == app_version
 
-  report(path, "appVersion must be #{app_version.inspect}, the image tag before @, " \
+  report(path, "appVersion must be #{app_version.inspect}, the image tag before @ without -r<N>, " \
                "not #{chart['appVersion'].inspect}")
 end
 
-def helm_test_image(charts)
+# mcp-server's default server image and helm test image, each as repository:tag
+def default_images(charts)
   path = File.join(charts, SERVER, 'values.yaml')
-  values = load_mapping(path)
-  test = values['helmTest'] if values
-  image = test['image'] if test.is_a?(Hash)
-  abort "#{path}: helmTest.image is missing" unless image.is_a?(Hash)
+  values = load_mapping(path) || {}
+  test = values['helmTest']
+  { 'image' => values['image'], 'helmTest.image' => (test['image'] if test.is_a?(Hash)) }.map do |key, image|
+    abort "#{path}: #{key} is missing" unless image.is_a?(Hash)
 
-  "#{image['repository']}:#{image['tag']}"
+    "#{image['repository']}:#{image['tag']}"
+  end
 end
 
 # name => Chart.yaml of every chart in the tree
@@ -250,7 +261,7 @@ products.each { |name| sync_product(charts, name) }
 
 if @check
   version = found[LIBRARY]['version']
-  test_image = helm_test_image(charts)
+  server_image, test_image = default_images(charts)
   applications.each do |name, chart|
     dir = File.join(charts, name)
     dependency = check_dependency(dir, chart, version)
@@ -259,6 +270,7 @@ if @check
       if dependency && dependency.key?('import-values')
         report(path, "the #{LIBRARY} dependency must not have import-values: values.yaml holds every default")
       end
+      check_listed(dir, chart, [server_image, test_image])
     else
       if dependency && dependency['import-values'] != ['defaults']
         report(path, "the #{LIBRARY} dependency needs import-values: [defaults]")

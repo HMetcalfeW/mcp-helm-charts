@@ -8,7 +8,7 @@ set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 script="${UPDATE:-$repo/scripts/update-chart-image.sh}"
-# the server with a preset, the server without one, and the image mcp-server and every helm test use
+# the server with a preset, and the one without, whose image is rebuilt under -r<N>
 preset_chart="perses-mcp"
 plain_chart="atlassian-mcp"
 server=charts/mcp-server
@@ -16,7 +16,7 @@ jobs_at_once=6
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/test-update-chart-image.XXXXXX")"
 trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
-mkdir "$tmp/failed" "$tmp/scratch" "$tmp/nohelm" "$tmp/nothing" "$tmp/nogit"
+mkdir "$tmp/failed" "$tmp/updated" "$tmp/scratch" "$tmp/nohelm" "$tmp/nothing" "$tmp/nogit"
 real_helm="$(command -v helm)"
 for tool in ruby git dirname uname; do ln -s "$(command -v "$tool")" "$tmp/nohelm/$tool"; done
 ln -s "$(command -v ruby)" "$tmp/nogit/ruby"
@@ -87,6 +87,52 @@ gateway_tag="$(pinned mcp-server)"
 gateway_digest="${gateway_tag#*@}"
 gateway_tag="${gateway_tag%@*}"
 new="sha256:$(printf '%064d' 7)" # an obviously dummy digest
+
+library_value() { value "$base/$server/values.yaml" "$@"; }
+test_repo="$(library_value helmTest image repository)"
+test_tag="$(library_value helmTest image tag)"
+test_digest="${test_tag#*@}"
+test_tag="${test_tag%@*}"
+test_version="${test_tag%-r*}"
+atlas_version="${atlas_tag%-r*}"
+
+# pin_as TAG: the plain chart pins TAG in place of its tag, with appVersion as that chart would have it, TAG
+# without -r<N>; the README keeps what it says about the version alone
+pin_as() {
+  ruby -e 'repository, from, to, *paths = ARGV
+    paths.each do |path|
+      text = File.read(path, encoding: "UTF-8")
+      text = text.gsub("#{repository}:#{from}") { "#{repository}:#{to}" }.gsub("#{from}@") { "#{to}@" }
+                 .gsub(/^(appVersion: "?)[^"\n]+(?="?$)/) { $1 + to.sub(/-r[1-9]\d*\z/, "") }
+      File.write(path, text)
+    end' "$atlas" "$atlas_tag" "$1" README.md charts/"$plain_chart"/{Chart.yaml,values.yaml,README.md} \
+    charts/"$plain_chart"/{ci,tests}/*.yaml
+}
+
+# share: supergateway is the helm test image too, so one image is mcp-server's and the test pod's
+share() {
+  ruby -e 'test, gateway = ARGV
+    (test_repository, test_tag), (repository, tag) = [test, gateway].map { |ref| ref.split("@").first.split(":") }
+    Dir.glob("charts/**/*.{yaml,md}").each do |path|
+      next if File.symlink?(path)
+
+      text = File.read(path, encoding: "UTF-8")
+      moved = text.gsub(test) { gateway }
+      if path.end_with?("/values.yaml")
+        moved = moved.gsub(/repository: #{Regexp.escape(test_repository)}\n( +)tag: .*\n/) do
+          "repository: #{repository}\n#{$1}tag: \"#{gateway.delete_prefix("#{repository}:")}\"\n"
+        end
+      end
+      if path == "charts/mcp-server/Chart.yaml"
+        moved = moved.sub("    - name: helm-test\n      image: #{gateway}\n", "")
+      elsif path == "charts/mcp-server/README.md"
+        moved = moved.sub(/^\| `helmTest\.image\..*$/) do |row|
+          row.sub("`#{test_repository}`") { "`#{repository}`" }.sub("`#{test_tag}`") { "`#{tag}`" }
+        end
+      end
+      File.write(path, moved) if moved != text
+    end' "$test_repo:$test_tag@$test_digest" "$gateway:$gateway_tag@$gateway_digest"
+}
 
 # one tracked file outside the charts and one comment in a lock file, both naming the old version
 number="${perses_tag#v}"
@@ -204,23 +250,25 @@ snapshot() {
   } | sort) 2>&1
 }
 
-# pin_as TAG: the plain chart pins TAG in place of its tag, as a chart pins a server that rebuilds its
-# version tags; the README keeps what it says about the version alone
-pin_as() {
-  ruby -e 'repository, from, to, *paths = ARGV
-    paths.each do |path|
-      text = File.read(path)
-      text = text.gsub("#{repository}:#{from}") { "#{repository}:#{to}" }.gsub("#{from}@") { "#{to}@" }
-                 .gsub(/^(appVersion: "?)#{Regexp.escape(from)}(?="?$)/) { $1 + to }
-      File.write(path, text)
-    end' "$atlas" "$atlas_tag" "$1" README.md charts/"$plain_chart"/{Chart.yaml,values.yaml,README.md} \
-    charts/"$plain_chart"/{ci,tests}/*.yaml
-}
 # and names the version without its date in a comment and in its README
 rebuilt() {
   pin_as "$1"
-  echo "# $atlas_tag itself is rebuilt daily" >>"charts/$plain_chart/values.yaml"
-  echo "The server is $atlas_tag." >>"charts/$plain_chart/README.md"
+  echo "# $atlas_version itself is rebuilt daily" >>"charts/$plain_chart/values.yaml"
+  echo "The server is $atlas_version." >>"charts/$plain_chart/README.md"
+}
+
+gateway_version="${gateway_tag%%-*}"
+# retag_gateway TAG: every chart pins TAG in place of supergateway's tag
+retag_gateway() {
+  ruby -e 'repository, from, to = ARGV
+    Dir.glob(["charts/**/*.{yaml,md}", "README.md"]).each do |path|
+      next if File.symlink?(path)
+
+      text = File.read(path, encoding: "UTF-8")
+      moved = text.gsub("#{repository}:#{from}") { "#{repository}:#{to}" }.gsub("#{from}@") { "#{to}@" }
+                  .gsub("`#{from}` pinned") { "`#{to}` pinned" }
+      File.write(path, moved) if moved != text
+    end' "$gateway" "$gateway_tag" "$1"
 }
 
 # ── Refusals ─────────────────────────────────────────────────────────────────
@@ -264,6 +312,7 @@ commit_edit() { edit "$@" && commit; }
 preset_args=("$perses" "$(bump "$perses_tag" patch)" "$new")
 plain_args=("$atlas" "$(bump "$atlas_tag" patch)" "$new")
 gateway_args=("$gateway" "$(bump "$gateway_tag" patch)" "$new")
+test_args=("$test_repo" "$(bump "$test_tag" patch)" "$new")
 perses_chart=charts/$preset_chart
 atlas_chart=charts/$plain_chart
 
@@ -296,9 +345,11 @@ refuse "$atlas_chart/Chart.yaml: name must be $plain_chart" \
 # the current pin
 refuse 'is not pinned by any chart' ':' registry.example.com/none 1.0.1 "$new"
 two='has two different pins'
-refuse "$two" "commit_edit $atlas_chart/Chart.yaml '$gateway_tag@$gateway_digest' '$gateway_tag@${new%1}2'" \
-  "${gateway_args[@]}"
-refuse "$two" "commit_edit $atlas_chart/Chart.yaml '$gateway:$gateway_tag@$gateway_digest' '$gateway:$gateway_tag'" \
+refuse "$two" "commit_edit $atlas_chart/Chart.yaml '$test_tag@$test_digest' '$test_tag@${new%1}2'" \
+  "${test_args[@]}"
+refuse "$two" "commit_edit $atlas_chart/Chart.yaml '$test_repo:$test_tag@$test_digest' '$test_repo:$test_tag'" \
+  "${test_args[@]}"
+refuse "$two" "commit_edit $server/Chart.yaml '$gateway_tag@$gateway_digest' '$gateway_tag@${new%7}2'" \
   "${gateway_args[@]}"
 refuse "$two" "commit_edit $server/values.yaml '$gateway_tag@$gateway_digest' '$gateway_tag@${new%1}2'" \
   "${gateway_args[@]}"
@@ -327,19 +378,19 @@ refuse 'is not newer' ':' "$perses" "$perses_tag" "$new"
 refuse 'is not newer' ':' "$perses" "$(bump "$perses_tag" older)" "$new"
 refuse 'is not newer' \
   "edit $atlas_chart/values.yaml '$atlas_tag@' '2.0.0@' && edit $atlas_chart/Chart.yaml ':$atlas_tag@' ':2.0.0@' \
-   && commit_edit $atlas_chart/Chart.yaml '\"$atlas_tag\"' '\"2.0.0\"'" "$atlas" 1.9.9 "$new"
+   && commit_edit $atlas_chart/Chart.yaml '\"$atlas_version\"' '\"2.0.0\"'" "$atlas" 1.9.9 "$new"
 refuse 'is a new major version' ':' "$perses" "$(bump "$perses_tag" major)" "$new"
 refuse 'is the digest already pinned' ':' "$perses" "$next" "$perses_digest"
 
 # a pin with the date of a build
-on_date="$atlas_tag-2026-12-28"
-next_atlas="$(bump "$atlas_tag" patch)"
+on_date="$atlas_version-2026-12-28"
+next_atlas="$(bump "$atlas_version" patch)"
 # the date alone makes no newer tag
 for date in 2026-12-29 2027-01-31 2026-01-01; do
-  refuse 'is not newer' "pin_as $on_date; commit" "$atlas" "$atlas_tag-$date" "$new"
+  refuse 'is not newer' "pin_as $on_date; commit" "$atlas" "$atlas_version-$date" "$new"
 done
-refuse 'is not newer' "pin_as $on_date; commit" "$atlas" "$(bump "$atlas_tag" older)-2027-01-02" "$new"
-refuse 'is a new major version' "pin_as $on_date; commit" "$atlas" "$(bump "$atlas_tag" major)-2027-01-02" "$new"
+refuse 'is not newer' "pin_as $on_date; commit" "$atlas" "$(bump "$atlas_version" older)-2027-01-02" "$new"
+refuse 'is a new major version' "pin_as $on_date; commit" "$atlas" "$(bump "$atlas_version" major)-2027-01-02" "$new"
 refuse 'is the digest already pinned' "pin_as $on_date; commit" "$atlas" "$next_atlas-2027-01-02" "$atlas_digest"
 # from dated to undated and back
 for tag in "$next_atlas" "$next_atlas-r1" "$next_atlas-uvx" "v$next_atlas-2027-01-02" "$next_atlas-20270102" \
@@ -351,9 +402,38 @@ refuse "$shape" ':' "$atlas" "$next_atlas-2027-01-02" "$new"
 refuse "$shape" ':' "$gateway" "$(bump "${gateway_tag%%-*}" patch)-2027-01-02" "$new"
 # what only looks like a date is a suffix like any other, which has to be the same
 for suffix in 20261228 2026-13-01 2026-12-28-r1; do
-  refuse "$shape" "pin_as $atlas_tag-$suffix; commit" "$atlas" "$next_atlas-2027-01-02" "$new"
+  refuse "$shape" "pin_as $atlas_version-$suffix; commit" "$atlas" "$next_atlas-2027-01-02" "$new"
 done
-refuse "$shape" "pin_as $atlas_tag-20261228; commit" "$atlas" "$next_atlas-20270102" "$new"
+refuse "$shape" "pin_as $atlas_version-20261228; commit" "$atlas" "$next_atlas-20270102" "$new"
+
+# a pin with the number of a rebuild, -r<N>: N counts as a number, so r10 is after r9
+rebuild="$atlas_version-r9"
+for tag in "$atlas_version-r8" "$rebuild" "$(bump "$atlas_version" older)-r10"; do
+  refuse 'is not newer' "pin_as $rebuild; commit" "$atlas" "$tag" "$new"
+done
+refuse 'is not newer' "pin_as $atlas_version-r10; commit" "$atlas" "$rebuild" "$new"
+refuse 'is a new major version' "pin_as $rebuild; commit" "$atlas" "$(bump "$atlas_version" major)-r1" "$new"
+refuse 'is the digest already pinned' "pin_as $rebuild; commit" "$atlas" "$atlas_version-r10" "$atlas_digest"
+for tag in "$next_atlas" "$atlas_version" "$next_atlas-r" "$next_atlas-r0" "$next_atlas-r01" "$next_atlas-rc1" \
+  "$next_atlas-uvx" "$next_atlas-2027-01-02" "v$next_atlas-r1" "$next_atlas-r1.1" "$next_atlas-r1-uvx"; do
+  refuse "$shape" "pin_as $rebuild; commit" "$atlas" "$tag" "$new"
+done
+# and no pin of another shape follows one
+refuse "$shape" "pin_as $atlas_version; commit" "$atlas" "$atlas_version-r1" "$new"
+refuse "$shape" ':' "$perses" "$(bump "$perses_tag" patch)-r1" "$new"
+refuse "$shape" ':' "$gateway" "$(bump "$gateway_version" patch)-r1" "$new"
+for suffix in r r0 r01 rc1; do
+  refuse "$shape" "pin_as $atlas_version-$suffix; commit" "$atlas" "$next_atlas-r1" "$new"
+done
+# appVersion is the version without -r<N>; on mcp-server, whose appVersion only this script checks
+r9="$gateway_version-r9"
+refuse "appVersion \"$r9\" is not the version of $r9" \
+  "retag_gateway $r9 && commit_edit $server/Chart.yaml 'appVersion: \"$gateway_version\"' 'appVersion: \"$r9\"'" \
+  "$gateway" "$gateway_version-r10" "$new"
+# the helm test image, which no chart runs as its server, refuses as a server image does
+refuse 'is not newer' ':' "$test_repo" "$test_tag" "$new"
+refuse "$shape" ':' "$test_repo" "$(bump "$test_version" patch)" "$new"
+refuse 'is a new major version' ':' "$test_repo" "$(bump "$test_tag" major)" "$new"
 
 # what has to be written
 refuse 'already exists' "echo x >docs/releases/$preset_chart-$(bump "$(version "$preset_chart")" patch).md; commit" \
@@ -507,11 +587,17 @@ library = versions['mcp-common']
 from = "#{repo}:#{old_tag}"
 to = "#{repo}:#{new_tag}"
 pin = ["#{old_tag}@#{old_digest}", "#{new_tag}@#{new_digest}"]
+# a higher -r<N> of the same version
+version_of = ->(tag) { tag.sub(/-r[1-9]\d*\z/, '') }
+rebuilt = old_tag != version_of.call(old_tag) && version_of.call(old_tag) == version_of.call(new_tag)
 gateway = load(before, 'charts/mcp-server/values.yaml')
 owners = Dir.glob("#{before}/charts/*/values.yaml").map { |path| path.split('/')[-2] }
             .reject { |name| name == 'mcp-common' }
             .select { |name| load(before, "charts/#{name}/values.yaml")['image'].to_h['repository'] == repo }
 tests = gateway['helmTest']['image']['repository'] == repo
+# whether the image is the default server image of the library
+default = owners.include?('mcp-server')
+kinds = ->(helm_test) { [('server' if default), (helm_test if tests)].compact.join(' and ') }
 
 pinned = files(before).select do |path|
   text = File.binread(File.join(before, path))
@@ -563,7 +649,8 @@ edited = lambda do |path|
     end
   end
   if library && path == 'charts/mcp-server/README.md'
-    check text.scan("`#{old_tag}` pinned by digest").size == (tests ? 2 : 0), "#{path}: parameter rows: update this test"
+    rows = [default, tests].count(true)
+    check text.scan("`#{old_tag}` pinned by digest").size == rows, "#{path}: parameter rows: update this test"
     text = text.gsub("`#{old_tag}` pinned by digest", "`#{new_tag}` pinned by digest")
   end
   text
@@ -601,10 +688,11 @@ versions.each do |name, (old, new)|
 
   changes = []
   if name == 'mcp-common'
-    changes << "The default server and helm test image is updated from #{from} to #{new_tag}, pinned by digest."
+    changes << "The default #{kinds.call('helm test')} image is updated from #{from} to #{new_tag}, pinned by digest."
   else
     if server && name == 'mcp-server'
-      changes << "The default image is updated from #{from} to #{new_tag}, pinned by digest. The helm test pod uses it too."
+      also = test ? ' The helm test pod uses it too.' : ''
+      changes << "The default image is updated from #{from} to #{new_tag}, pinned by digest.#{also}"
     elsif server
       changes << "The server image is updated from #{from} to #{new_tag}, pinned by digest."
     elsif test
@@ -618,7 +706,9 @@ versions.each do |name, (old, new)|
 
   want = Marshal.load(Marshal.dump(was))
   want['version'] = new
-  want['appVersion'] = new_tag[0, was['appVersion'].length] if server
+  if server
+    want['appVersion'] = new_tag == version_of.call(new_tag) ? new_tag[0, was['appVersion'].length] : version_of.call(new_tag)
+  end
   want['dependencies'][0]['version'] = library[1] if library && name != 'mcp-common'
   want['annotations']['artifacthub.io/images'] = was['annotations']['artifacthub.io/images']&.gsub(pin[0], pin[1])
   want['annotations'].delete('artifacthub.io/images') unless was['annotations']['artifacthub.io/images']
@@ -642,12 +732,16 @@ versions.each do |name, (old, new)|
 end
 
 # release notes
-upstream = load(before, "charts/#{owners.first}/Chart.yaml")['sources'].find { |u| u != home && u.include?('github.com') }
-link = "[#{upstream.sub('https://github.com/', '')}](#{upstream})"
+unless owners.empty?
+  upstream = load(before, "charts/#{owners.first}/Chart.yaml")['sources'].find { |u| u != home && u.include?('github.com') }
+end
+link = upstream && "[#{upstream.sub('https://github.com/', '')}](#{upstream})"
 versions.each do |name, (old, new)|
   server, test, preset = roles[name]
   text = File.read(File.join(after, "docs/releases/#{name}-#{new}.md"))
-  subject = if name == 'mcp-common' then 'the default server and `helm test` image'
+  # a chart that moves for the library alone, whose default server image it replaces with its own
+  unused = name != 'mcp-common' && default && !server && !test && !preset
+  subject = if name == 'mcp-common' then "the default #{kinds.call('`helm test`')} image"
             elsif server && name == 'mcp-server' then 'its default image'
             elsif server then "the #{link} server image"
             elsif test then 'the image of its `helm test` pod'
@@ -655,11 +749,22 @@ versions.each do |name, (old, new)|
             end
   lead = "`#{name}` #{new} updates #{subject} from `#{from}` to `#{new_tag}`."
   lead += ' Its server image is the same as before.' if test && !server
+  if unused
+    lead = "`#{name}` #{new} is built on `mcp-common` #{library[1]}, which updates the default server image from " \
+           "`#{from}` to `#{new_tag}`. This chart does not use that image."
+  end
   check text.lines.first == "#{lead}\n", "#{name} notes: lead #{text.lines.first.inspect}"
-  wanted = ['## What changed', 'Nothing else in the chart changed', "For what changed upstream, see #{link}.",
+  wanted = ['## What changed', 'Nothing else in the chart changed',
             "## Upgrading from #{old}\n", "#{home}/blob/#{name}-#{new}/README.md#verify-a-chart-release",
             "[Chart README](#{home}/blob/#{name}-#{new}/charts/#{name}/README.md)\n"]
-  wanted << "pinned by digest"
+  wanted << "pinned by digest" unless unused
+  if rebuilt
+    wanted << "`#{new_tag}` is a rebuild of version #{version_of.call(new_tag)}: the version is the same as in " \
+              "`#{old_tag}`."
+  elsif link
+    wanted << "For what changed upstream, see #{link}."
+  end
+  check !text.include?('For what changed upstream'), "#{name} notes: an upstream line" if rebuilt || !link
   wanted << "The chart is built on `mcp-common` #{library[1]}; it was #{library[0]}." if library && name != 'mcp-common'
   if name == 'mcp-common'
     wanted << 'is a library: you cannot install it'
@@ -692,8 +797,9 @@ versions.each do |name, (old, new)|
 end
 
 # the reader's list: every line outside release notes, locks, changelogs and scripts that has the old
-# image number, and the lines of the READMEs that still name the old version of a chart that moved
-number = old_tag[/\d+\.\d+\.\d+/]
+# image number (the old tag after a rebuild, which keeps the number), and the lines of the READMEs that still
+# name the old version of a chart that moved
+number = rebuilt ? old_tag.delete_prefix('v') : old_tag[/\d+\.\d+\.\d+/]
 image = []
 Dir.chdir(after) do
   `git ls-files`.split("\n").sort.each do |path|
@@ -742,8 +848,12 @@ RUBY
 update() {
   local case_name="$1" repository="$2" old="$3" digest="$4" level="$5" moved="$6" prepare="${7:-}" dir tag out got=0
   dir="$tmp/$case_name"
+  : >"$tmp/updated/$case_name"
   cp -R "$base" "$dir"
-  if [[ -n $prepare ]]; then (cd "$dir" && eval "$prepare" && commit); fi
+  if [[ -n $prepare ]] && ! (cd "$dir" && eval "$prepare" && commit) >/dev/null; then
+    fail "$case_name: the change '$prepare' failed"
+    return
+  fi
   cp -R "$dir" "$dir.before"
   tag="${8:-$(bump "$old" "$level")}"
   (cd "$dir" && TMPDIR="$tmp/scratch" "$BASH" "$script" "$repository" "$tag" "$new" >"$dir.list" 2>"$dir.err") || got=$?
@@ -798,22 +908,67 @@ for level in patch minor; do
   [[ $level == patch ]] || date=2026-01-01
   throttle
   update "dated-$level" "$atlas" "$on_date" "$atlas_digest" "$level" "$(moved "$level" "${plain_moves[@]}")" \
-    "rebuilt $on_date" "$(bump "$atlas_tag" "$level")-$date" &
+    "rebuilt $on_date" "$(bump "$atlas_version" "$level")-$date" &
 done
+
+# supergateway as a rebuilt pin: a higher N of the pinned version, r10 after r9, and a higher version with a
+# lower N. mcp-server keeps the version alone in appVersion.
+rebuild_mentions="retag_gateway $r9
+  printf 'The server is %s.\\nIts tag is %s.\\n' $gateway_version $r9 >>$server/README.md"
+throttle
+update rebuild "$gateway" "$r9" "$gateway_digest" patch "$(moved patch "${gateway_moves[@]}")" \
+  "$rebuild_mentions" "$gateway_version-r10" &
+throttle
+update rebuild-new "$gateway" "$r9" "$gateway_digest" minor "$(moved minor "${gateway_moves[@]}")" \
+  "retag_gateway $r9" "$(bump "$gateway_version" minor)-r1" &
+
+# the helm test image moves the library's default and every chart, but no chart's server image
+test_moves=(mcp-common: mcp-server "${gateway_moves[@]:2}")
+throttle
+update test-rebuild "$test_repo" "$test_tag" "$test_digest" patch "$(moved patch "${test_moves[@]}")" \
+  '' "$test_version-r$((${test_tag##*-r} + 1))" &
+for level in patch minor; do
+  throttle
+  update "test-$level" "$test_repo" "$test_tag" "$test_digest" "$level" "$(moved "$level" "${test_moves[@]}")" &
+done
+# one image for mcp-server and the helm test pod
+throttle
+update shared-gateway "$gateway" "$gateway_tag" "$gateway_digest" minor "$(moved minor "${gateway_moves[@]}")" share &
+# a product chart whose server image is rebuilt keeps its appVersion
+throttle
+update plain-rebuild "$atlas" "$atlas_tag" "$atlas_digest" patch "$(moved patch "${plain_moves[@]}")" \
+  '' "$atlas_version-r$((${atlas_tag##*-r} + 1))" &
+throttle
+update plain-rebuild-new "$atlas" "$atlas_tag" "$atlas_digest" minor "$(moved minor "${plain_moves[@]}")" \
+  '' "$(bump "$atlas_version" minor)-r1" &
 wait
+
+# appVersion stays through a rebuild, and only the old tag is listed, not the version alone
+case_name=rebuild
+got="$(value "$tmp/rebuild/$server/Chart.yaml" appVersion)" || got=''
+[[ $got == "$gateway_version" ]] || fail "$case_name: appVersion '$got', not '$gateway_version'"
+grep -qx "$server/README.md:[0-9]*: Its tag is $r9." "$tmp/rebuild.list" || fail "$case_name: the old tag is not listed"
+if grep -q "The server is $gateway_version\\.\$" "$tmp/rebuild.list"; then
+  fail "$case_name: the version alone is listed"
+fi
 
 # appVersion is the whole new tag, and the lines that name the version without its date are listed
 for level in patch minor; do
   case_name="dated-$level"
   date=2027-01-31
   [[ $level == patch ]] || date=2026-01-01
-  want="$(bump "$atlas_tag" "$level")-$date"
+  want="$(bump "$atlas_version" "$level")-$date"
   got="$(value "$tmp/dated-$level/$atlas_chart/Chart.yaml" appVersion)" || got=''
   [[ $got == "$want" ]] || fail "$case_name: appVersion '$got', not '$want'"
-  for line in "values.yaml:[0-9]*: # $atlas_tag itself is rebuilt daily" "README.md:[0-9]*: The server is $atlas_tag."; do
+  for line in "values.yaml:[0-9]*: # $atlas_version itself is rebuilt daily" \
+    "README.md:[0-9]*: The server is $atlas_version."; do
     grep -qx "$atlas_chart/$line" "$tmp/dated-$level.list" || fail "$case_name: not listed: $line"
   done
 done
+
+case_name=plain-rebuild
+got="$(value "$tmp/plain-rebuild/$atlas_chart/Chart.yaml" appVersion)" || got=''
+[[ $got == "$atlas_version" ]] || fail "$case_name: appVersion '$got', not '$atlas_version'"
 
 # the whole text of one note, and a change outside charts/, docs/releases/ and README.md is no obstacle
 case_name=note
@@ -885,4 +1040,5 @@ if [[ -n $(ls -A "$tmp/failed") ]]; then
   echo "test-update-chart-image: $(cat "$tmp"/failed/* | grep -c '^FAIL') failed"
   exit 1
 fi
-echo "test-update-chart-image: all passed ($rows refusals, 9 updates)"
+updates=("$tmp"/updated/*)
+echo "test-update-chart-image: all passed ($rows refusals, ${#updates[@]} updates)"

@@ -25,7 +25,7 @@ A chart depends on the library by path, at an exact version, and commits its `Ch
 ```yaml
 dependencies:
   - name: mcp-common
-    version: 0.1.1
+    version: 0.2.0
     repository: file://../mcp-common
 ```
 
@@ -34,7 +34,7 @@ A product chart, one named after a server, also adds `import-values`, which brin
 ```yaml
 dependencies:
   - name: mcp-common
-    version: 0.1.1
+    version: 0.2.0
     repository: file://../mcp-common
     import-values:
       - defaults

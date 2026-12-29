@@ -73,7 +73,7 @@ It initializes an MCP session and passes when `tools/list` returns at least one 
 
 ## Verify the signature
 
-Each release is signed. Follow [Verify a chart release](https://github.com/HMetcalfeW/mcp-helm-charts/blob/toolbox-mcp-0.1.1/README.md#verify-a-chart-release) before you install.
+Each release is signed. Follow [Verify a chart release](https://github.com/HMetcalfeW/mcp-helm-charts/blob/toolbox-mcp-0.2.0/README.md#verify-a-chart-release) before you install.
 
 ## Parameters
 

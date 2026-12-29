@@ -2,7 +2,7 @@ apiVersion: v2
 name: mcp-common
 description: Library chart with the templates and defaults of the Model Context Protocol (MCP) server charts in this repository; not installable
 type: library
-version: 0.1.1
+version: 0.2.0
 home: https://github.com/HMetcalfeW/mcp-helm-charts
 sources:
   - https://github.com/HMetcalfeW/mcp-helm-charts
@@ -26,4 +26,6 @@ annotations:
     url: https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/163e5327a55051e5520771f7adedd4b8f4c873e6/keys/helm.asc
   artifacthub.io/changes: |
     - kind: changed
-      description: The README no longer names each server chart. Templates and default values are the same as in 0.1.0.
+      description: The helm test pod now runs by default this repository's Node.js image, ghcr.io/hmetcalfew/images/helm-test-node, without a shell or npm, in place of supergateway. A registry mirror needs it under its full name, ghcr.io included.
+    - kind: changed
+      description: If you override helmTest.image.repository, .tag or .digest, set the repository and the tag together and drop any old digest. What you leave out now comes from the new image.

@@ -2,7 +2,7 @@ apiVersion: v2
 name: argocd-mcp
 description: The Argo CD MCP server over HTTP, read-only by default, behind a bearer token of your own
 type: application
-version: 0.1.0
+version: 0.2.0
 appVersion: "v0.9.1"
 home: https://github.com/argoproj-labs/mcp-for-argocd
 sources:
@@ -15,7 +15,7 @@ keywords:
   - gitops
 dependencies:
   - name: mcp-common
-    version: 0.1.1
+    version: 0.2.0
     repository: file://../mcp-common
     import-values:
       - defaults
@@ -34,10 +34,18 @@ annotations:
     - name: mcp-for-argocd
       image: ghcr.io/argoproj-labs/mcp-for-argocd:v0.9.1@sha256:93dd25194e0d34c4364deda3c907e39049d2023f84f262005359d529e46e0ff9
     - name: helm-test
-      image: supercorp/supergateway:4.5.0-uvx@sha256:43604e02daf374e461e7576640fa901b78569c2670d4fd2311737abb8b16efe9
+      image: ghcr.io/hmetcalfew/images/helm-test-node:24.24.0-r1@sha256:67c0870e2f02a6457b8177557c3d8e9b61214b3dfd1fc090308493374b71a834
   artifacthub.io/signKey: |
     fingerprint: 040BB94B48AA993F451C0CEEEFA226ABDA6D9D0D
     url: https://raw.githubusercontent.com/HMetcalfeW/mcp-helm-charts/163e5327a55051e5520771f7adedd4b8f4c873e6/keys/helm.asc
   artifacthub.io/changes: |
-    - kind: added
-      description: First release. Runs the Argo CD MCP server v0.9.1, read-only by default, behind a bearer token that you set.
+    - kind: changed
+      description: The helm test pod runs this repository's Node.js image, ghcr.io/hmetcalfew/images/helm-test-node, without a shell or npm, in place of supergateway. A registry mirror needs it under its full name, ghcr.io included.
+    - kind: changed
+      description: If you override helmTest.image.repository, .tag or .digest, set the repository and the tag together and drop any old digest. What you leave out now comes from the new image.
+    - kind: changed
+      description: Built on mcp-common 0.2.0.
+    - kind: changed
+      description: The README warns that server v0.9.1 answers a wrong or expired Argo CD token with an empty list of applications, and says what "fetch failed" can mean.
+    - kind: fixed
+      description: helm test retries any request whose connection times out, not only the first. Right after an upgrade, a request could go to the old pod and fail the test.
